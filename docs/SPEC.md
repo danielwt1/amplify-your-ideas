@@ -4,14 +4,14 @@
 
 ## Experiencia
 
-Para personas que quieren crear y compartir una pieza visual sin saber modelar en 3D. El gesto creativo es dibujar dos siluetas que se descubren al iluminar la misma escultura desde dos direcciones perpendiculares. En la demo, el autor dibuja, inspecciona el resultado y lo exporta. Una pieza impresa y una lámpara muestran las dos sombras al girar la pieza 90°.
+Shadowverse ofrece dos modos creativos. En Pintura se crean dos piezas y se reúnen en una composición 2D donde se aprecian ambas. En Escultura, esas dos pinturas pueden servir de entrada para generar una pieza 3D con dos sombras distintas. En la demo, se muestra primero la composición y luego la pieza impresa y sus dos sombras al girarla 90° frente a una lámpara.
 
 | Modo | Acciones iniciales | Resultado |
 | --- | --- | --- |
-| **Pintura** | Alternar entre las sombras A y B, pintar y borrar con distintos grosores, deshacer el último trazo y generar | Dos máscaras binarias alineadas verticalmente |
-| **Escultura** | Orbitar la pieza, cambiar entre las luces A y B, comparar cada sombra con su dibujo y descargar el STL cuando pase las comprobaciones básicas | Vista 3D y archivo para revisar en un laminador |
+| **Pintura** | Crear y editar las pinturas A y B con pincel, borrador, distintos grosores y deshacer. Usar **Juntar pinturas** para verlas juntas y volver a editar cualquiera | Una composición 2D con ambas pinturas visibles a la vez |
+| **Escultura** | Generar una pieza a partir de las pinturas A y B, orbitarla, alternar entre las luces, comparar cada sombra con su pintura y descargar el STL cuando pase las comprobaciones básicas | Una escultura 3D con dos vistas de sombra y un archivo para revisar en un laminador |
 
-El botón **Generar escultura** toma una instantánea de ambos lienzos. **Volver a pintar** conserva los trazos. Al editar un lienzo, la generación anterior queda desactualizada y el STL se habilita de nuevo al regenerar. En Pintura se avisa si falta una silueta. Si hay filas incompatibles, se resaltan las partes que perderá la proyección. Si el volumen resulta vacío, se conserva el dibujo y se solicita un ajuste. Una pieza con componentes separados o una malla inválida puede inspeccionarse, con la descarga deshabilitada y el motivo visible.
+**Juntar pinturas** muestra las dos obras lado a lado en una sola composición para el primer prototipo. Cada lienzo sigue editable y la vista conjunta refleja esos cambios. La composición se puede completar dentro de Pintura. En Escultura, **Generar escultura** toma una instantánea de ambos lienzos y deriva una máscara de cada pintura a partir del área pintada. **Volver a Pintura** conserva los trazos. Al editar un lienzo, se invalida la generación anterior y el STL se habilita de nuevo cuando el resultado regenerado pasa los controles. Si falta una pintura, se indica cuál al intentar juntar o generar. Si hay filas incompatibles, se resaltan las partes que perderá la proyección. Si el volumen resulta vacío, se conserva el dibujo y se solicita un ajuste. Una pieza con componentes separados o una malla inválida puede inspeccionarse, con la descarga deshabilitada y el motivo visible.
 
 ## Diseño técnico
 
@@ -19,7 +19,8 @@ El botón **Generar escultura** toma una instantánea de ambos lienzos. **Volver
 
 | Paso | Entrada | Salida |
 | --- | --- | --- |
-| Pintura | Gestos de puntero, grosor y pincel o borrador | Dos máscaras de 64 × 64 celdas de partida. Una celda vale 0 o 1. La resolución lógica se conserva al redimensionar la pantalla |
+| Pintura | Gestos de puntero, grosor y pincel o borrador | Dos lienzos editables, con una vista conjunta que conserva ambos originales y refleja sus cambios. Redimensionar la pantalla conserva los trazos |
+| Preparación para Escultura | Instantánea de ambas pinturas | Dos máscaras binarias de 64 × 64 de partida, con una cuadrícula común en altura. La rasterización para la escultura conserva las pinturas originales |
 | Generación | Máscaras A y B de la misma resolución | Volumen binario con ocupación por vóxel, reproyecciones A y B y diagnóstico |
 | Mallado | Volumen y escala de la pieza | Vértices y triángulos de las caras expuestas, con orientación hacia afuera |
 | Vista y exportación | La misma malla, proyecciones y diagnóstico | `BufferGeometry` para Three.js y STL con la escala aplicada |
@@ -44,4 +45,4 @@ El primer tramo desarrolla el flujo individual local. Tras demostrar viabilidad,
 
 ## Trabajo en GitHub
 
-Empezar por el motor con máscaras de prueba y por un lienzo mínimo que produzca el mismo contrato. Conectar el visor al contar con una malla y llevar en paralelo la comprobación con el laminador. Cada issue registra dependencias, criterios observables y evidencia, y se cierra con el PR o commit que la satisface.
+Empezar en paralelo por el motor con máscaras de prueba y por el modo Pintura con su composición 2D. Al conectar Escultura, derivar las máscaras de las dos pinturas. Conectar el visor al contar con una malla y llevar en paralelo la comprobación con el laminador. Cada issue registra dependencias, criterios observables y evidencia, y se cierra con el PR o commit que la satisface.
