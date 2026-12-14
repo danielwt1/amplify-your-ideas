@@ -4,12 +4,12 @@
 
 ## Experiencia
 
-Shadowverse ofrece dos modos creativos. En Pintura se crean dos piezas y se reúnen en una composición 2D donde se aprecian ambas. En Escultura, el autor crea directamente en 3D desde un lienzo vacío, una figura inicial o un volumen generado desde sus dos pinturas. Puede combinar figuras, esculpir el material y observar cómo evoluciona cada sombra. En la demo, la pieza acabada se exporta y se muestra impresa, girándola 90° frente a una lámpara para revelar la segunda sombra.
+Shadowverse ofrece dos modos creativos. En Pintura se crean dos piezas y se reúnen en una composición 2D donde se aprecian ambas. En Escultura, el autor crea directamente en 3D desde un lienzo vacío, una figura inicial o un volumen generado desde sus dos pinturas. Puede crear y moldear cada pieza por separado, colocarla en el conjunto y observar cómo evoluciona cada sombra. En la demo, la pieza acabada se exporta y se muestra impresa, girándola 90° frente a una lámpara para revelar la segunda sombra.
 
 | Modo | Acciones iniciales | Resultado |
 | --- | --- | --- |
 | **Pintura** | Crear y editar las pinturas A y B con pincel, borrador, distintos grosores y deshacer. Usar **Juntar pinturas** para verlas juntas y volver a editar cualquiera | Una composición 2D con ambas pinturas visibles a la vez |
-| **Escultura** | Elegir punto de partida y montaje, colocar y transformar figuras, esculpir con un pincel 3D, revisar ambas sombras y descargar el STL tras validar la pieza | Una escultura 3D editable con dos vistas de sombra y un archivo para revisar en un laminador |
+| **Escultura** | Elegir punto de partida y montaje, colocar y transformar piezas, esculpir cada pieza con un pincel 3D, revisar ambas sombras y descargar el STL tras validar la pieza | Una escultura 3D editable con dos vistas de sombra y un archivo para revisar en un laminador |
 
 **Juntar pinturas** muestra las dos obras lado a lado en una sola composición para el primer prototipo. Cada lienzo sigue editable y la vista conjunta refleja esos cambios. La composición se puede completar dentro de Pintura. En Escultura, **Generar escultura** toma una instantánea de ambos lienzos y deriva una máscara de cada pintura a partir del área pintada. **Volver a Pintura** conserva ambas pinturas y el borrador 3D. Si se edita una pintura, se marca como actualizada respecto a la referencia del borrador. El autor puede conservar la escultura editada o volver a generar desde las pinturas mediante una acción explícita que se puede deshacer. Si falta una pintura, se indica cuál al intentar juntar o generar. Si hay filas incompatibles, se resaltan las partes que perderá la proyección. Si el volumen resulta vacío, se conserva el dibujo y se solicita un ajuste. Una pieza con componentes separados o una malla inválida puede inspeccionarse, con la descarga deshabilitada y el motivo visible.
 
@@ -18,12 +18,13 @@ Shadowverse ofrece dos modos creativos. En Pintura se crean dos piezas y se reú
 | Paso | Interacción |
 | --- | --- |
 | Elegir cómo empezar | Usar una escena vacía para construir con figuras, comenzar desde una esfera lista para esculpir o importar el volumen generado con las pinturas A y B |
-| Construir | Añadir esfera, cubo o cilindro. Seleccionar una figura, moverla, girarla y escalarla. Confirmar la unión para pasar al pincel. Las figuras separadas se pueden seguir editando, con un aviso al intentar exportar |
-| Esculpir | Arrastrar un pincel 3D sobre la superficie para añadir material o tallar. Ajustar el tamaño y deshacer un trazo completo. El modo de cámara permite orbitar y hacer zoom sin alterar la pieza |
+| Preparar una pieza | Añadir esfera, cubo o cilindro en cualquier momento, incluso cuando el resto de la escultura esté avanzado. Seleccionarla o aislarla para trabajar con espacio. Las figuras son los puntos de partida del MVP y el pincel permite convertirlas en formas propias |
+| Esculpir | Arrastrar el pincel 3D sobre la pieza seleccionada para añadir material o tallar. Ajustar el radio y deshacer un trazo completo. Mostrar el conjunto como referencia o aislar la pieza. El modo de cámara permite orbitar y hacer zoom |
+| Colocar y reajustar | Volver al conjunto, mover, girar y escalar la pieza hasta alinearla. Previsualizarla junto con el resto y reabrirla para seguir moldeando después de colocarla |
 | Elegir montaje | Alternar entre frontal, lateral y comparación A/B. Los montajes definen luz, pared y cámara de la presentación mientras se trabaja. El montaje es una preferencia de vista |
-| Revisar y exportar | Actualizar la vista de la pieza y ambas sombras mientras se edita. Si el borrador nació de pinturas, comparar las nuevas sombras con sus referencias. Exportar el STL de la pieza actual cuando cumpla las comprobaciones |
+| Revisar y exportar | Actualizar las dos sombras del conjunto al editar o colocar una pieza. Si hay pinturas de referencia, mostrar la comparación. Generar un STL del conjunto ensamblado como un solo sólido cuando se pueda validar su unión. Las piezas del taller siguen editables |
 
-El pincel inicial añade y quita material. Suavizar y dar un acabado continuo quedan para una iteración posterior a la primera prueba de modelado. Una primera pieza hecha a mano debe poder combinar figuras, modificar un detalle de forma local y mostrar el cambio en al menos una sombra.
+El pincel inicial añade y quita material. Suavizar y dar un acabado continuo quedan para una iteración posterior a la primera prueba de modelado. Caso de aceptación — con el cuerpo ya hecho, añadir un cilindro para un brazo, moldearlo por separado, encajarlo en el cuerpo y volver a tallarlo sin alterar el resto. Ver las dos sombras del conjunto en su posición final y comprobar la unión antes de exportar.
 
 ## Diseño técnico
 
@@ -34,7 +35,8 @@ El pincel inicial añade y quita material. Suavizar y dar un acabado continuo qu
 | Pintura | Gestos de puntero, grosor y pincel o borrador | Dos lienzos editables, con una vista conjunta que conserva ambos originales y refleja sus cambios. Redimensionar la pantalla conserva los trazos |
 | Preparación para Escultura | Instantánea de ambas pinturas | Dos máscaras binarias de 64 × 64 de partida, con una cuadrícula común en altura. La rasterización para la escultura conserva las pinturas originales |
 | Generación | Máscaras A y B de la misma resolución | Volumen binario con ocupación por vóxel, reproyecciones A y B y diagnóstico |
-| Edición 3D | Figuras con transformación y operaciones de pincel sobre el volumen | Volumen actual, reproyecciones A y B e historial de acciones |
+| Edición 3D | Piezas con geometría local, transformación y operaciones de pincel | Piezas editables por separado e historial de acciones |
+| Ensamblaje | Geometría local de todas las piezas y su transformación en la escena | Volumen compuesto en la cuadrícula común y reproyecciones A/B |
 | Mallado | Volumen actual y escala de la pieza | Vértices y triángulos de las caras expuestas, con orientación hacia afuera |
 | Vista y exportación | La misma malla, proyecciones y diagnóstico | `BufferGeometry` para Three.js y STL con la escala aplicada |
 
@@ -46,9 +48,11 @@ Reportar filas con tinta en una sola máscara, volumen vacío, componentes conec
 
 ### Modelado de volumen
 
-Conservar las figuras transformables como datos de la escena hasta que el autor confirme su unión para esculpir. Combinar su ocupación con la del volumen existente en una cuadrícula común, reutilizando la ocupación del motor de sombras. El pincel 3D usa la intersección del puntero con la superficie y aplica adición o sustracción dentro de una esfera del radio elegido. Al arrastrar, interpolar las muestras para que un trazo rápido no deje huecos y registrar el trazo como una acción de deshacer. Actualizar malla y reproyecciones durante la edición, agrupando las actualizaciones si el dispositivo lo necesita. La confirmación de la unión registra un estado recuperable con deshacer.
+Cada pieza conserva un identificador, su geometría en coordenadas locales y su transformación en la escena. Una figura inicial se convierte en volumen editable al esculpirla por primera vez. Una escultura generada desde A/B entra como una pieza inicial. La intersección del puntero con la superficie se convierte a coordenadas locales de la pieza seleccionada y el pincel añade o quita material solo allí, dentro de una esfera del radio elegido. Interpolar las muestras del arrastre y registrar cada trazo como una operación de deshacer. Aislar una pieza es un control de vista. Las reproyecciones del conjunto incluyen todas las piezas colocadas.
 
-La referencia A/B, el volumen editable y el montaje seleccionado se guardan como datos diferentes del borrador. Un cambio de montaje actualiza la vista. Un cambio de geometría actualiza las proyecciones, invalida la comprobación de exportación anterior y puede cambiar cuánto se parecen a la referencia. Para las piezas creadas libremente, mostrar las dos sombras actuales y omitir la comparación con originales hasta que exista una referencia.
+Derivar el volumen de ensamblaje aplicando la transformación de todas las piezas a una cuadrícula común y combinando sus ocupaciones. Usar ese mismo volumen para las dos reproyecciones, el diagnóstico de unión y la malla exportable. Recalcular el resultado cuando cambien las formas o las transformaciones, agrupando actualizaciones durante el arrastre si es necesario. La unión para el STL es un resultado derivado. Si una pieza flota o solo toca por un borde o un punto, mostrar dónde ajustar el encaje y deshabilitar la descarga de un solo sólido hasta pasar las comprobaciones. Verificar en el laminador el área de unión, el espesor y los soportes de la pieza final.
+
+La referencia A/B, las piezas editables y el montaje seleccionado se guardan como datos diferentes del borrador. Un cambio de montaje actualiza la vista. Un cambio de geometría actualiza las proyecciones, invalida la comprobación de exportación anterior y puede cambiar cuánto se parecen a la referencia. Para las piezas creadas libremente, mostrar las dos sombras actuales y omitir la comparación con originales hasta que exista una referencia.
 
 ### Vista 3D y fabricación
 
@@ -64,4 +68,4 @@ El primer tramo valida el algoritmo con máscaras de prueba y una pieza que se p
 
 ## Trabajo en GitHub
 
-Empezar en paralelo por el motor con máscaras de prueba y por el modo Pintura con su composición 2D. Al conectar Escultura, derivar las máscaras de las dos pinturas. Conectar el visor al contar con una malla y llevar en paralelo la comprobación con el laminador. Implementar las figuras transformables y los montajes sobre ese visor. Incorporar el pincel sobre el volumen común. Cada issue registra dependencias, criterios observables y evidencia, y se cierra con el PR o commit que la satisface.
+Empezar en paralelo por el motor con máscaras de prueba y por el modo Pintura con su composición 2D. Al conectar Escultura, derivar las máscaras de las dos pinturas. Conectar el visor al contar con una malla y llevar en paralelo la comprobación con el laminador. Implementar la selección y las transformaciones por pieza sobre el visor. Incorporar el pincel en coordenadas locales y después validar la unión del conjunto para el STL. Cada issue registra dependencias, criterios observables y evidencia, y se cierra con el PR o commit que la satisface.
