@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181918">
+  <title>Shadowverse</title>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="./">Shadowverse</a>
+    <nav aria-label="Modo del taller">
+      <button id="paint-tab" aria-pressed="true">Pintura</button>
+      <button id="sculpt-tab" aria-pressed="false">Escultura</button>
+    </nav>
+  </header>
+  <main>
+    <section id="paint">
+      <div class="heading"><h1>Taller de pintura</h1><p>Dibuja dos formas y reúnelas en una composición.</p></div>
+      <div class="tools" aria-label="Herramientas de pintura">
+        <button id="brush" aria-pressed="true">Pincel</button>
+        <button id="erase" aria-pressed="false">Borrador</button>
+        <label class="field">Color <input id="color" type="color" value="#3b4648"></label>
+        <label class="field">Grosor <input id="width" type="range" min="12" max="100" value="60"></label>
+        <button id="undo">Deshacer</button>
+        <button id="example">Usar ejemplo</button>
+      </div>
+      <div id="boards" class="boards">
+        <figure class="board selected"><figcaption><button id="select-a" aria-pressed="true">Pintura A</button></figcaption><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></figure>
+        <figure class="board"><figcaption><button id="select-b" aria-pressed="false">Pintura B</button></figcaption><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></figure>
+      </div>
+      <div class="actions"><button id="join" class="primary">Juntar pinturas</button></div>
+      <p id="paint-status" class="status" role="status"></p>
+      <section id="composition" hidden aria-labelledby="composition-title">
+        <h2 id="composition-title">Composición</h2>
+        <div class="boards"><figure class="board"><canvas id="combined-a" aria-label="Pintura A en la composición"></canvas></figure><figure class="board"><canvas id="combined-b" aria-label="Pintura B en la composición"></canvas></figure></div>
+      </section>
+    </section>
+    <section id="sculpt" hidden>
+      <div class="heading"><h1>Taller de escultura</h1><p>Descubre cómo una sola pieza puede proyectar dos sombras.</p></div>
+      <div class="tools">
+        <button id="generate" class="primary">Generar desde las pinturas</button>
+        <button id="light-a" aria-pressed="true" disabled>Luz A</button>
+        <button id="light-b" aria-pressed="false" disabled>Luz B</button>
+        <label class="field">Altura (mm) <input id="height" type="number" min="1" max="300" value="80"></label>
+        <button id="export" disabled>Descargar STL</button>
+      </div>
+      <p id="sculpt-status" class="status" role="status"></p>
+      <div id="sculpt-result" class="sculpt-result" hidden>
+        <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div>
+        <section class="shadows" aria-label="Comparar siluetas">
+          <figure class="board"><figcaption>Original A</figcaption><canvas id="target-a"></canvas></figure>
+          <figure class="board"><figcaption>Sombra A</figcaption><canvas id="projection-a"></canvas></figure>
+          <figure class="board"><figcaption>Original B</figcaption><canvas id="target-b"></canvas></figure>
+          <figure class="board"><figcaption>Sombra B</figcaption><canvas id="projection-b"></canvas></figure>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
