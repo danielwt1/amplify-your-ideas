@@ -8,16 +8,16 @@ Dos personas crean por separado y reúnen lo que hicieron al final. Cada modo ti
 
 | Modo | Creación | Resultado |
 | --- | --- | --- |
-| Pintura | Cada participante pinta en su lienzo. El editor ofrece pincel, color, grosor, borrador y deshacer | Una composición 2D que muestra las dos pinturas juntas |
-| Escultura | Cada participante abre un taller 3D vacío y añade sus propias figuras. Puede seleccionar, aislar, mover, girar, escalar, añadir arcilla o tallar cada pieza | Una composición 3D que reúne las dos esculturas, con control de separación y exportación STL cuando formen un sólido válido |
+| Pintura | Cada participante pinta en su lienzo. El editor ofrece pincel, color, grosor, borrador y deshacer | Una sola pintura 2D, con una vista opcional en relieve 3D |
+| Escultura | Cada participante abre un taller 3D vacío y añade sus propias figuras. Puede seleccionar, aislar, mover, girar, escalar, añadir arcilla o tallar cada pieza | Una malla 3D fusionada, con ajuste de separación y exportación STL cuando la unión se pueda validar |
 
 ## Flujo del prototipo
 
-En Pintura, **Juntar pinturas** presenta ambas obras lado a lado. Cada pintura sigue editable y la composición refleja los cambios.
+En Pintura, **Mezclar pinturas** superpone ambas obras en un único lienzo. Los trazos aislados conservan su color y la intersección mezcla los colores según su cobertura. Los originales siguen editables. **Ver relieve 3D** convierte la pintura mezclada en una placa con elevación según la opacidad y luminosidad de los trazos. El relieve se puede orbitar desde Pintura.
 
 En Escultura, **Escultor A** y **Escultor B** tienen talleres separados. Cada participante empieza con una esfera, cubo, cilindro o cono y puede añadir más figuras mientras trabaja. Los controles de transformación cambian la pieza seleccionada. La cámara permite orbitar y acercarse. Para moldear, se puede aislar una sola pieza, añadir o quitar material y deshacer el trazo. La pieza conserva su posición al volver al conjunto.
 
-Después de crear, **Juntar esculturas** muestra las dos obras en la misma escena. El control de separación desplaza las contribuciones a lo largo de un eje. Desde ahí se puede volver a cada taller para editar posiciones y formas. Para imprimir, el autor encaja las contribuciones y el sistema genera el STL de la unión validada.
+Después de crear, **Fusionar esculturas** construye una sola malla con la unión volumétrica de ambas obras. El control de separación recalcula la unión. Si las piezas quedan desconectadas, el taller indica cómo ajustar el encaje. Las piezas originales permanecen disponibles en cada taller. El STL se genera de la misma geometría fusionada que ve el usuario.
 
 El prototipo admite turnos en el mismo navegador y archivos editables para personas en equipos diferentes. Cada participante puede guardar su escultura en JSON e importar la contribución en el taller que le corresponde. Los borradores 3D se recuperan en el mismo navegador.
 
@@ -30,10 +30,10 @@ El prototipo admite turnos en el mismo navegador y archivos editables para perso
 
 ## Criterios de aceptación
 
-1. Completar Pintura y ver ambas pinturas juntas.
+1. Mezclar dos pinturas en un único lienzo, verificar una zona con color mezclado y abrir el relieve 3D.
 2. Abrir Escultura con los lienzos vacíos, crear una figura en A y otra en B y moldear una de las piezas sin modificar la otra.
 3. Exportar la escultura editable desde una sesión e importarla en el taller correspondiente de otra sesión.
-4. Juntar las dos esculturas y poder volver a cada taller conservando las piezas. Ajustar el encaje hasta que el conjunto pueda exportarse como STL.
+4. Fusionar ambas esculturas y obtener una sola malla. Recorrer la unión inválida y corregirla. Exportar como STL la geometría fusionada.
 5. Recargar y comprobar que ambos borradores 3D siguen editables.
 
 ## Entrega
