@@ -1,8 +1,6 @@
 import './style.css';
-import { reconstruct, type Mask } from './geometry.ts';
-import { checkSurface, stlOf, surfaceOf, type Surface } from './mesh.ts';
+import type { Mask } from './geometry.ts';
 import { Painting } from './painting.ts';
-import type { mountViewer } from './viewer.ts';
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const value = document.getElementById(id);
@@ -20,18 +18,8 @@ const brushWidth = element<HTMLInputElement>('width');
 const color = element<HTMLInputElement>('color');
 const paintStatus = element('paint-status');
 const composition = element('composition');
-const sculptStatus = element('sculpt-status');
-const resultPanel = element('sculpt-result');
-const viewerHost = element('viewer');
-const lightA = element<HTMLButtonElement>('light-a');
-const lightB = element<HTMLButtonElement>('light-b');
-const exportButton = element<HTMLButtonElement>('export');
-const height = element<HTMLInputElement>('height');
 let activePainting = 0;
 let eraser = false;
-let generation = 0;
-let viewer: ReturnType<typeof mountViewer> | undefined;
-let printableSurface: Surface | undefined;
 
 const chooseButtons = ['select-a', 'select-b'].map(id => element<HTMLButtonElement>(id));
 const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
@@ -64,7 +52,14 @@ function showMode(sculpting: boolean) {
   sculptTab.setAttribute('aria-pressed', String(sculpting));
 }
 paintTab.onclick = () => showMode(false);
-sculptTab.onclick = () => showMode(true);
+let workshop: Promise<unknown> | undefined;
+sculptTab.onclick = () => {
+  showMode(true);
+  workshop ??= import('./workshop.ts').then(module => module.startWorkshop()).catch(() => {
+    element('sculpt-status').textContent = 'No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
+    workshop = undefined;
+  });
+};
 
 function updateComposition() {
   ['combined-a', 'combined-b'].forEach((id, i) => {
@@ -79,12 +74,6 @@ function updateComposition() {
 function onPaintingChange() {
   paintStatus.textContent = '';
   if (!composition.hidden) updateComposition();
-  if (!resultPanel.hidden) {
-    generation++;
-    printableSurface = undefined;
-    syncExport();
-    sculptStatus.textContent = 'Las pinturas cambiaron. Genera de nuevo para actualizar la pieza.';
-  }
 }
 
 function missingPainting(masks: Mask[]): string | undefined {
@@ -120,84 +109,3 @@ element('example').onclick = () => {
   onPaintingChange();
 };
 
-function renderMask(id: string, mask: Mask, incompatible: number[] = []) {
-  const canvas = element<HTMLCanvasElement>(id);
-  canvas.width = mask.width;
-  canvas.height = mask.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const flagged = new Set(incompatible);
-  for (let row = 0; row < mask.height; row++) {
-    ctx.fillStyle = flagged.has(row) ? '#b04631' : '#282b29';
-    for (let x = 0; x < mask.width; x++) {
-      if (mask.cells[row * mask.width + x]) ctx.fillRect(x, row, 1, 1);
-    }
-  }
-}
-
-function selectLight(id: 'A' | 'B') {
-  lightA.setAttribute('aria-pressed', String(id === 'A'));
-  lightB.setAttribute('aria-pressed', String(id === 'B'));
-  viewer?.showLight(id);
-}
-lightA.onclick = () => selectLight('A');
-lightB.onclick = () => selectLight('B');
-const syncExport = () => { exportButton.disabled = !printableSurface || !height.validity.valid || !height.value; };
-height.oninput = syncExport;
-
-exportButton.onclick = () => {
-  if (!printableSurface || exportButton.disabled) return;
-  const url = URL.createObjectURL(new Blob([stlOf(printableSurface, height.valueAsNumber)], { type: 'model/stl' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'shadowverse.stl';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
-
-element('generate').onclick = async () => {
-  const currentGeneration = ++generation;
-  const masks = paintings.map(painting => painting.snapshot());
-  const error = missingPainting(masks);
-  printableSurface = undefined;
-  syncExport();
-  viewer?.dispose();
-  viewer = undefined;
-  viewerHost.textContent = '';
-  lightA.disabled = lightB.disabled = true;
-  selectLight('A');
-  if (error) {
-    resultPanel.hidden = true;
-    sculptStatus.textContent = error;
-    return;
-  }
-  const result = reconstruct(masks[0], masks[1]);
-  renderMask('target-a', masks[0], result.incompatibleRows);
-  renderMask('target-b', masks[1], result.incompatibleRows);
-  renderMask('projection-a', result.front);
-  renderMask('projection-b', result.side);
-  resultPanel.hidden = false;
-  if (!result.occupiedVoxels) {
-    viewerHost.textContent = 'Sin volumen para mostrar.';
-    sculptStatus.textContent = 'Las dos pinturas necesitan coincidir en altura en al menos una fila.';
-    return;
-  }
-  const surface = surfaceOf(result.volume);
-  const warning = result.components !== 1
-    ? `La pieza tiene ${result.components} partes separadas.`
-    : checkSurface(surface) ? '' : 'La superficie tiene uniones que impiden exportar un sólido.';
-  if (!warning) printableSurface = surface;
-  syncExport();
-  const score = (value: number | null) => value === null ? '—' : `${Math.round(value * 100)} %`;
-  const mismatch = result.incompatibleRows.length ? 'Las porciones perdidas están marcadas en rojo.' : '';
-  sculptStatus.textContent = [`Coincidencia A ${score(result.frontIoU)} · B ${score(result.sideIoU)}.`, mismatch, warning].filter(Boolean).join(' ');
-  try {
-    const { mountViewer } = await import('./viewer.ts');
-    if (currentGeneration !== generation) return;
-    viewer = mountViewer(viewerHost, surface);
-    lightA.disabled = lightB.disabled = false;
-  } catch {
-    if (currentGeneration !== generation) return;
-    viewerHost.textContent = 'El visor WebGL no está disponible. Las dos proyecciones siguen visibles.';
-  }
-};

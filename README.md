@@ -28,9 +28,14 @@ npm test
 npm run build
 ```
 
-En **Pintura**, dibuja A y B o carga el ejemplo. Pulsa **Juntar pinturas** para ver la composición. En **Escultura**, genera la pieza, alterna las luces y compara las reproyecciones. Si la superficie pasa las comprobaciones, indica la altura física en milímetros y descarga el STL.
+## Probar el taller
 
-La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build` y publica `dist`. Esta versión se ejecuta en el navegador y usa un proyecto en memoria.
+- **Pintura**. Dibuja A y B y pulsa **Juntar pinturas** para ver la composición 2D.
+- **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras, selecciónalas y usa los controles de transformación o el pincel de arcilla. Cada taller mantiene sus propias piezas.
+- **Juntar esculturas**. Reúne las dos obras, ajusta la separación y descarga un STL cuando el conjunto forme un sólido válido.
+- **Intercambiar**. Los talleres guardan borradores 3D en el navegador. También puedes enviar a otro participante el archivo editable descargado e importarlo en su taller A o B. La colaboración de este prototipo es por turnos o archivos.
+
+La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build` y publica `dist`.
 
 ## Licencia
 

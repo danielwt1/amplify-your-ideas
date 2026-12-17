@@ -37,23 +37,58 @@
       </section>
     </section>
     <section id="sculpt" hidden>
-      <div class="heading"><h1>Taller de escultura</h1><p>Descubre cómo una sola pieza puede proyectar dos sombras.</p></div>
-      <div class="tools">
-        <button id="generate" class="primary">Generar desde las pinturas</button>
-        <button id="light-a" aria-pressed="true" disabled>Luz A</button>
-        <button id="light-b" aria-pressed="false" disabled>Luz B</button>
-        <label class="field">Altura (mm) <input id="height" type="number" min="1" max="300" value="80"></label>
-        <button id="export" disabled>Descargar STL</button>
-      </div>
-      <p id="sculpt-status" class="status" role="status"></p>
-      <div id="sculpt-result" class="sculpt-result" hidden>
-        <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div>
-        <section class="shadows" aria-label="Comparar siluetas">
-          <figure class="board"><figcaption>Original A</figcaption><canvas id="target-a"></canvas></figure>
-          <figure class="board"><figcaption>Sombra A</figcaption><canvas id="projection-a"></canvas></figure>
-          <figure class="board"><figcaption>Original B</figcaption><canvas id="target-b"></canvas></figure>
-          <figure class="board"><figcaption>Sombra B</figcaption><canvas id="projection-b"></canvas></figure>
-        </section>
+      <div class="heading"><h1>Taller de escultura</h1><p>Construyan por separado y junten sus esculturas al final.</p></div>
+      <nav class="tools" aria-label="Participantes de la escultura">
+        <button id="work-a" aria-pressed="true">Escultor A</button>
+        <button id="work-b" aria-pressed="false">Escultor B</button>
+        <button id="combine" class="primary">Juntar esculturas</button>
+      </nav>
+      <div class="studio">
+        <aside id="studio-tools" class="studio-sidebar" aria-label="Herramientas de escultura">
+          <div id="sculpt-edit">
+            <fieldset>
+              <legend>Añadir figura</legend>
+              <div class="button-grid">
+                <button data-shape="sphere">Esfera</button><button data-shape="cube">Cubo</button>
+                <button data-shape="cylinder">Cilindro</button><button data-shape="cone">Cono</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Editar pieza</legend>
+              <label class="piece-select">Pieza activa <select id="piece"></select></label>
+              <div class="button-grid">
+                <button data-tool="orbit" aria-pressed="true">Orbitar</button>
+                <button data-tool="translate" aria-pressed="false">Mover</button>
+                <button data-tool="rotate" aria-pressed="false">Girar</button>
+                <button data-tool="scale" aria-pressed="false">Escalar</button>
+                <button data-tool="add" aria-pressed="false">Añadir arcilla</button>
+                <button data-tool="carve" aria-pressed="false">Tallar</button>
+              </div>
+              <label class="field">Tamaño <input id="clay-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
+              <div class="button-grid">
+                <button id="isolate" aria-pressed="false">Aislar pieza</button>
+                <button id="remove-piece">Quitar pieza</button>
+                <button id="sculpt-undo">Deshacer</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Intercambiar con otra persona</legend>
+              <div class="button-grid"><button id="export-part">Guardar archivo</button><button id="import-part">Agregar archivo</button></div>
+              <input id="part-file" type="file" accept=".json,application/json" hidden>
+            </fieldset>
+          </div>
+          <fieldset id="assembly" hidden>
+            <legend>Composición 3D</legend>
+            <label class="field">Separación <input id="gap" type="range" min="0" max="6" step=".1" value="3"></label>
+            <label class="field">Altura (mm) <input id="assembly-height" type="number" min="1" max="300" value="80" required></label>
+            <button id="assembly-stl">Descargar STL</button>
+          </fieldset>
+          <button id="frame">Centrar vista</button>
+        </aside>
+        <div class="sculpt-work">
+          <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div>
+          <p id="sculpt-status" class="status" role="status"></p>
+        </div>
       </div>
     </section>
   </main>

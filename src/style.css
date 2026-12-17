@@ -44,13 +44,23 @@ figcaption { margin-bottom: .5rem; }
 #boards canvas { touch-action: none; cursor: crosshair; }
 .actions { margin-top: 1rem; }
 .status { min-height: 1.25rem; }
-.sculpt-result { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); gap: 1rem; }
 .viewer { min-width: 0; height: clamp(19rem, 55vw, 36rem); border-radius: .8rem; overflow: hidden; background: #202327; }
 .viewer canvas { display: block; touch-action: none; }
-.shadows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-content: start; }
-.shadows canvas { image-rendering: pixelated; }
 @media (max-width: 650px) {
-  .sculpt-result { grid-template-columns: 1fr; }
   .boards { gap: .4rem; }
   .board { padding: .35rem; }
+}
+
+.studio { display: grid; grid-template-columns: minmax(16rem, 19rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.studio-sidebar { min-width: 0; }
+.studio-sidebar fieldset { margin: 0 0 .65rem; padding: .55rem; border: 1px solid var(--line); border-radius: .5rem; min-width: 0; }
+.studio-sidebar legend { padding: 0 .35rem; color: var(--muted); }
+.button-grid { display: flex; flex-wrap: wrap; gap: .4rem; }
+.piece-select { display: grid; gap: .3rem; margin-bottom: .6rem; }
+.piece-select select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: .4rem; padding: .5rem; }
+.sculpt-work { min-width: 0; }
+@media (max-width: 760px) {
+  .studio { grid-template-columns: 1fr; }
+  .sculpt-work { grid-row: 1; }
+  .studio .viewer { height: clamp(16rem, 68vw, 27rem); }
 }

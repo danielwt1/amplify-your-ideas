@@ -1,52 +1,71 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Surface } from './mesh.ts';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { surfaceOf } from './mesh.ts';
+import { brushClay, clayFrom, claySize, clayVolume, resolution, type Participant, type Piece, type XYZ } from './sculpture.ts';
 
-export function mountViewer(host: HTMLElement, surface: Surface) {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#202327');
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-  host.append(renderer.domElement);
+export type Tool = 'orbit' | 'translate' | 'rotate' | 'scale' | 'add' | 'carve';
+type Entry = { participant: Participant; piece: Piece; offset: number };
+type WorkshopView = {
+  entries: Entry[];
+  selected: string | null;
+  tool: Tool;
+  radius: number;
+  combined: boolean;
+};
 
+function geometryOf(piece: Piece): THREE.BufferGeometry {
+  if (!piece.clay) {
+    switch (piece.shape) {
+      case 'sphere': return new THREE.SphereGeometry(.75, 32, 24);
+      case 'cube': return new THREE.BoxGeometry(1.4, 1.4, 1.4);
+      case 'cylinder': return new THREE.CylinderGeometry(.64, .64, 1.4, 32);
+      case 'cone': return new THREE.ConeGeometry(.65, 1.4, 32);
+    }
+  }
+  const surface = surfaceOf(clayVolume(piece.clay));
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);
+  geometry.scale(claySize / resolution, claySize / resolution, claySize / resolution);
+  geometry.translate(-claySize / 2, -claySize / 2, -claySize / 2);
   geometry.computeVertexNormals();
-  geometry.center();
-  geometry.computeBoundingSphere();
-  const radius = geometry.boundingSphere!.radius;
-  const bodyMaterial = new THREE.MeshStandardMaterial({ color: '#cf755b', roughness: 0.9, flatShading: true });
-  const mesh = new THREE.Mesh(geometry, bodyMaterial);
-  mesh.castShadow = true;
-  scene.add(mesh, new THREE.HemisphereLight('#fff4de', '#52596a', 1.4));
+  return geometry;
+}
 
-  const wallMaterial = new THREE.MeshStandardMaterial({ color: '#d6c6aa', roughness: 1 });
-  const wallGeometry = new THREE.PlaneGeometry(radius * 3, radius * 2.8);
-  const wall = new THREE.Mesh(wallGeometry, wallMaterial);
-  wall.receiveShadow = true;
-  scene.add(wall);
+export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, onEdit: (undo: () => void) => void) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#222723');
+  scene.fog = new THREE.Fog('#222723', 10, 32);
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.domElement.setAttribute('aria-label', 'Área de trabajo 3D');
+  host.append(renderer.domElement);
+  const canvas = renderer.domElement;
 
-  const light = new THREE.DirectionalLight('#fff3d5', 2.5);
-  light.castShadow = true;
-  light.shadow.mapSize.set(1024, 1024);
-  Object.assign(light.shadow.camera, {
-    left: -radius * 1.55, right: radius * 1.55,
-    top: radius * 1.45, bottom: -radius * 1.45,
-    near: radius, far: radius * 7,
-  });
-  light.shadow.camera.updateProjectionMatrix();
-  light.shadow.bias = -0.0003;
-  scene.add(light, light.target);
+  const camera = new THREE.PerspectiveCamera(42, 1, .05, 80);
+  const orbit = new OrbitControls(camera, canvas);
+  orbit.minDistance = 2;
+  orbit.maxDistance = 35;
+  const transform = new TransformControls(camera, canvas);
+  transform.setSize(.78);
+  scene.add(transform.getHelper());
+  const area = new THREE.Group();
+  scene.add(area, new THREE.GridHelper(30, 30, '#68746c', '#373f39'));
+  scene.add(new THREE.HemisphereLight('#fff0da', '#727f9d', 2.15));
+  const key = new THREE.DirectionalLight('#ffe7bd', 2.5);
+  key.position.set(4, 8, 5);
+  scene.add(key);
 
-  const camera = new THREE.PerspectiveCamera(38, 1, radius * 0.01, radius * 30);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enablePan = false;
-  controls.minDistance = radius * 1.6;
-  controls.maxDistance = radius * 12;
+  const ray = new THREE.Raycaster();
+  const coords = new THREE.Vector2();
   const render = () => renderer.render(scene, camera);
-  controls.addEventListener('change', render);
+  const meshes = new Map<string, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>();
+  let view: WorkshopView = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: false };
+  let poseBefore: { piece: Piece; position: XYZ; rotation: XYZ; scale: XYZ } | undefined;
+  let down: { pointer: number; x: number; y: number; gizmo: boolean } | undefined;
+  let stroke: { piece: Piece; before?: Uint8Array; last?: THREE.Vector3; changed: boolean } | undefined;
+
   const resize = new ResizeObserver(() => {
     if (!host.clientWidth || !host.clientHeight) return;
     camera.aspect = host.clientWidth / host.clientHeight;
@@ -55,36 +74,151 @@ export function mountViewer(host: HTMLElement, surface: Surface) {
     render();
   });
   resize.observe(host);
+  orbit.addEventListener('change', render);
+  transform.addEventListener('change', render);
 
-  function showLight(view: 'A' | 'B') {
-    if (view === 'A') {
-      light.position.set(0, 0, radius * 4);
-      wall.position.set(0, 0, -radius * 1.25);
-      wall.rotation.y = 0;
-      camera.position.set(radius * 3.2, radius * 1.8, radius * 4.1);
-    } else {
-      light.position.set(-radius * 4, 0, 0);
-      wall.position.set(radius * 1.25, 0, 0);
-      wall.rotation.y = -Math.PI / 2;
-      camera.position.set(-radius * 4.1, radius * 1.8, radius * 3.2);
+  function selected() { return view.entries.find(({ piece }) => piece.id === view.selected)?.piece; }
+  function clayTool() { return view.tool === 'add' || view.tool === 'carve'; }
+  function setOrbit() { orbit.enabled = !transform.dragging && !clayTool(); }
+
+  transform.addEventListener('dragging-changed', setOrbit);
+  transform.addEventListener('mouseDown', () => {
+    const piece = selected();
+    if (piece) poseBefore = { piece, position: [...piece.position], rotation: [...piece.rotation], scale: [...piece.scale] };
+  });
+  transform.addEventListener('objectChange', () => {
+    const object = transform.object;
+    if (!object) return;
+    if (transform.getMode() === 'scale') {
+      object.scale.clampScalar(.1, 8);
+    } else if (transform.getMode() === 'translate') {
+      object.position.clampScalar(-30, 30);
     }
-    controls.update();
+  });
+
+  function finishDrag() {
+    if (!poseBefore || !transform.object) return;
+    const { piece, position, rotation, scale } = poseBefore;
+    const mesh = transform.object;
+    poseBefore = undefined;
+    piece.position = mesh.position.toArray();
+    piece.rotation = [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z].map(angle =>
+      THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI) as XYZ;
+    piece.scale = mesh.scale.toArray();
+    if ([...piece.position, ...piece.rotation, ...piece.scale].some((value, i) => value !== [...position, ...rotation, ...scale][i])) {
+      onEdit(() => Object.assign(piece, { position, rotation, scale }));
+    }
+  }
+  transform.addEventListener('mouseUp', finishDrag);
+
+  function hit(event: PointerEvent, targets: THREE.Object3D[]) {
+    const bounds = canvas.getBoundingClientRect();
+    coords.set((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2);
+    ray.setFromCamera(coords, camera);
+    return ray.intersectObjects(targets, false)[0];
+  }
+
+  function sculpt(event: PointerEvent) {
+    if (!stroke) return;
+    const mesh = meshes.get(stroke.piece.id);
+    if (!mesh) return;
+    const intersection = hit(event, [mesh]);
+    if (!intersection) { stroke.last = undefined; return; }
+    const point = mesh.worldToLocal(intersection.point.clone());
+    const cells = stroke.piece.clay ?? clayFrom(stroke.piece.shape);
+    const old = stroke.piece.clay ? cells.slice() : undefined;
+    const last = stroke.last ?? point;
+    const steps = Math.max(1, Math.ceil(last.distanceTo(point) / (view.radius * .45)));
+    let changed = false;
+    for (let i = 1; i <= steps; i++) {
+      const center = last.clone().lerp(point, i / steps);
+      changed = brushClay(cells, center.toArray(), view.radius, view.tool === 'add') || changed;
+    }
+    stroke.last = point;
+    if (!changed) return;
+    if (!cells.includes(1)) { stroke.piece.clay = old; return; }
+    stroke.piece.clay = cells;
+    stroke.changed = true;
+    mesh.geometry.dispose();
+    mesh.geometry = geometryOf(stroke.piece);
     render();
   }
-  showLight('A');
 
-  return {
-    showLight,
-    dispose() {
-      resize.disconnect();
-      controls.dispose();
-      geometry.dispose();
-      bodyMaterial.dispose();
-      wallGeometry.dispose();
-      wallMaterial.dispose();
-      light.shadow.dispose();
-      renderer.dispose();
-      renderer.domElement.remove();
-    },
-  };
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || view.combined || down) return;
+    down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
+    if (!clayTool()) return;
+    const piece = selected();
+    if (!piece) return;
+    canvas.setPointerCapture(event.pointerId);
+    stroke = { piece, before: piece.clay?.slice(), changed: false };
+    sculpt(event);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (down?.pointer === event.pointerId) sculpt(event);
+  });
+  function finish(event: PointerEvent) {
+    if (down?.pointer !== event.pointerId) return;
+    const start = down;
+    down = undefined;
+    if (stroke) {
+      const finished = stroke;
+      stroke = undefined;
+      if (finished.changed) onEdit(() => { finished.piece.clay = finished.before; });
+      return;
+    }
+    if (event.type === 'pointerup' && !start.gizmo && !clayTool() &&
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) {
+      const object = hit(event, [...meshes.values()])?.object;
+      const id = object?.userData.pieceId;
+      if (typeof id === 'string') onSelect(id);
+    }
+  }
+  canvas.addEventListener('pointerup', finish);
+  canvas.addEventListener('pointercancel', finish);
+  canvas.addEventListener('lostpointercapture', finish);
+
+  function frame() {
+    const box = new THREE.Box3().setFromObject(area);
+    const center = box.isEmpty() ? new THREE.Vector3(0, .55, 0) : box.getCenter(new THREE.Vector3());
+    const size = box.isEmpty() ? 3.1 : Math.max(2, box.getSize(new THREE.Vector3()).length());
+    orbit.target.copy(center);
+    camera.position.copy(center).add(new THREE.Vector3(1, .75, 1.35).normalize().multiplyScalar(size * 1.75));
+    orbit.update();
+    render();
+  }
+
+  function update(next: WorkshopView) {
+    view = next;
+    transform.detach();
+    area.clear();
+    for (const mesh of meshes.values()) { mesh.geometry.dispose(); mesh.material.dispose(); }
+    meshes.clear();
+    for (const { participant, piece, offset } of view.entries) {
+      const mesh = new THREE.Mesh(geometryOf(piece), new THREE.MeshStandardMaterial({
+        color: participant === 'A' ? '#cc8969' : '#81a99b',
+        roughness: .86,
+        flatShading: Boolean(piece.clay),
+        emissive: piece.id === view.selected ? '#38251b' : '#000000',
+        emissiveIntensity: .34,
+      }));
+      mesh.position.set(piece.position[0] + offset, piece.position[1], piece.position[2]);
+      mesh.rotation.set(...piece.rotation);
+      mesh.scale.set(...piece.scale);
+      mesh.userData.pieceId = piece.id;
+      area.add(mesh);
+      meshes.set(view.combined ? `${participant}:${piece.id}` : piece.id, mesh);
+    }
+    if (view.selected && (view.tool === 'translate' || view.tool === 'rotate' || view.tool === 'scale')) {
+      const mesh = meshes.get(view.selected);
+      if (mesh) {
+        transform.setMode(view.tool);
+        transform.attach(mesh);
+      }
+    }
+    setOrbit();
+    render();
+  }
+
+  return { update, frame };
 }
