@@ -16,8 +16,8 @@ Reinicia el agente para que detecte la skill en sesiones nuevas. Configura crede
 | --- | --- |
 | Fecha, agente y versión de AWS CLI | 17 de diciembre de 2026, Codex, AWS CLI 2.44.3 |
 | Comando y resultado de instalación | AWS Agent Toolkit confirmó `Installed aws-amplify (v3) to Codex`. SHA-256 del SKILL.md instalado: `14ff3d0279a0b3cd783ef6f13881cd97fbfe05a9ff7fe2bf0679a6974cfff551` |
-| Tarea real de construcción realizada con la skill | Pendiente |
-| Prompt, extracto del trabajo y commit o diff resultante | Pendiente |
+| Tarea real de construcción realizada con la skill | Preparar el frontend Vite de Shadowverse con la configuración de compilación de Amplify Gen 3. |
+| Prompt, extracto del trabajo y commit o diff resultante | Solicitud: implementar las primeras issues e integrar la skill oficial. Tras consultar las referencias instaladas, `aws amplifygen3 local init --app shadowverse` devolvió `ok: true`, `type: frontend-only` y generó `amplify.jsonc`. El prototipo pasa `npm run build` y deja los archivos en `dist`. [Diff del prototipo](https://github.com/danielwt1/amplify-your-ideas/pull/11/files) |
 | URL pública verificada y commit desplegado | Pendiente |
 
 Guarda registros o capturas con credenciales, identificadores sensibles y datos privados ocultos. Registra cómo la skill participó en la construcción de la app.
