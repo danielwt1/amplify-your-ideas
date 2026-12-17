@@ -16,7 +16,7 @@
   </header>
   <main>
     <section id="paint">
-      <div class="heading"><h1>Taller de pintura</h1><p>Dibuja dos formas y reúnelas en una composición.</p></div>
+      <div class="heading"><h1>Taller de pintura</h1><p>Dibuja dos obras y mezcla sus trazos en un solo lienzo.</p></div>
       <div class="tools" aria-label="Herramientas de pintura">
         <button id="brush" aria-pressed="true">Pincel</button>
         <button id="erase" aria-pressed="false">Borrador</button>
@@ -29,11 +29,18 @@
         <figure class="board selected"><figcaption><button id="select-a" aria-pressed="true">Pintura A</button></figcaption><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></figure>
         <figure class="board"><figcaption><button id="select-b" aria-pressed="false">Pintura B</button></figcaption><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></figure>
       </div>
-      <div class="actions"><button id="join" class="primary">Juntar pinturas</button></div>
+      <div class="actions"><button id="join" class="primary">Mezclar pinturas</button></div>
       <p id="paint-status" class="status" role="status"></p>
       <section id="composition" hidden aria-labelledby="composition-title">
-        <h2 id="composition-title">Composición</h2>
-        <div class="boards"><figure class="board"><canvas id="combined-a" aria-label="Pintura A en la composición"></canvas></figure><figure class="board"><canvas id="combined-b" aria-label="Pintura B en la composición"></canvas></figure></div>
+        <div class="composition-heading">
+          <h2 id="composition-title">Pintura mezclada</h2>
+          <button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
+        </div>
+        <figure class="board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas></figure>
+        <section id="relief" hidden aria-label="Relieve de la pintura mezclada">
+          <div id="relief-viewer" class="viewer" aria-label="Visor del relieve 3D"></div>
+          <p id="relief-status" class="status" role="status"></p>
+        </section>
       </section>
     </section>
     <section id="sculpt" hidden>
@@ -41,7 +48,7 @@
       <nav class="tools" aria-label="Participantes de la escultura">
         <button id="work-a" aria-pressed="true">Escultor A</button>
         <button id="work-b" aria-pressed="false">Escultor B</button>
-        <button id="combine" class="primary">Juntar esculturas</button>
+        <button id="combine" class="primary">Fusionar esculturas</button>
       </nav>
       <div class="studio">
         <aside id="studio-tools" class="studio-sidebar" aria-label="Herramientas de escultura">
@@ -78,8 +85,8 @@
             </fieldset>
           </div>
           <fieldset id="assembly" hidden>
-            <legend>Composición 3D</legend>
-            <label class="field">Separación <input id="gap" type="range" min="0" max="6" step=".1" value="3"></label>
+            <legend>Escultura fusionada</legend>
+            <label class="field">Separación <input id="gap" type="range" min="0" max="6" step=".1" value=".6"></label>
             <label class="field">Altura (mm) <input id="assembly-height" type="number" min="1" max="300" value="80" required></label>
             <button id="assembly-stl">Descargar STL</button>
           </fieldset>

@@ -1,12 +1,12 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { countComponents, voxelIndex, type Volume } from './geometry.ts';
-import { checkSurface, stlOf, surfaceOf } from './mesh.ts';
+import { surfaceOf } from './mesh.ts';
 import { clayFrom, claySize, resolution, type Piece } from './sculpture.ts';
 
 const half = claySize / 2;
 const size = claySize / resolution;
 
-export function exportAssembly(parts: Array<{ piece: Piece; offset: number }>, mm: number): ArrayBuffer {
+export function assemble(parts: Array<{ piece: Piece; offset: number }>) {
   if (!parts.length) throw new Error('Añade piezas antes de descargar.');
   const bounds = new Box3();
   const sources = parts.map(({ piece, offset }) => {
@@ -43,8 +43,7 @@ export function exportAssembly(parts: Array<{ piece: Piece; offset: number }>, m
       }
     }
   }
-  if (countComponents(volume) !== 1) throw new Error('Las piezas deben encajar formando un solo cuerpo. Acércalas o vuelve al taller para ajustar su posición.');
-  const surface = surfaceOf(volume);
-  if (!checkSurface(surface)) throw new Error('El encaje deja una unión demasiado estrecha para exportar. Haz que las piezas se solapen más.');
-  return stlOf(surface, mm);
+  const components = countComponents(volume);
+  if (components !== 1) throw new Error('Acerca las esculturas hasta que se toquen y formen un solo cuerpo.');
+  return { surface: surfaceOf(volume), pitch, origin: bounds.min.toArray() };
 }

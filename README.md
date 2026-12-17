@@ -30,9 +30,9 @@ npm run build
 
 ## Probar el taller
 
-- **Pintura**. Dibuja A y B y pulsa **Juntar pinturas** para ver la composición 2D.
+- **Pintura**. Dibuja A y B y pulsa **Mezclar pinturas** para combinar ambos trazos en un solo lienzo. Desde el resultado puedes abrir su **Relieve 3D**.
 - **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras, selecciónalas y usa los controles de transformación o el pincel de arcilla. Cada taller mantiene sus propias piezas.
-- **Juntar esculturas**. Reúne las dos obras, ajusta la separación y descarga un STL cuando el conjunto forme un sólido válido.
+- **Fusionar esculturas**. Ajusta la separación hasta unir ambas obras y obtener una sola malla. Puedes exportar esa misma geometría a STL cuando pase las comprobaciones.
 - **Intercambiar**. Los talleres guardan borradores 3D en el navegador. También puedes enviar a otro participante el archivo editable descargado e importarlo en su taller A o B. La colaboración de este prototipo es por turnos o archivos.
 
 La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build` y publica `dist`.

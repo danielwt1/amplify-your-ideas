@@ -64,3 +64,9 @@ figcaption { margin-bottom: .5rem; }
   .sculpt-work { grid-row: 1; }
   .studio .viewer { height: clamp(16rem, 68vw, 27rem); }
 }
+
+
+#composition { max-width: 48rem; }
+.composition-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
+.composition-heading h2 { margin: 0; }
+#relief { margin-top: 1rem; }

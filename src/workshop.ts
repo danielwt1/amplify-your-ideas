@@ -1,6 +1,7 @@
 import { decodePieces, encodePieces, newPiece, pieceLimit, shapes, type Participant, type Piece, type Shape } from './sculpture.ts';
 import { mountViewer, type Tool } from './viewer.ts';
-import { exportAssembly } from './assembly.ts';
+import { assemble } from './assembly.ts';
+import { checkSurface, stlOf, type Surface } from './mesh.ts';
 
 export function startWorkshop() {
   function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
@@ -15,6 +16,7 @@ export function startWorkshop() {
   const removeButton = get<HTMLButtonElement>('remove-piece');
   const undoButton = get<HTMLButtonElement>('sculpt-undo');
   const saveButton = get<HTMLButtonElement>('export-part');
+  const stlButton = get<HTMLButtonElement>('assembly-stl');
   const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
   const shapeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shape]')];
   const participants = ['A', 'B'] as const;
@@ -26,6 +28,7 @@ export function startWorkshop() {
   let combined = false;
   let isolated = false;
   let tool: Tool = 'orbit';
+  let fusedSurface: Surface | undefined;
 
   for (const id of participants) {
     try {
@@ -57,11 +60,33 @@ export function startWorkshop() {
     })));
   }
 
+  function refreshFusion() {
+    fusedSurface = undefined;
+    stlButton.disabled = true;
+    try {
+      const { surface, pitch, origin } = assemble(composedParts());
+      const display: Surface = {
+        indices: surface.indices,
+        positions: surface.positions.map((value, i) => value * pitch + origin[i % 3]),
+      };
+      viewer.showSurface(display);
+      if (checkSurface(surface)) {
+        fusedSurface = surface;
+        stlButton.disabled = false;
+        status.textContent = 'Fusión lista. Estás viendo una sola malla.';
+      } else {
+        status.textContent = 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje.';
+      }
+    } catch (error) {
+      viewer.showSurface();
+      status.textContent = error instanceof Error ? error.message : 'No se pudo fusionar la escultura.';
+    }
+  }
+
   function refresh() {
     const id = selection[participant];
-    const entries = combined
-      ? composedParts()
-      : pieces[participant].filter(piece => !isolated || piece.id === id).map(piece => ({ participant, piece, offset: 0 }));
+    const entries = pieces[participant].filter(piece => !isolated || piece.id === id)
+      .map(piece => ({ participant, piece, offset: 0 }));
 
     get('sculpt-edit').hidden = combined;
     get('assembly').hidden = !combined;
@@ -78,7 +103,8 @@ export function startWorkshop() {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
       button.disabled = button.dataset.tool !== 'orbit' && !id;
     }
-    viewer.update({ entries, selected: combined ? null : id, combined, tool: combined ? 'orbit' : tool, radius: radius.valueAsNumber });
+    if (combined) refreshFusion();
+    else viewer.update({ entries, selected: id, combined: false, tool, radius: radius.valueAsNumber });
   }
 
   function open(id: Participant) {
@@ -97,7 +123,6 @@ export function startWorkshop() {
       return;
     }
     combined = true;
-    status.textContent = 'Esculturas A y B juntas. Ajusta la separación o vuelve al taller de cada escultor.';
     refresh();
     viewer.frame();
   };
@@ -126,7 +151,8 @@ export function startWorkshop() {
     status.textContent = tool === 'add' || tool === 'carve' ? 'Arrastra el pincel sobre la pieza seleccionada.' : '';
     refresh();
   };
-  radius.oninput = gap.oninput = refresh;
+  radius.oninput = refresh;
+  gap.oninput = refreshFusion;
   get('frame').onclick = viewer.frame;
   isolateToggle.onclick = () => { isolated = !isolated; refresh(); viewer.frame(); };
   removeButton.onclick = () => {
@@ -162,11 +188,11 @@ export function startWorkshop() {
   saveButton.onclick = () => {
     download(new Blob([encodePieces(pieces[participant])], { type: 'application/json' }), `shadowverse-escultura-${participant}.json`);
   };
-  get('assembly-stl').onclick = () => {
+  stlButton.onclick = () => {
     const height = get<HTMLInputElement>('assembly-height');
-    if (!height.reportValidity()) return;
+    if (!fusedSurface || !height.reportValidity()) return;
     try {
-      const model = exportAssembly(composedParts(), height.valueAsNumber);
+      const model = stlOf(fusedSurface, height.valueAsNumber);
       download(new Blob([model], { type: 'model/stl' }), 'shadowverse-esculturas.stl');
       status.textContent = 'STL descargado. Revisa el encaje y el espesor en el laminador.';
     } catch (error) {

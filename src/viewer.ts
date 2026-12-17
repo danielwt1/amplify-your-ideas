@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { surfaceOf } from './mesh.ts';
+import { surfaceOf, type Surface } from './mesh.ts';
 import { brushClay, clayFrom, claySize, clayVolume, resolution, type Participant, type Piece, type XYZ } from './sculpture.ts';
 
 export type Tool = 'orbit' | 'translate' | 'rotate' | 'scale' | 'add' | 'carve';
@@ -188,12 +188,45 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     render();
   }
 
+  function clearArea() {
+    transform.detach();
+    for (const child of area.children) {
+      const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    area.clear();
+    meshes.clear();
+  }
+
+  function showSurface(surface?: Surface, colors?: number[]) {
+    clearArea();
+    view = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: true };
+    if (surface) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
+      geometry.setIndex(surface.indices);
+      geometry.computeVertexNormals();
+      if (colors) {
+        const color = new THREE.Color();
+        const rgb: number[] = [];
+        for (let i = 0; i < colors.length; i += 3) {
+          color.setRGB(colors[i] / 255, colors[i + 1] / 255, colors[i + 2] / 255, THREE.SRGBColorSpace);
+          rgb.push(color.r, color.g, color.b);
+        }
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+      }
+      area.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+        color: colors ? '#ffffff' : '#cf9776', vertexColors: Boolean(colors), roughness: .86, flatShading: true,
+      })));
+    }
+    setOrbit();
+    render();
+  }
+
   function update(next: WorkshopView) {
     view = next;
-    transform.detach();
-    area.clear();
-    for (const mesh of meshes.values()) { mesh.geometry.dispose(); mesh.material.dispose(); }
-    meshes.clear();
+    clearArea();
     for (const { participant, piece, offset } of view.entries) {
       const mesh = new THREE.Mesh(geometryOf(piece), new THREE.MeshStandardMaterial({
         color: participant === 'A' ? '#cc8969' : '#81a99b',
@@ -220,5 +253,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     render();
   }
 
-  return { update, frame };
+  return { update, frame, showSurface };
 }

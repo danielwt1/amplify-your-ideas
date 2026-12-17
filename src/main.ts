@@ -1,6 +1,8 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
 import { Painting } from './painting.ts';
+import { mixPaint } from './composition.ts';
+import type { createRelief } from './relief.ts';
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const value = document.getElementById(id);
@@ -18,6 +20,10 @@ const brushWidth = element<HTMLInputElement>('width');
 const color = element<HTMLInputElement>('color');
 const paintStatus = element('paint-status');
 const composition = element('composition');
+const merged = element<HTMLCanvasElement>('mixed-painting');
+const relief = element('relief');
+const reliefToggle = element<HTMLButtonElement>('show-relief');
+let reliefViewer: ReturnType<typeof createRelief> | undefined;
 let activePainting = 0;
 let eraser = false;
 
@@ -62,14 +68,33 @@ sculptTab.onclick = () => {
 };
 
 function updateComposition() {
-  ['combined-a', 'combined-b'].forEach((id, i) => {
-    const destination = element<HTMLCanvasElement>(id);
-    const source = paintings[i].canvas;
-    destination.width = source.width;
-    destination.height = source.height;
-    destination.getContext('2d')?.drawImage(source, 0, 0);
+  const [a, b] = paintings.map(({ canvas }) => {
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas 2D no está disponible.');
+    return context.getImageData(0, 0, canvas.width, canvas.height);
   });
+  merged.width = a.width;
+  merged.height = a.height;
+  const pixels = mixPaint(a.data, b.data);
+  merged.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), a.width, a.height), 0, 0);
+  if (!relief.hidden) reliefViewer?.update(merged, false);
 }
+
+let openingRelief = false;
+reliefToggle.onclick = async () => {
+  relief.hidden = !relief.hidden;
+  reliefToggle.setAttribute('aria-pressed', String(!relief.hidden));
+  if (relief.hidden || openingRelief) return;
+  openingRelief = true;
+  try {
+    reliefViewer ??= (await import('./relief.ts')).createRelief(element('relief-viewer'));
+    if (!relief.hidden) reliefViewer.update(merged, true);
+  } catch {
+    element('relief-status').textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.';
+  } finally {
+    openingRelief = false;
+  }
+};
 
 function onPaintingChange() {
   paintStatus.textContent = '';
@@ -94,7 +119,7 @@ element('join').onclick = () => {
   }
   updateComposition();
   composition.hidden = false;
-  paintStatus.textContent = 'La composición está lista. Puedes seguir editando ambos lienzos.';
+  paintStatus.textContent = 'Las dos pinturas están mezcladas. Puedes seguir editando los originales.';
   composition.scrollIntoView({ block: 'nearest' });
 };
 element('example').onclick = () => {
@@ -105,7 +130,7 @@ element('example').onclick = () => {
   const ink = { color: '#3b4648', width: 82, eraser: false };
   paintings[0].addStroke([{ x: .23, y: .78 }, { x: .5, y: .24 }, { x: .77, y: .78 }], ink);
   paintings[0].addStroke([{ x: .35, y: .58 }, { x: .65, y: .58 }], ink);
-  paintings[1].addStroke([{ x: .31, y: .24 }, { x: .31, y: .78 }, { x: .72, y: .78 }], ink);
+  paintings[1].addStroke([{ x: .31, y: .24 }, { x: .31, y: .78 }, { x: .72, y: .78 }], { ...ink, color: '#bc735b' });
   onPaintingChange();
 };
 
