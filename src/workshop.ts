@@ -2,7 +2,8 @@ import { clayVolume, decodePieces, encodePieces, joinedPiece, newPiece, pieceLim
 import { mountViewer, type Tool } from './viewer.ts';
 import { assemble } from './assembly.ts';
 import { countComponents } from './geometry.ts';
-import { checkSurface, roundSurface, stlOf, surfaceOf, type Surface } from './mesh.ts';
+import { claySurface } from './clay-surface.ts';
+import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 
 export function startWorkshop() {
   function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
@@ -133,7 +134,7 @@ export function startWorkshop() {
     editFusion.disabled = true;
     editFusion.textContent = editedFusion ? 'Seguir moldeando unión' : 'Moldear unión';
     gap.disabled = Boolean(editedFusion);
-    roundSculpture.disabled = editingFusion;
+    roundSculpture.disabled = Boolean(editedFusion);
     if (editingFusion && editedFusion) {
       fusionUndo.disabled = !fusionHistory.length;
       for (const button of fusionTools) button.setAttribute('aria-pressed', String(button.dataset.fusionTool === fusionTool));
@@ -148,7 +149,7 @@ export function startWorkshop() {
       if (editedFusion?.clay && editedFusion.grid) {
         const volume = clayVolume(editedFusion.clay, editedFusion.grid);
         connected = countComponents(volume) === 1;
-        lattice = surfaceOf(volume);
+        lattice = claySurface(volume);
         pitch = editedFusion.grid.pitch;
         origin = editedFusion.position.map((value, i) => value + editedFusion!.grid!.origin[i]);
       } else {
@@ -156,12 +157,12 @@ export function startWorkshop() {
         ({ surface: lattice, pitch, origin } = assembly);
       }
       editFusion.disabled = false;
-      const surface = roundSculpture.checked ? roundSurface(lattice) : lattice;
+      const surface = !editedFusion && roundSculpture.checked ? roundSurface(lattice) : lattice;
       const display: Surface = {
         indices: surface.indices,
         positions: surface.positions.map((value, i) => value * pitch + origin[i % 3]),
       };
-      viewer.showSurface(display, undefined, roundSculpture.checked);
+      viewer.showSurface(display, undefined, Boolean(editedFusion) || roundSculpture.checked);
       if (connected && checkSurface(surface)) {
         fusedSurface = surface;
         stlButton.disabled = false;
