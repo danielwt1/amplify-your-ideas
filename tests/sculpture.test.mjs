@@ -36,3 +36,18 @@ test('exports two overlapping pieces and rejects a disconnected arrangement', as
   assert.ok(stl.getUint32(80, true) > 0);
   assert.throws(() => assemble([{ piece: a, offset: -2 }, { piece: b, offset: 2 }]), /solo cuerpo/);
 });
+
+test('a joined volume keeps its pose, supports brush edits and survives export and reload', async () => {
+  const { assemble } = await import('../src/assembly.ts');
+  const { joinedPiece, clayVolume } = await import('../src/sculpture.ts');
+  const first = newPiece('sphere', 0), second = newPiece('sphere', 1);
+  const { volume, origin, pitch } = assemble([first, second].map(piece => ({ piece, offset: 0 })));
+  const piece = joinedPiece(volume, origin, pitch);
+  assert.equal(clayVolume(piece.clay, piece.grid).cells.reduce((sum, cell) => sum + cell, 0),
+    volume.cells.reduce((sum, cell) => sum + cell, 0));
+  const before = piece.clay.slice();
+  assert.equal(brushClay(piece.clay, [0, 0, .65], .25, true, piece.grid), true);
+  assert.notDeepEqual(piece.clay, before);
+  assert.deepEqual(decodePieces(encodePieces([piece])), [piece]);
+  assert.ok(assemble([{ piece, offset: 0 }]).surface.indices.length);
+});

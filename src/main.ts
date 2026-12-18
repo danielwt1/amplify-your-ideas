@@ -1,7 +1,8 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
-import { Painting } from './painting.ts';
-import { mixPaint } from './composition.ts';
+import { Painting, type PaintTool } from './painting.ts';
+import { mixPaint, softenPaintEdges } from './composition.ts';
+import { decodePaintingDraft } from './painting-draft.ts';
 import type { createRelief } from './relief.ts';
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -14,42 +15,69 @@ const paint = element('paint');
 const sculpt = element('sculpt');
 const paintTab = element<HTMLButtonElement>('paint-tab');
 const sculptTab = element<HTMLButtonElement>('sculpt-tab');
-const brushButton = element<HTMLButtonElement>('brush');
-const eraserButton = element<HTMLButtonElement>('erase');
+const paintTools = [...document.querySelectorAll<HTMLButtonElement>('[data-paint-tool]')];
+const solidShapes = element<HTMLInputElement>('solid-shapes');
 const brushWidth = element<HTMLInputElement>('width');
 const color = element<HTMLInputElement>('color');
 const paintStatus = element('paint-status');
 const composition = element('composition');
 const merged = element<HTMLCanvasElement>('mixed-painting');
 const relief = element('relief');
+const smoothPaint = element<HTMLInputElement>('smooth-paint');
+const paintDraftKey = 'shadowverse-painting-draft-v1';
 const reliefToggle = element<HTMLButtonElement>('show-relief');
 let reliefViewer: ReturnType<typeof createRelief> | undefined;
 let activePainting = 0;
-let eraser = false;
+let paintTool: PaintTool = 'brush';
 
 const chooseButtons = ['select-a', 'select-b'].map(id => element<HTMLButtonElement>(id));
+const paintingBoards = [...document.querySelectorAll<HTMLElement>('#boards .board')];
 const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
   const canvas = element<HTMLCanvasElement>(id);
   canvas.addEventListener('pointerdown', () => selectPainting(index));
   chooseButtons[index].onclick = () => selectPainting(index);
-  return new Painting(canvas, () => ({ color: color.value, width: brushWidth.valueAsNumber, eraser }), onPaintingChange);
+  return new Painting(canvas, () => ({
+    color: color.value, width: brushWidth.valueAsNumber, eraser: paintTool === 'eraser',
+    tool: paintTool, solid: solidShapes.checked,
+  }), onPaintingChange, sampled => {
+    color.value = sampled;
+    selectTool('brush');
+    paintStatus.textContent = `Color seleccionado: ${sampled}.`;
+  });
 });
+
+function savePaintingDraft() {
+  try {
+    localStorage.setItem(paintDraftKey, JSON.stringify({
+      version: 1,
+      canvases: paintings.map(painting => painting.exportStrokes()),
+      mixed: !composition.hidden,
+      smooth: smoothPaint.checked,
+    }));
+  } catch {
+    paintStatus.textContent = 'No se pudo guardar el borrador. Los lienzos siguen editables en esta sesión.';
+  }
+}
 
 function selectPainting(index: number) {
   activePainting = index;
   chooseButtons.forEach((button, i) => {
     button.setAttribute('aria-pressed', String(i === index));
-    button.closest('figure')?.classList.toggle('selected', i === index);
+    paintingBoards[i].classList.toggle('selected', i === index);
   });
 }
 
-function selectTool(useEraser: boolean) {
-  eraser = useEraser;
-  brushButton.setAttribute('aria-pressed', String(!eraser));
-  eraserButton.setAttribute('aria-pressed', String(eraser));
+function selectTool(tool: PaintTool) {
+  paintTool = tool;
+  for (const button of paintTools) button.setAttribute('aria-pressed', String(button.dataset.paintTool === tool));
+  const closedShape = tool === 'rectangle' || tool === 'ellipse' || tool === 'triangle';
+  element('paint-color-field').hidden = tool === 'eraser' || tool === 'sample';
+  element('paint-width-field').hidden = tool === 'sample' || tool === 'fill' || (closedShape && solidShapes.checked);
+  element('paint-solid-field').hidden = !closedShape;
+  element('paint-tool-hint').hidden = tool !== 'sample';
 }
-brushButton.onclick = () => selectTool(false);
-eraserButton.onclick = () => selectTool(true);
+for (const button of paintTools) button.onclick = () => selectTool(button.dataset.paintTool as PaintTool);
+solidShapes.onchange = () => selectTool(paintTool);
 
 function showMode(sculpting: boolean) {
   paint.hidden = sculpting;
@@ -75,10 +103,17 @@ function updateComposition() {
   });
   merged.width = a.width;
   merged.height = a.height;
-  const pixels = mixPaint(a.data, b.data);
+  const mixed = mixPaint(a.data, b.data);
+  const pixels = smoothPaint.checked ? softenPaintEdges(mixed, a.width, a.height) : mixed;
   merged.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), a.width, a.height), 0, 0);
-  if (!relief.hidden) reliefViewer?.update(merged, false);
+  if (!relief.hidden) reliefViewer?.update(merged, false, smoothPaint.checked);
 }
+
+element('relief-zoom-in').onclick = () => reliefViewer?.zoom(.8);
+element('relief-zoom-out').onclick = () => reliefViewer?.zoom(1.25);
+element('relief-frame').onclick = () => reliefViewer?.frame();
+element('relief-front').onclick = () => reliefViewer?.frame('front');
+element('relief-side').onclick = () => reliefViewer?.frame('side');
 
 let openingRelief = false;
 reliefToggle.onclick = async () => {
@@ -88,7 +123,7 @@ reliefToggle.onclick = async () => {
   openingRelief = true;
   try {
     reliefViewer ??= (await import('./relief.ts')).createRelief(element('relief-viewer'));
-    if (!relief.hidden) reliefViewer.update(merged, true);
+    if (!relief.hidden) reliefViewer.update(merged, true, smoothPaint.checked);
   } catch {
     element('relief-status').textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.';
   } finally {
@@ -99,6 +134,7 @@ reliefToggle.onclick = async () => {
 function onPaintingChange() {
   paintStatus.textContent = '';
   if (!composition.hidden) updateComposition();
+  savePaintingDraft();
 }
 
 function missingPainting(masks: Mask[]): string | undefined {
@@ -111,6 +147,10 @@ element('undo').onclick = () => {
   paintings[activePainting].undo();
   onPaintingChange();
 };
+element('redo').onclick = () => {
+  paintings[activePainting].redo();
+  onPaintingChange();
+};
 element('join').onclick = () => {
   const error = missingPainting(paintings.map(painting => painting.snapshot()));
   if (error) {
@@ -120,6 +160,7 @@ element('join').onclick = () => {
   updateComposition();
   composition.hidden = false;
   paintStatus.textContent = 'Las dos pinturas están mezcladas. Puedes seguir editando los originales.';
+  savePaintingDraft();
   composition.scrollIntoView({ block: 'nearest' });
 };
 element('example').onclick = () => {
@@ -127,10 +168,35 @@ element('example').onclick = () => {
     paintStatus.textContent = 'El ejemplo se puede cargar cuando ambos lienzos están vacíos.';
     return;
   }
-  const ink = { color: '#3b4648', width: 82, eraser: false };
-  paintings[0].addStroke([{ x: .23, y: .78 }, { x: .5, y: .24 }, { x: .77, y: .78 }], ink);
-  paintings[0].addStroke([{ x: .35, y: .58 }, { x: .65, y: .58 }], ink);
-  paintings[1].addStroke([{ x: .31, y: .24 }, { x: .31, y: .78 }, { x: .72, y: .78 }], { ...ink, color: '#bc735b' });
+  const shape = (tool: 'ellipse' | 'rectangle' | 'triangle', color: string) => ({
+    tool, color, width: 18, eraser: false, solid: true,
+  });
+  const box = (x: number, y: number, right: number, bottom: number) => [{ x, y }, { x: right, y: bottom }];
+  paintings[0].addStroke(box(.18, .12, .76, .71), shape('ellipse', '#d47858'));
+  paintings[0].addStroke(box(.17, .52, .83, .82), shape('rectangle', '#2b645b'));
+  paintings[0].addStroke(box(.55, .27, .8, .52), shape('ellipse', '#f6bc68'));
+  paintings[1].addStroke(box(.18, .30, .86, .73), shape('triangle', '#303e72'));
+  paintings[1].addStroke(box(.37, .13, .69, .45), shape('ellipse', '#91ab83'));
+  paintings[1].addStroke(box(.22, .60, .77, .78), shape('ellipse', '#82515d'));
   onPaintingChange();
 };
 
+
+smoothPaint.onchange = () => {
+  updateComposition();
+  savePaintingDraft();
+};
+try {
+  const raw = localStorage.getItem(paintDraftKey);
+  if (raw) {
+    const draft = decodePaintingDraft(raw);
+    draft.canvases.forEach((strokes, index) => paintings[index].restore(strokes));
+    smoothPaint.checked = draft.smooth;
+    if (draft.mixed) {
+      updateComposition();
+      composition.hidden = false;
+    }
+  }
+} catch {
+  paintStatus.textContent = 'No se pudo recuperar el borrador de pintura.';
+}

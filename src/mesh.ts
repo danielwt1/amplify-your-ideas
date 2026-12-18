@@ -113,3 +113,40 @@ export function stlOf(surface: Surface, heightMm: number): ArrayBuffer {
   }
   return bytes;
 }
+
+// Operates on the lattice surface before scaling it into world or print coordinates.
+export function roundSurface(surface: Surface): Surface {
+  const original = surface.positions;
+  const positions = original.slice();
+  const neighbors = Array.from({ length: original.length / 3 }, () => new Set<number>());
+  let floor = Infinity;
+  for (let i = 1; i < original.length; i += 3) floor = Math.min(floor, original[i]);
+  for (let i = 0; i < surface.indices.length; i += 3) {
+    for (let side = 0; side < 3; side++) {
+      const a = surface.indices[i + side];
+      const b = surface.indices[i + (side + 1) % 3];
+      const p = a * 3, q = b * 3;
+      const distance = Math.abs(original[p] - original[q]) +
+        Math.abs(original[p + 1] - original[q + 1]) + Math.abs(original[p + 2] - original[q + 2]);
+      if (distance !== 1) continue;
+      neighbors[a].add(b);
+      neighbors[b].add(a);
+    }
+  }
+
+  for (let pass = 0; pass < 2; pass++) {
+    const source = positions.slice();
+    for (const [vertex, adjacent] of neighbors.entries()) {
+      if (adjacent.size < 3) continue;
+      const index = vertex * 3;
+      for (let axis = 0; axis < 3; axis++) {
+        if (axis === 1 && original[index + axis] === floor) continue;
+        let offset = 0;
+        for (const neighbor of adjacent) offset += source[neighbor * 3 + axis] - source[index + axis];
+        const coordinate = source[index + axis] + (offset / adjacent.size) * .3;
+        positions[index + axis] = Math.min(original[index + axis] + .2, Math.max(original[index + axis] - .2, coordinate));
+      }
+    }
+  }
+  return { positions, indices: surface.indices };
+}

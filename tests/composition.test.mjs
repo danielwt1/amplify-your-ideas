@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mixPaint, reliefVolume } from '../src/composition.ts';
-import { countComponents, occupied } from '../src/geometry.ts';
+import { mixPaint } from '../src/composition.ts';
+import { paintingRelief } from '../src/relief-mesh.ts';
+import { checkSurface } from '../src/mesh.ts';
 
 test('combines both colors at the same pixel and keeps isolated colors', () => {
   const a = new Uint8ClampedArray([255,0,0,255, 0,0,0,0, 240,100,60,120]);
@@ -11,10 +12,20 @@ test('combines both colors at the same pixel and keeps isolated colors', () => {
   assert.deepEqual(mixPaint(b,a), mixPaint(a,b));
 });
 
-test('raises painted pixels on a single connected relief base', () => {
-  const pixels = new Uint8ClampedArray([0,0,0,255, 0,0,0,0]);
-  const relief = reliefVolume(pixels, 2, 1);
-  assert.equal(countComponents(relief), 1);
-  assert.equal(occupied(relief, 0, 12, 0), true);
-  assert.equal(occupied(relief, 1, 2, 0), false);
+test('builds a closed relief with continuous heights and original painted color', () => {
+  const pixels = Uint8ClampedArray.of(0,0,0,255, 0,0,0,128, 0,0,0,0, 208,112,44,255);
+  const surface = paintingRelief(pixels, 2, 2);
+  assert.ok(checkSurface(surface));
+  assert.ok(surface.positions[1] > surface.positions[4] && surface.positions[4] > surface.positions[7]);
+  assert.deepEqual(surface.colors.slice(9,12), [208,112,44]);
+});
+
+test('softening preserves premultiplied color across a transparent edge', async () => {
+  const { softenPaintEdges } = await import('../src/composition.ts');
+  const pixels = new Uint8ClampedArray(4 * 5 * 5);
+  pixels.set([198, 61, 23, 255], 4 * 12);
+  const smoothed = softenPaintEdges(pixels, 5, 5);
+  assert.deepEqual([...smoothed.slice(44, 48)], [198, 61, 23, 16]);
+  assert.deepEqual([...smoothed.slice(48, 52)], [198, 61, 23, 191]);
+  assert.equal(pixels[51], 255);
 });

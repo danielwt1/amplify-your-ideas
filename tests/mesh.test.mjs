@@ -23,3 +23,16 @@ test('rejects sheets, edge pinches and vertex pinches', () => {
   assert.equal(checkSurface(surfaceOf({ width: 2, height: 1, depth: 2, cells: Uint8Array.of(1, 0, 0, 1) })), false);
   assert.equal(checkSurface(surfaceOf({ width: 2, height: 2, depth: 2, cells: Uint8Array.of(1, 0, 0, 0, 0, 0, 0, 1) })), false);
 });
+
+test('rounding moves edges conservatively and preserves topology and build plane', async () => {
+  const { roundSurface } = await import('../src/mesh.ts');
+  const original = surfaceOf({ width: 2, height: 2, depth: 2, cells: Uint8Array.of(1,1,1,1,1,1,1,1) });
+  const rounded = roundSurface(original);
+  assert.notDeepEqual(rounded.positions, original.positions);
+  assert.ok(checkSurface(rounded));
+  assert.deepEqual(rounded.indices, original.indices);
+  original.positions.forEach((position, i) => {
+    assert.ok(Math.abs(position - rounded.positions[i]) <= .2000001);
+    if (i % 3 === 1 && position === 0) assert.equal(rounded.positions[i], 0);
+  });
+});

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { surfaceOf, type Surface } from './mesh.ts';
-import { brushClay, clayFrom, claySize, clayVolume, resolution, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import type { Surface } from './mesh.ts';
+import { claySurface } from './clay-surface.ts';
+import { brushClay, clayFrom, clayVolume, standardGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
 
 export type Tool = 'orbit' | 'translate' | 'rotate' | 'scale' | 'add' | 'carve';
 type Entry = { participant: Participant; piece: Piece; offset: number };
@@ -23,12 +24,13 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
       case 'cone': return new THREE.ConeGeometry(.65, 1.4, 32);
     }
   }
-  const surface = surfaceOf(clayVolume(piece.clay));
+  const grid = piece.grid ?? standardGrid;
+  const surface = claySurface(clayVolume(piece.clay, grid));
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);
-  geometry.scale(claySize / resolution, claySize / resolution, claySize / resolution);
-  geometry.translate(-claySize / 2, -claySize / 2, -claySize / 2);
+  geometry.scale(grid.pitch, grid.pitch, grid.pitch);
+  geometry.translate(...grid.origin);
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -38,15 +40,24 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
   scene.background = new THREE.Color('#222723');
   scene.fog = new THREE.Fog('#222723', 10, 32);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.domElement.setAttribute('aria-label', 'Área de trabajo 3D');
   host.append(renderer.domElement);
   const canvas = renderer.domElement;
+  const brushCursor = document.createElement('div');
+  brushCursor.className = 'brush-cursor';
+  brushCursor.hidden = true;
+  brushCursor.setAttribute('aria-hidden', 'true');
+  host.append(brushCursor);
 
-  const camera = new THREE.PerspectiveCamera(42, 1, .05, 80);
+  const camera = new THREE.PerspectiveCamera(42, 1, .02, 100);
   const orbit = new OrbitControls(camera, canvas);
-  orbit.minDistance = 2;
-  orbit.maxDistance = 35;
+  orbit.minDistance = .5;
+  orbit.maxDistance = 45;
+  orbit.rotateSpeed = .8;
+  orbit.panSpeed = .8;
+  orbit.zoomSpeed = .8;
+  orbit.maxPolarAngle = Math.PI - .02;
   const transform = new TransformControls(camera, canvas);
   transform.setSize(.78);
   scene.add(transform.getHelper());
@@ -64,6 +75,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
   let view: WorkshopView = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: false };
   let poseBefore: { piece: Piece; position: XYZ; rotation: XYZ; scale: XYZ } | undefined;
   let down: { pointer: number; x: number; y: number; gizmo: boolean } | undefined;
+  let navigating = false;
+  let updateFrame = 0;
+  let dirtyPiece: Piece | undefined;
   let stroke: { piece: Piece; before?: Uint8Array; last?: THREE.Vector3; changed: boolean } | undefined;
 
   const resize = new ResizeObserver(() => {
@@ -79,7 +93,23 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
 
   function selected() { return view.entries.find(({ piece }) => piece.id === view.selected)?.piece; }
   function clayTool() { return view.tool === 'add' || view.tool === 'carve'; }
-  function setOrbit() { orbit.enabled = !transform.dragging && !clayTool(); }
+  function brushActive() { return clayTool() && !navigating; }
+  function setOrbit() {
+    orbit.enabled = !transform.dragging;
+    orbit.mouseButtons.LEFT = brushActive() ? null : THREE.MOUSE.ROTATE;
+    orbit.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+    orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+    orbit.touches.ONE = brushActive() ? null : THREE.TOUCH.ROTATE;
+    orbit.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    canvas.style.cursor = brushActive() ? 'crosshair' : 'grab';
+    if (!brushActive()) brushCursor.hidden = true;
+  }
+
+  function setNavigation(active: boolean) {
+    navigating = active;
+    transform.enabled = !active;
+    setOrbit();
+  }
 
   transform.addEventListener('dragging-changed', setOrbit);
   transform.addEventListener('mouseDown', () => {
@@ -118,6 +148,40 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     return ray.intersectObjects(targets, false)[0];
   }
 
+  function scheduleGeometry(piece: Piece) {
+    dirtyPiece = piece;
+    if (updateFrame) return;
+    updateFrame = requestAnimationFrame(() => {
+      updateFrame = 0;
+      if (!dirtyPiece) return;
+      const mesh = meshes.get(dirtyPiece.id);
+      if (mesh) {
+        mesh.geometry.dispose();
+        mesh.geometry = geometryOf(dirtyPiece);
+        render();
+      }
+      dirtyPiece = undefined;
+    });
+  }
+
+  function showBrush(event: PointerEvent) {
+    if (!brushActive() || transform.dragging || (event.buttons !== 0 && event.buttons !== 1)) {
+      brushCursor.hidden = true;
+      return;
+    }
+    const intersection = hit(event, [...meshes.values()]);
+    brushCursor.hidden = !intersection;
+    if (!intersection) return;
+    const viewPoint = intersection.point.clone().applyMatrix4(camera.matrixWorldInverse);
+    const scale = intersection.object.scale;
+    const size = Math.min(300, view.radius * Math.max(scale.x, scale.y, scale.z) * host.clientHeight /
+      (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.abs(viewPoint.z)));
+    const bounds = canvas.getBoundingClientRect();
+    brushCursor.style.left = `${event.clientX - bounds.left}px`;
+    brushCursor.style.top = `${event.clientY - bounds.top}px`;
+    brushCursor.style.width = brushCursor.style.height = `${Math.max(10, size)}px`;
+  }
+
   function sculpt(event: PointerEvent) {
     if (!stroke) return;
     const mesh = meshes.get(stroke.piece.id);
@@ -130,33 +194,50 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     const last = stroke.last ?? point;
     const steps = Math.max(1, Math.ceil(last.distanceTo(point) / (view.radius * .45)));
     let changed = false;
+    const normal = intersection.normal;
+    const inset = new THREE.Vector3();
+    if (normal) inset.copy(normal).normalize().multiplyScalar(view.radius * (view.tool === 'carve' ? -.22 : .18));
     for (let i = 1; i <= steps; i++) {
-      const center = last.clone().lerp(point, i / steps);
-      changed = brushClay(cells, center.toArray(), view.radius, view.tool === 'add') || changed;
+      const center = last.clone().lerp(point, i / steps).add(inset);
+      changed = brushClay(cells, center.toArray(), view.radius, view.tool === 'add', stroke.piece.grid) || changed;
     }
     stroke.last = point;
     if (!changed) return;
     if (!cells.includes(1)) { stroke.piece.clay = old; return; }
     stroke.piece.clay = cells;
     stroke.changed = true;
-    mesh.geometry.dispose();
-    mesh.geometry = geometryOf(stroke.piece);
-    render();
+    scheduleGeometry(stroke.piece);
   }
 
   canvas.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || view.combined || down) return;
+    if (down && event.pointerType === 'touch' && event.pointerId !== down.pointer) {
+      if (stroke?.changed) {
+        const piece = stroke.piece;
+        piece.clay = stroke.before;
+        const mesh = meshes.get(piece.id);
+        if (mesh) { mesh.geometry.dispose(); mesh.geometry = geometryOf(piece); render(); }
+      }
+      stroke = undefined;
+      down = undefined;
+      return;
+    }
+    if (event.button !== 0 || view.combined || navigating || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
-    if (!clayTool()) return;
+    if (!brushActive()) return;
+    const id = hit(event, [...meshes.values()])?.object.userData.pieceId;
+    if (typeof id !== 'string') return;
+    if (id !== view.selected) onSelect(id);
     const piece = selected();
-    if (!piece) return;
+    if (piece?.id !== id) return;
     canvas.setPointerCapture(event.pointerId);
     stroke = { piece, before: piece.clay?.slice(), changed: false };
     sculpt(event);
   });
   canvas.addEventListener('pointermove', event => {
     if (down?.pointer === event.pointerId) sculpt(event);
+    showBrush(event);
   });
+  canvas.addEventListener('pointerleave', () => { brushCursor.hidden = true; });
   function finish(event: PointerEvent) {
     if (down?.pointer !== event.pointerId) return;
     const start = down;
@@ -167,7 +248,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
       if (finished.changed) onEdit(() => { finished.piece.clay = finished.before; });
       return;
     }
-    if (event.type === 'pointerup' && !start.gizmo && !clayTool() &&
+    if (event.type === 'pointerup' && !start.gizmo && !brushActive() &&
         Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) {
       const object = hit(event, [...meshes.values()])?.object;
       const id = object?.userData.pieceId;
@@ -178,12 +259,15 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
   canvas.addEventListener('pointercancel', finish);
   canvas.addEventListener('lostpointercapture', finish);
 
-  function frame() {
+  function frame(angle: 'orbit' | 'front' | 'side' = 'orbit') {
     const box = new THREE.Box3().setFromObject(area);
     const center = box.isEmpty() ? new THREE.Vector3(0, .55, 0) : box.getCenter(new THREE.Vector3());
     const size = box.isEmpty() ? 3.1 : Math.max(2, box.getSize(new THREE.Vector3()).length());
     orbit.target.copy(center);
-    camera.position.copy(center).add(new THREE.Vector3(1, .75, 1.35).normalize().multiplyScalar(size * 1.75));
+    const direction = angle === 'front' ? new THREE.Vector3(0, 0, 1) :
+      angle === 'side' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(1, .75, 1.35);
+    const visibleAspect = Math.min(1, host.clientWidth / Math.max(1, host.clientHeight));
+    camera.position.copy(center).add(direction.normalize().multiplyScalar(Math.min(34, size * 1.75 / Math.max(.65, visibleAspect))));
     orbit.update();
     render();
   }
@@ -199,7 +283,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     meshes.clear();
   }
 
-  function showSurface(surface?: Surface, colors?: number[]) {
+  function showSurface(surface?: Surface, colors?: number[], rounded = false) {
     clearArea();
     view = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: true };
     if (surface) {
@@ -217,7 +301,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
         geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
       }
       area.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        color: colors ? '#ffffff' : '#cf9776', vertexColors: Boolean(colors), roughness: .86, flatShading: true,
+        color: colors ? '#ffffff' : '#cf9776', vertexColors: Boolean(colors), roughness: .86, flatShading: !rounded,
       })));
     }
     setOrbit();
@@ -253,5 +337,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     render();
   }
 
-  return { update, frame, showSurface };
+  function zoom(factor: number) {
+    const distance = camera.position.distanceTo(orbit.target);
+    const target = THREE.MathUtils.clamp(distance * factor, orbit.minDistance, orbit.maxDistance);
+    if (distance === 0) return;
+    camera.position.sub(orbit.target).multiplyScalar(target / distance).add(orbit.target);
+    orbit.update();
+    render();
+  }
+
+  return { update, frame, showSurface, zoom, setNavigation };
 }
