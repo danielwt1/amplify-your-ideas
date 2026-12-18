@@ -21,6 +21,7 @@ export type WorkshopView = {
   combined: boolean;
   strength?: number;
   falloff?: number;
+  depth?: number;
   symmetry?: 'none' | 'x' | 'y' | 'z';
   selectedIds?: string[];
   cutPreview?: { axis: 'x' | 'y' | 'z'; fraction: number };
@@ -183,6 +184,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     radius: number;
     strength: number;
     falloff: number;
+    depth: number;
     symmetry: NonNullable<WorkshopView['symmetry']>;
   } | undefined;
 
@@ -445,7 +447,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
         const center = last.clone().lerp(point, i / steps);
         changed = applyClayBrush(active.piece, center.toArray(), {
           tool: active.tool, radius: active.radius, strength: active.strength * pressure,
-          falloff: active.falloff, normal: normal.toArray(), direction, symmetry: active.symmetry,
+          falloff: active.falloff, depth: active.depth, normal: normal.toArray(), direction, symmetry: active.symmetry,
         }) || changed;
       }
     } catch (error) {
@@ -500,7 +502,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     stroke = {
       piece, before: snapshotClay(piece), changed: false, failed: false, tool: view.tool,
       radius: view.radius, strength: THREE.MathUtils.clamp(view.strength ?? .75, 0, 1),
-      falloff: THREE.MathUtils.clamp(view.falloff ?? .5, 0, 1), symmetry: view.symmetry ?? 'none',
+      falloff: THREE.MathUtils.clamp(view.falloff ?? .5, 0, 1), depth: THREE.MathUtils.clamp(view.depth ?? 1,.2,2), symmetry: view.symmetry ?? 'none',
     };
     sculpt(event);
   });

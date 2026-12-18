@@ -37,6 +37,7 @@ export function startWorkshop() {
   const radius = input('clay-radius');
   const strength = input('clay-strength');
   const falloff = input('clay-falloff');
+  const depth = input('clay-depth');
   const symmetry = select('clay-symmetry');
   const navigation = button('navigate');
   const gap = input('gap');
@@ -238,6 +239,8 @@ export function startWorkshop() {
     get('clay-radius-field').hidden = !hasBrush || editingFusion;
     get('fusion-radius-field').hidden = !hasBrush || !editingFusion;
     get('clay-settings').hidden = !hasBrush;
+    get('clay-depth-field').hidden = !hasBrush || !['add','carve'].includes(currentTool);
+    get('clay-depth-value').textContent = Math.round(depth.valueAsNumber*100)+'%';
     get('camera-hint').hidden = !(editable || editingFusion);
     const labels: Record<Tool, string> = { select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
       rotate: 'Girando pieza', scale: 'Escalando pieza', add: 'Editando arcilla', carve: 'Tallando',
@@ -324,7 +327,7 @@ export function startWorkshop() {
     })));
   }
   function brushOptions() {
-    return {strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
+    return {strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
       onError: (message: string) => { status.textContent = message; },
       onBrushNoChange: () => { status.textContent = 'El trazo no cambió la superficie. Prueba mayor tamaño o intensidad, o una zona con relieve.'; }};
   }
@@ -726,7 +729,7 @@ export function startWorkshop() {
     refresh();
   }
   for (const item of brushButtons) item.button.onclick = () => selectBrush(item.brush);
-  for (const field of [fusionRadius, radius, strength, falloff, symmetry]) field.oninput = refresh;
+  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry]) field.oninput = refresh;
 
   chooser.onchange = () => {
     clearPreview(); cancelPlacement();
