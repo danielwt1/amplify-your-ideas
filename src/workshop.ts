@@ -1,7 +1,7 @@
 import { decodePieces, encodePieces, newPiece, pieceLimit, shapes, type Participant, type Piece, type Shape } from './sculpture.ts';
 import { mountViewer, type Tool } from './viewer.ts';
 import { assemble } from './assembly.ts';
-import { checkSurface, stlOf, type Surface } from './mesh.ts';
+import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 
 export function startWorkshop() {
   function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
@@ -17,6 +17,9 @@ export function startWorkshop() {
   const undoButton = get<HTMLButtonElement>('sculpt-undo');
   const saveButton = get<HTMLButtonElement>('export-part');
   const stlButton = get<HTMLButtonElement>('assembly-stl');
+  const roundSculpture = get<HTMLInputElement>('round-sculpture');
+  const settingsKey = 'shadowverse-assembly-settings-v1';
+  const poseInputs = ['pose-x', 'pose-y', 'pose-z'].map(id => get<HTMLInputElement>(id));
   const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
   const shapeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shape]')];
   const participants = ['A', 'B'] as const;
@@ -26,9 +29,19 @@ export function startWorkshop() {
   const selection: Record<Participant, string | null> = { A: null, B: null };
   let participant: Participant = 'A';
   let combined = false;
+  let comparing = false;
   let isolated = false;
   let tool: Tool = 'orbit';
   let fusedSurface: Surface | undefined;
+
+  try {
+    const raw = localStorage.getItem(settingsKey);
+    if (raw) {
+      const settings = JSON.parse(raw);
+      if (typeof settings.gap === 'number' && Number.isFinite(settings.gap)) gap.value = String(settings.gap);
+      roundSculpture.checked = settings.rounded === true;
+    }
+  } catch { status.textContent = 'No se pudieron recuperar los ajustes de fusión.'; }
 
   for (const id of participants) {
     try {
@@ -52,6 +65,7 @@ export function startWorkshop() {
     if (history.length > 30) history.shift();
     undoButton.disabled = false;
     save(participant);
+    syncPoseInputs();
   }
 
   function composedParts() {
@@ -64,12 +78,13 @@ export function startWorkshop() {
     fusedSurface = undefined;
     stlButton.disabled = true;
     try {
-      const { surface, pitch, origin } = assemble(composedParts());
+      const { surface: lattice, pitch, origin } = assemble(composedParts());
+      const surface = roundSculpture.checked ? roundSurface(lattice) : lattice;
       const display: Surface = {
         indices: surface.indices,
         positions: surface.positions.map((value, i) => value * pitch + origin[i % 3]),
       };
-      viewer.showSurface(display);
+      viewer.showSurface(display, undefined, roundSculpture.checked);
       if (checkSurface(surface)) {
         fusedSurface = surface;
         stlButton.disabled = false;
@@ -83,18 +98,53 @@ export function startWorkshop() {
     }
   }
 
+  function editablePose() {
+    const piece = pieces[participant].find(entry => entry.id === selection[participant]);
+    if (!piece) return;
+    switch (tool) {
+      case 'translate': return { piece, key: 'position' as const, values: piece.position, min: -30, max: 30, factor: 1 };
+      case 'rotate': return { piece, key: 'rotation' as const, values: piece.rotation, min: -180, max: 180, factor: 180 / Math.PI };
+      case 'scale': return { piece, key: 'scale' as const, values: piece.scale, min: .1, max: 8, factor: 1 };
+    }
+  }
+
+  function syncPoseInputs() {
+    const pose = editablePose();
+    get('pose-inputs').hidden = !pose;
+    if (!pose) return;
+    poseInputs.forEach((input, i) => {
+      input.min = String(pose.min);
+      input.max = String(pose.max);
+      input.value = String(Math.round(pose.values[i] * pose.factor * 1000) / 1000);
+    });
+  }
+
+  poseInputs.forEach((input, i) => {
+    input.onchange = () => {
+      const pose = editablePose();
+      if (!pose || !Number.isFinite(input.valueAsNumber)) { syncPoseInputs(); return; }
+      const before = pose.values[i];
+      const value = Math.max(pose.min, Math.min(pose.max, input.valueAsNumber)) / pose.factor;
+      pose.values[i] = value;
+      if (value !== before) register(() => { pose.piece[pose.key][i] = before; });
+      refresh();
+    };
+  });
+
   function refresh() {
     const id = selection[participant];
     const entries = pieces[participant].filter(piece => !isolated || piece.id === id)
       .map(piece => ({ participant, piece, offset: 0 }));
 
-    get('sculpt-edit').hidden = combined;
+    get('sculpt-edit').hidden = combined || comparing;
+    get('compare').setAttribute('aria-pressed', String(comparing));
     get('assembly').hidden = !combined;
-    for (const owner of participants) get(`work-${owner.toLowerCase()}`).setAttribute('aria-pressed', String(!combined && participant === owner));
+    for (const owner of participants) get(`work-${owner.toLowerCase()}`).setAttribute('aria-pressed', String(!combined && !comparing && participant === owner));
     get('combine').setAttribute('aria-pressed', String(combined));
     chooser.replaceChildren(new Option('Selecciona una pieza', ''));
     pieces[participant].forEach((piece, i) => chooser.add(new Option(`${shapes[piece.shape]} ${i + 1}`, piece.id)));
     chooser.value = id ?? '';
+    syncPoseInputs();
     isolateToggle.setAttribute('aria-pressed', String(isolated));
     isolateToggle.disabled = removeButton.disabled = !id;
     undoButton.disabled = !undo[participant].length;
@@ -104,12 +154,17 @@ export function startWorkshop() {
       button.disabled = button.dataset.tool !== 'orbit' && !id;
     }
     if (combined) refreshFusion();
-    else viewer.update({ entries, selected: id, combined: false, tool, radius: radius.valueAsNumber });
+    else if (comparing) {
+      const comparison = participants.flatMap(owner => pieces[owner].map(piece => ({
+        participant: owner, piece, offset: owner === 'A' ? -2 : 2,
+      })));
+      viewer.update({ entries: comparison, selected: null, combined: true, tool: 'orbit', radius: radius.valueAsNumber });
+    } else viewer.update({ entries, selected: id, combined: false, tool, radius: radius.valueAsNumber });
   }
 
   function open(id: Participant) {
     participant = id;
-    combined = isolated = false;
+    combined = comparing = isolated = false;
     tool = 'orbit';
     status.textContent = pieces[id].length ? '' : 'Añade una figura para empezar tu escultura.';
     refresh();
@@ -123,6 +178,7 @@ export function startWorkshop() {
       return;
     }
     combined = true;
+    comparing = false;
     refresh();
     viewer.frame();
   };
@@ -152,8 +208,29 @@ export function startWorkshop() {
     refresh();
   };
   radius.oninput = refresh;
+  function saveAssemblySettings() {
+    refreshFusion();
+    try {
+      localStorage.setItem(settingsKey, JSON.stringify({ gap: gap.valueAsNumber, rounded: roundSculpture.checked }));
+    } catch { status.textContent += ' No se pudieron guardar los ajustes en este navegador.'; }
+  }
   gap.oninput = refreshFusion;
-  get('frame').onclick = viewer.frame;
+  gap.onchange = roundSculpture.onchange = saveAssemblySettings;
+  get('frame').onclick = () => viewer.frame();
+  get('front-view').onclick = () => viewer.frame('front');
+  get('side-view').onclick = () => viewer.frame('side');
+  get('compare').onclick = () => {
+    if (comparing) { open(participant); return; }
+    if (!pieces.A.length || !pieces.B.length) {
+      status.textContent = 'Añade una pieza a cada taller para comparar las dos obras.';
+      return;
+    }
+    combined = false;
+    comparing = true;
+    status.textContent = 'Comparación de las obras originales A y B.';
+    refresh();
+    viewer.frame('front');
+  };
   isolateToggle.onclick = () => { isolated = !isolated; refresh(); viewer.frame(); };
   removeButton.onclick = () => {
     const project = pieces[participant];

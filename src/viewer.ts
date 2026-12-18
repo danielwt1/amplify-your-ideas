@@ -178,12 +178,15 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
   canvas.addEventListener('pointercancel', finish);
   canvas.addEventListener('lostpointercapture', finish);
 
-  function frame() {
+  function frame(angle: 'orbit' | 'front' | 'side' = 'orbit') {
     const box = new THREE.Box3().setFromObject(area);
     const center = box.isEmpty() ? new THREE.Vector3(0, .55, 0) : box.getCenter(new THREE.Vector3());
     const size = box.isEmpty() ? 3.1 : Math.max(2, box.getSize(new THREE.Vector3()).length());
     orbit.target.copy(center);
-    camera.position.copy(center).add(new THREE.Vector3(1, .75, 1.35).normalize().multiplyScalar(size * 1.75));
+    const direction = angle === 'front' ? new THREE.Vector3(0, 0, 1) :
+      angle === 'side' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(1, .75, 1.35);
+    const visibleAspect = Math.min(1, host.clientWidth / Math.max(1, host.clientHeight));
+    camera.position.copy(center).add(direction.normalize().multiplyScalar(Math.min(34, size * 1.75 / Math.max(.65, visibleAspect))));
     orbit.update();
     render();
   }
@@ -199,7 +202,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     meshes.clear();
   }
 
-  function showSurface(surface?: Surface, colors?: number[]) {
+  function showSurface(surface?: Surface, colors?: number[], rounded = false) {
     clearArea();
     view = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: true };
     if (surface) {
@@ -217,7 +220,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
         geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
       }
       area.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        color: colors ? '#ffffff' : '#cf9776', vertexColors: Boolean(colors), roughness: .86, flatShading: true,
+        color: colors ? '#ffffff' : '#cf9776', vertexColors: Boolean(colors), roughness: .86, flatShading: !rounded,
       })));
     }
     setOrbit();

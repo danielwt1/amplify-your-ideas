@@ -34,7 +34,10 @@
       <section id="composition" hidden aria-labelledby="composition-title">
         <div class="composition-heading">
           <h2 id="composition-title">Pintura mezclada</h2>
-          <button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
+          <div class="tools">
+            <label class="field"><input id="smooth-paint" type="checkbox"> Suavizar contorno</label>
+            <button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
+          </div>
         </div>
         <figure class="board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas></figure>
         <section id="relief" hidden aria-label="Relieve de la pintura mezclada">
@@ -71,6 +74,11 @@
                 <button data-tool="add" aria-pressed="false">Añadir arcilla</button>
                 <button data-tool="carve" aria-pressed="false">Tallar</button>
               </div>
+              <div id="pose-inputs" class="pose-inputs" hidden>
+                <label class="field">X <input id="pose-x" type="number" step="0.1"></label>
+                <label class="field">Y <input id="pose-y" type="number" step="0.1"></label>
+                <label class="field">Z <input id="pose-z" type="number" step="0.1"></label>
+              </div>
               <label class="field">Tamaño <input id="clay-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
               <div class="button-grid">
                 <button id="isolate" aria-pressed="false">Aislar pieza</button>
@@ -88,9 +96,18 @@
             <legend>Escultura fusionada</legend>
             <label class="field">Separación <input id="gap" type="range" min="0" max="6" step=".1" value=".6"></label>
             <label class="field">Altura (mm) <input id="assembly-height" type="number" min="1" max="300" value="80" required></label>
+            <label class="field"><input id="round-sculpture" type="checkbox"> Redondear bordes</label>
             <button id="assembly-stl">Descargar STL</button>
           </fieldset>
-          <button id="frame">Centrar vista</button>
+          <fieldset>
+            <legend>Vista</legend>
+            <div class="button-grid">
+              <button id="frame">Centrar</button>
+              <button id="front-view">Frontal</button>
+              <button id="side-view">Lateral</button>
+              <button id="compare" aria-pressed="false">Comparar A/B</button>
+            </div>
+          </fieldset>
         </aside>
         <div class="sculpt-work">
           <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div>

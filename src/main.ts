@@ -1,7 +1,8 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
 import { Painting } from './painting.ts';
-import { mixPaint } from './composition.ts';
+import { mixPaint, softenPaintEdges } from './composition.ts';
+import { decodePaintingDraft } from './painting-draft.ts';
 import type { createRelief } from './relief.ts';
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -22,6 +23,8 @@ const paintStatus = element('paint-status');
 const composition = element('composition');
 const merged = element<HTMLCanvasElement>('mixed-painting');
 const relief = element('relief');
+const smoothPaint = element<HTMLInputElement>('smooth-paint');
+const paintDraftKey = 'shadowverse-painting-draft-v1';
 const reliefToggle = element<HTMLButtonElement>('show-relief');
 let reliefViewer: ReturnType<typeof createRelief> | undefined;
 let activePainting = 0;
@@ -34,6 +37,19 @@ const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
   chooseButtons[index].onclick = () => selectPainting(index);
   return new Painting(canvas, () => ({ color: color.value, width: brushWidth.valueAsNumber, eraser }), onPaintingChange);
 });
+
+function savePaintingDraft() {
+  try {
+    localStorage.setItem(paintDraftKey, JSON.stringify({
+      version: 1,
+      canvases: paintings.map(painting => painting.exportStrokes()),
+      mixed: !composition.hidden,
+      smooth: smoothPaint.checked,
+    }));
+  } catch {
+    paintStatus.textContent = 'No se pudo guardar el borrador. Los lienzos siguen editables en esta sesión.';
+  }
+}
 
 function selectPainting(index: number) {
   activePainting = index;
@@ -75,9 +91,10 @@ function updateComposition() {
   });
   merged.width = a.width;
   merged.height = a.height;
-  const pixels = mixPaint(a.data, b.data);
+  const mixed = mixPaint(a.data, b.data);
+  const pixels = smoothPaint.checked ? softenPaintEdges(mixed, a.width, a.height) : mixed;
   merged.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), a.width, a.height), 0, 0);
-  if (!relief.hidden) reliefViewer?.update(merged, false);
+  if (!relief.hidden) reliefViewer?.update(merged, false, smoothPaint.checked);
 }
 
 let openingRelief = false;
@@ -88,7 +105,7 @@ reliefToggle.onclick = async () => {
   openingRelief = true;
   try {
     reliefViewer ??= (await import('./relief.ts')).createRelief(element('relief-viewer'));
-    if (!relief.hidden) reliefViewer.update(merged, true);
+    if (!relief.hidden) reliefViewer.update(merged, true, smoothPaint.checked);
   } catch {
     element('relief-status').textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.';
   } finally {
@@ -99,6 +116,7 @@ reliefToggle.onclick = async () => {
 function onPaintingChange() {
   paintStatus.textContent = '';
   if (!composition.hidden) updateComposition();
+  savePaintingDraft();
 }
 
 function missingPainting(masks: Mask[]): string | undefined {
@@ -120,6 +138,7 @@ element('join').onclick = () => {
   updateComposition();
   composition.hidden = false;
   paintStatus.textContent = 'Las dos pinturas están mezcladas. Puedes seguir editando los originales.';
+  savePaintingDraft();
   composition.scrollIntoView({ block: 'nearest' });
 };
 element('example').onclick = () => {
@@ -134,3 +153,22 @@ element('example').onclick = () => {
   onPaintingChange();
 };
 
+
+smoothPaint.onchange = () => {
+  updateComposition();
+  savePaintingDraft();
+};
+try {
+  const raw = localStorage.getItem(paintDraftKey);
+  if (raw) {
+    const draft = decodePaintingDraft(raw);
+    draft.canvases.forEach((strokes, index) => paintings[index].restore(strokes));
+    smoothPaint.checked = draft.smooth;
+    if (draft.mixed) {
+      updateComposition();
+      composition.hidden = false;
+    }
+  }
+} catch {
+  paintStatus.textContent = 'No se pudo recuperar el borrador de pintura.';
+}

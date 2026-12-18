@@ -18,3 +18,13 @@ test('raises painted pixels on a single connected relief base', () => {
   assert.equal(occupied(relief, 0, 12, 0), true);
   assert.equal(occupied(relief, 1, 2, 0), false);
 });
+
+test('softening preserves premultiplied color across a transparent edge', async () => {
+  const { softenPaintEdges } = await import('../src/composition.ts');
+  const pixels = new Uint8ClampedArray(4 * 5 * 5);
+  pixels.set([198, 61, 23, 255], 4 * 12);
+  const smoothed = softenPaintEdges(pixels, 5, 5);
+  assert.deepEqual([...smoothed.slice(44, 48)], [198, 61, 23, 16]);
+  assert.deepEqual([...smoothed.slice(48, 52)], [198, 61, 23, 191]);
+  assert.equal(pixels[51], 255);
+});

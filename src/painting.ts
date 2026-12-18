@@ -2,7 +2,7 @@ import { MASK_SIZE, type Mask } from './geometry.ts';
 
 type Point = Readonly<{ x: number; y: number }>;
 type Brush = Readonly<{ color: string; width: number; eraser: boolean }>;
-type Stroke = Brush & { points: Point[] };
+export type Stroke = Brush & { points: Point[] };
 
 const CANVAS_SIZE = 512;
 
@@ -51,17 +51,31 @@ export class Painting {
   addStroke(points: Point[], brush: Brush): void {
     const stroke = { ...brush, points: points.map(({ x, y }) => ({ x: x * CANVAS_SIZE, y: y * CANVAS_SIZE })) };
     this.strokes.push(stroke);
-    this.mark(stroke, stroke.points[0], stroke.points[0]);
-    for (let i = 1; i < stroke.points.length; i++) this.mark(stroke, stroke.points[i - 1], stroke.points[i]);
+    this.drawStroke(stroke);
   }
 
   undo(): void {
     if (this.active || !this.strokes.pop()) return;
+    this.redraw();
+  }
+
+  exportStrokes(): readonly Stroke[] {
+    return this.strokes;
+  }
+
+  restore(strokes: Stroke[]): void {
+    for (const stroke of strokes) this.strokes.push(stroke);
+    this.redraw();
+  }
+
+  private redraw(): void {
     this.context.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    for (const stroke of this.strokes) {
-      this.mark(stroke, stroke.points[0], stroke.points[0]);
-      for (let i = 1; i < stroke.points.length; i++) this.mark(stroke, stroke.points[i - 1], stroke.points[i]);
-    }
+    for (const stroke of this.strokes) this.drawStroke(stroke);
+  }
+
+  private drawStroke(stroke: Stroke): void {
+    this.mark(stroke, stroke.points[0], stroke.points[0]);
+    for (let i = 1; i < stroke.points.length; i++) this.mark(stroke, stroke.points[i - 1], stroke.points[i]);
   }
 
   snapshot(): Mask {

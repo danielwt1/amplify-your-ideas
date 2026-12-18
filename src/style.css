@@ -70,3 +70,7 @@ figcaption { margin-bottom: .5rem; }
 .composition-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
 .composition-heading h2 { margin: 0; }
 #relief { margin-top: 1rem; }
+
+.pose-inputs { display: flex; flex-wrap: wrap; margin-top: .4rem; }
+.pose-inputs .field { padding: .2rem; }
+.pose-inputs input[type="number"] { width: 3.4rem; }
