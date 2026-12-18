@@ -2,6 +2,7 @@ import { clayVolume, decodePieces, encodePieces, joinedPiece, makeClayBase, piec
 import { bindReveal } from './reveal.ts';
 import { mountViewer, type Tool } from './viewer.ts';
 import { assemble } from './assembly.ts';
+import { artisticFusion } from './artistic-fusion.ts';
 import { booleanPieces, booleanResult, clonePieces, splitPiece } from './sculpt-operations.ts';
 import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
@@ -38,6 +39,10 @@ export function startWorkshop() {
   const symmetry = select('clay-symmetry');
   const navigation = button('navigate');
   const gap = input('gap');
+  const fusionMode = select('sculpt-fusion-mode');
+  const fusionBalance = input('fusion-balance');
+  const fusionStrength = input('fusion-strength');
+  const fusionModeValue = () => fusionMode.value as 'hybrid' | 'organic' | 'manual';
   const fileInput = input('part-file');
   const isolateToggle = button('isolate');
   const removeButton = button('remove-piece');
@@ -87,6 +92,9 @@ export function startWorkshop() {
       const settings = JSON.parse(raw);
       if (typeof settings.gap === 'number' && Number.isFinite(settings.gap)) gap.value = String(settings.gap);
       roundSculpture.checked = settings.rounded === true;
+      if (['hybrid','organic','manual'].includes(settings.mode)) fusionMode.value = settings.mode;
+      if (typeof settings.balance === 'number' && Number.isFinite(settings.balance)) fusionBalance.value = String(settings.balance);
+      if (typeof settings.strength === 'number' && Number.isFinite(settings.strength)) fusionStrength.value = String(settings.strength);
     }
   } catch { status.textContent = 'No se pudieron recuperar los ajustes de fusión.'; }
 
@@ -290,8 +298,12 @@ export function startWorkshop() {
     editFusion.hidden = editingFusion;
     editFusion.disabled = true;
     editFusion.textContent = editedFusion ? 'Seguir moldeando unión' : 'Moldear unión';
-    gap.disabled = Boolean(editedFusion);
-    roundSculpture.disabled = Boolean(editedFusion);
+    const mode = fusionModeValue();
+    for (const field of [gap, roundSculpture, fusionMode, fusionBalance, fusionStrength]) field.disabled = Boolean(editedFusion);
+    get('gap-field').hidden = get('round-field').hidden = mode !== 'manual';
+    get('fusion-balance-field').hidden = mode !== 'hybrid';
+    get('fusion-strength-field').hidden = mode !== 'organic';
+    get('fusion-balance-value').textContent = `${Math.round((1-fusionBalance.valueAsNumber)*100)} / ${Math.round(fusionBalance.valueAsNumber*100)}`;
     if (editingFusion && editedFusion) {
       viewer.update({ entries: [{ participant: 'A', piece: editedFusion, offset: 0 }],
         selected: editedFusion.id, selectedIds: [editedFusion.id], combined: false, tool: fusionTool,
@@ -309,7 +321,8 @@ export function startWorkshop() {
         pitch = editedFusion.grid.pitch;
         origin = editedFusion.position.map((value, i) => value + editedFusion!.grid!.origin[i]);
       } else {
-        assembly = assemble(composedParts(), {allowDisconnected: true});
+        assembly = mode === 'manual' ? assemble(composedParts(), {allowDisconnected: true}) :
+          artisticFusion(pieces.A, pieces.B, mode, fusionBalance.valueAsNumber, fusionStrength.valueAsNumber);
         ({ surface: lattice, pitch, origin } = assembly);
         connected = assembly.components === 1;
         if (!connected) {
@@ -321,8 +334,8 @@ export function startWorkshop() {
         }
       }
       editFusion.disabled = false;
-      const surface = !editedFusion && roundSculpture.checked ? roundSurface(lattice) : lattice;
-      viewer.showSurface(displaySurface(surface, pitch, origin), undefined, Boolean(editedFusion) || roundSculpture.checked);
+      const surface = !editedFusion && mode === 'manual' && roundSculpture.checked ? roundSurface(lattice) : lattice;
+      viewer.showSurface(displaySurface(surface, pitch, origin), undefined, Boolean(editedFusion) || mode !== 'manual' || roundSculpture.checked);
       if (previousFusionInvalid) viewer.frame();
       previousFusionInvalid = false;
       if (connected && checkSurface(surface)) {
@@ -330,17 +343,23 @@ export function startWorkshop() {
         stlButton.disabled = false;
         status.textContent = editedFusion
           ? 'Fusión moldeada. Restablecer unión vuelve a usar las figuras actuales de A y B.'
-          : 'Fusión lista. Estás viendo una sola malla.';
+          : mode === 'hybrid' ? 'Nueva escultura híbrida: ambas formas se mezclaron en un único volumen editable. Los originales siguen intactos.' :
+            mode === 'organic' ? 'Fusión orgánica: se creó una transición de material entre los aportes. Puedes seguir moldeando la obra.' :
+            'Encaje manual listo. Estás viendo una sola malla.';
       } else {
         status.textContent = editedFusion
           ? 'La unión tiene cortes o contactos estrechos. Añade arcilla para conectarla antes de exportar.'
           : 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje o añade arcilla.';
       }
     } catch (error) {
-      viewer.update({ entries: composedParts(), selected: null, combined: true, tool: 'orbit', radius: .3 });
+      // A failed artistic synthesis is not a result. Only manual alignment
+      // displays disconnected contributions in the same 3D preview.
+      if (mode === 'manual') viewer.update({ entries: composedParts(), selected: null, combined: true, tool: 'orbit', radius: .3 });
+      else viewer.showSurface();
       previousFusionInvalid = true;
       viewer.frame();
-      status.textContent = errorText(error, 'No se pudo fusionar la escultura.');
+      status.textContent = errorText(error, 'No se pudo fusionar la escultura.') +
+        (mode === 'manual' ? '' : ' Los aportes están intactos. Prueba otro balance o modo de fusión.');
     }
   }
 
@@ -721,11 +740,13 @@ export function startWorkshop() {
 
   function saveAssemblySettings() {
     refreshFusion();
-    try { localStorage.setItem(settingsKey, JSON.stringify({gap: gap.valueAsNumber, rounded: roundSculpture.checked})); }
+    try { localStorage.setItem(settingsKey, JSON.stringify({gap: gap.valueAsNumber, rounded: roundSculpture.checked, mode: fusionModeValue(), balance: fusionBalance.valueAsNumber, strength: fusionStrength.valueAsNumber})); }
     catch { status.textContent += ' No se pudieron guardar los ajustes en este navegador.'; }
   }
   gap.oninput = refreshFusion;
-  gap.onchange = roundSculpture.onchange = saveAssemblySettings;
+  gap.onchange = roundSculpture.onchange = fusionMode.onchange = fusionBalance.onchange = fusionStrength.onchange = saveAssemblySettings;
+  fusionMode.onchange = () => { saveAssemblySettings(); viewer.frame(); };
+  fusionBalance.oninput = () => { get('fusion-balance-value').textContent = `${Math.round((1-fusionBalance.valueAsNumber)*100)} / ${Math.round(fusionBalance.valueAsNumber*100)}`; };
   button('zoom-in').onclick = () => viewer.zoom(.8);
   button('zoom-out').onclick = () => viewer.zoom(1.25);
   button('frame').onclick = () => viewer.frame();

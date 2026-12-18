@@ -1,7 +1,7 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
 import { Painting, type PaintTool } from './painting.ts';
-import { mixPaint, softenPaintEdges } from './composition.ts';
+import { creativePaint, mixPaint, softenPaintEdges } from './composition.ts';
 import { decodePaintingDraft } from './painting-draft.ts';
 import { bindReveal } from './reveal.ts';
 import type { createRelief } from './relief.ts';
@@ -26,6 +26,7 @@ const showPaintingPane = bindReveal(composition);
 const merged = element<HTMLCanvasElement>('mixed-painting');
 const relief = element('relief');
 const smoothPaint = element<HTMLInputElement>('smooth-paint');
+const paintFusionMode = element<HTMLSelectElement>('paint-fusion-mode');
 const paintDraftKey = 'shadowverse-painting-draft-v1';
 const reliefToggle = element<HTMLButtonElement>('show-relief');
 let reliefViewer: ReturnType<typeof createRelief> | undefined;
@@ -98,6 +99,7 @@ function savePaintingDraft() {
       canvases: paintings.map(painting => painting.exportStrokes()),
       mixed: !composition.hidden,
       smooth: smoothPaint.checked,
+      fusionMode: paintFusionMode.value,
     }));
   } catch {
     paintStatus.textContent = 'No se pudo guardar el borrador. Los lienzos siguen editables en esta sesión.';
@@ -207,7 +209,7 @@ function updateComposition() {
   });
   merged.width = a.width;
   merged.height = a.height;
-  const mixed = mixPaint(a.data, b.data);
+  const mixed = paintFusionMode.value === 'creative' ? creativePaint(a.data,b.data,a.width,a.height) : mixPaint(a.data, b.data);
   const pixels = smoothPaint.checked ? softenPaintEdges(mixed, a.width, a.height) : mixed;
   merged.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), a.width, a.height), 0, 0);
   if (!relief.hidden) reliefViewer?.update(merged, false, smoothPaint.checked);
@@ -296,7 +298,7 @@ element('example').onclick = () => {
 };
 
 
-smoothPaint.onchange = () => {
+smoothPaint.onchange = paintFusionMode.onchange = () => {
   updateComposition();
   savePaintingDraft();
 };
@@ -306,6 +308,7 @@ try {
     const draft = decodePaintingDraft(raw);
     draft.canvases.forEach((strokes, index) => paintings[index].restore(strokes));
     smoothPaint.checked = draft.smooth;
+    if (draft.fusionMode) paintFusionMode.value = draft.fusionMode;
     if (draft.mixed) {
       updateComposition();
       composition.hidden = false;

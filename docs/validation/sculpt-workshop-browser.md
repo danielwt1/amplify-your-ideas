@@ -55,3 +55,7 @@ La prueba valida el flujo automatizado, no una sesión artística humana, FPS ni
 - El cursor de añadir/tallar corresponde al radio de la huella del casquete en función de intensidad y caída. El alisado admite una región central más sensible; los trazos sin cambios informan al usuario. Al fallar un trazo se restaura la geometría anterior; se cancela la actualización de malla pendiente al cambiar escena o deshacer.
 
 Resultado de la revisión: 31 pruebas de dominio, compilación y cinco escenarios de navegador aprobados (A/B escritorio, A/B móvil, taller avanzado, paleta rápida y taller táctil). Los seis pinceles modificaron la geometría en el recorrido de prueba. El corte de la arcilla deformada conservó exactamente el material en 12 fragmentos; sigue pendiente controlar microfragmentos.
+
+## Fusión artística
+
+La suite `--suite artistic` prueba composición de pintura, fusión híbrida (dos balances), orgánica, STL distintos, edición de la nueva escultura y restauración de preferencias. El caso de separación de #25 se ejecuta en el modo explícito de encaje manual. Las seis suites de navegador y 37 pruebas de dominio aprobaron en la revisión. El corte de arcilla deformada preservó 11 fragmentos conectados; el control de microfragmentos sigue pendiente. Véase [fusión artística](artistic-fusion.md).

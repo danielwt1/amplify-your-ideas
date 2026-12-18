@@ -93,5 +93,49 @@ export function claySurface(volume: Volume): Surface {
       triangle(edgeVertex(a[0],a[1]), edgeVertex(b[0],b[1]), edgeVertex(c[0],c[1]), inner, outer);
     }
   }
-  return surface;
+  return relaxClaySurface(surface);
+}
+
+/** Bounded Laplacian relaxation of the extracted surface, not of the editable
+ * material. Paired positive/negative passes reduce lattice ridges without
+ * allowing a vertex to move more than half a cell. Render and STL use this
+ * same function; no independent visual-only geometry. */
+export function relaxClaySurface(surface: Surface): Surface {
+  const {positions: original, indices}=surface;
+  if(original.length<60) return surface;
+  let positions=Float64Array.from(original);
+  const sums=new Float64Array(original.length);
+  const degree=new Uint16Array(original.length/3);
+  for(let i=0;i<indices.length;i+=3) {
+    degree[indices[i]]+=2; degree[indices[i+1]]+=2; degree[indices[i+2]]+=2;
+  }
+  for(const factor of [.6,-.25]) {
+    sums.fill(0);
+    for(let i=0;i<indices.length;i+=3) {
+      const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+      for(let axis=0;axis<3;axis++) {
+        const x=positions[a+axis],y=positions[b+axis],z=positions[c+axis];
+        sums[a+axis]+=y+z; sums[b+axis]+=x+z; sums[c+axis]+=x+y;
+      }
+    }
+    const next=new Float64Array(positions.length);
+    for(let i=0;i<positions.length;i+=3) {
+      const n=degree[i/3];
+      if(!n) {next.set(positions.subarray(i,i+3),i);continue;}
+      const x=positions[i]+factor*(sums[i]/n-positions[i])-original[i];
+      const y=positions[i+1]+factor*(sums[i+1]/n-positions[i+1])-original[i+1];
+      const z=positions[i+2]+factor*(sums[i+2]/n-positions[i+2])-original[i+2];
+      const scale=Math.min(1,.45/Math.max(1e-8,Math.hypot(x,y,z)));
+      next[i]=original[i]+x*scale;next[i+1]=original[i+1]+y*scale;next[i+2]=original[i+2]+z*scale;
+    }
+    positions=next;
+  }
+  // Reject a relaxation pass rather than emitting degenerate STL facets.
+  for(let i=0;i<indices.length;i+=3) {
+    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+    const ux=positions[b]-positions[a],uy=positions[b+1]-positions[a+1],uz=positions[b+2]-positions[a+2];
+    const vx=positions[c]-positions[a],vy=positions[c+1]-positions[a+1],vz=positions[c+2]-positions[a+2];
+    if(Math.hypot(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx)<1e-8) return surface;
+  }
+  return {positions:Array.from(positions),indices};
 }

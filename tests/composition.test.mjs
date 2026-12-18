@@ -29,3 +29,16 @@ test('softening preserves premultiplied color across a transparent edge', async 
   assert.deepEqual([...smoothed.slice(48, 52)], [198, 61, 23, 191]);
   assert.equal(pixels[51], 255);
 });
+
+test('creative painting reframes disjoint artwork and mixes actual pixels without altering originals', async () => {
+  const {creativePaint} = await import('../src/composition.ts');
+  const w=20,h=20,a=new Uint8ClampedArray(w*h*4),b=new Uint8ClampedArray(w*h*4);
+  for(let y=1;y<5;y++) for(let x=1;x<5;x++) a.set([255,0,0,255],(y*w+x)*4);
+  for(let y=15;y<19;y++) for(let x=15;x<19;x++) b.set([0,0,255,255],(y*w+x)*4);
+  const oldA=a.slice(),oldB=b.slice();
+  const native=mixPaint(a,b),result=creativePaint(a,b,w,h);
+  const i=(10*w+10)*4;
+  assert.equal(native[i+3],0);
+  assert.deepEqual([...result.slice(i,i+4)],[128,0,128,255]);
+  assert.deepEqual(a,oldA);assert.deepEqual(b,oldB);
+});

@@ -180,7 +180,9 @@ def regression(page, mobile=False):
     assert color(page, "#sculpt-preview-a") != [51, 40, 37, 255]
     assert color(page, "#sculpt-preview-b") != [34, 54, 51, 255]
     assert_clay_visible(page)
-    # Reproduction of #25: disjoint sources must remain visible, STL must not.
+    # Reproduction of #25 applies to the explicit manual placement mode.
+    reveal(page, "#sculpt-fusion-mode").select_option("manual")
+    # Disjoint sources must remain visible, STL must not.
     set_range(page, "#gap", 6)
     expect(page.locator("#assembly-stl")).to_be_disabled()
     invalid_pixels = assert_clay_visible(page)
@@ -200,6 +202,66 @@ def regression(page, mobile=False):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     screenshot(page, f"fusion-valid-{mobile}")
     print(f"OK {'touch/390' if mobile else 'desktop'}: paint, relief, A/B, invalid sources ({invalid_pixels} px), valid STL ({triangles} triangles)", flush=True)
+
+
+def artistic_composition(page):
+    page.goto(ORIGIN)
+    click(page, ".project-menu summary")
+    click(page, "#example")
+    click(page, "#join")
+    raw = page.locator("#mixed-painting").evaluate("c=>c.toDataURL()")
+    assert page.locator("#paint-fusion-mode").input_value() == "creative"
+    reveal(page, "#paint-fusion-mode").select_option("original")
+    assert page.locator("#mixed-painting").evaluate("c=>c.toDataURL()") != raw
+    reveal(page, "#paint-fusion-mode").select_option("creative")
+    assert page.locator("#mixed-painting").evaluate("c=>c.toDataURL()") == raw
+    click(page, "#sculpt-tab")
+    click(page, '[data-shape="cube"]')
+    a=pieces(page)
+    click(page, "#work-b")
+    click(page, '[data-shape="sphere"]')
+    # Make the source positions intentionally far apart. Artistic mode aligns
+    # each contribution independently, unlike the manual positioning mode.
+    reveal(page, "#pose-x").fill("8")
+    reveal(page, "#pose-x").press("Tab")
+    b=pieces(page, "B")
+    assert b[0]["position"][0] == 8
+    click(page, "#combine")
+    assert page.locator("#sculpt-fusion-mode").input_value() == "hybrid"
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    expect(page.locator("#sculpt-status")).to_contain_text("híbrida")
+    assert_clay_visible(page)
+    with page.expect_download() as first:
+        click(page, "#assembly-stl")
+    assert check_stl(first.value)>0
+    first_bytes=first.value.path().read_bytes()
+    screenshot(page, "hybrid-50")
+    set_range(page, "#fusion-balance", .8)
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    with page.expect_download() as second:
+        click(page, "#assembly-stl")
+    assert check_stl(second.value)>0 and second.value.path().read_bytes()!=first_bytes
+    screenshot(page, "hybrid-80")
+    reveal(page, "#sculpt-fusion-mode").select_option("organic")
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    with page.expect_download() as organic:
+        click(page, "#assembly-stl")
+    assert check_stl(organic.value)>0 and organic.value.path().read_bytes()!=first_bytes
+    screenshot(page, "organic")
+    assert pieces(page)==a and pieces(page,"B")==b
+    click(page, "#edit-fusion")
+    assert fusion(page) and len(fusion(page))==1
+    assert pieces(page)==a and pieces(page,"B")==b
+    click(page, "#finish-fusion")
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    click(page, "#reset-fusion")
+    assert not fusion(page)
+    page.reload()
+    click(page, "#sculpt-tab")
+    click(page, "#combine")
+    assert page.locator("#sculpt-fusion-mode").input_value()=="organic"
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    print("OK artistic fusion: reframe painting, remote inputs, hybrid balance, organic material, STL, edit and reload",flush=True)
 
 
 def advanced(page):
@@ -443,7 +505,7 @@ def mobile_workshop(page):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick"], default="all")
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic"], default="all")
     args = parser.parse_args()
     launch = {
         "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
@@ -456,6 +518,8 @@ def main():
         if args.suite in ["all", "baseline"]:
             suites.extend([("desktop A/B", lambda page: regression(page, False), False),
                            ("mobile A/B", lambda page: regression(page, True), True)])
+        if args.suite in ["all", "artistic"]:
+            suites.append(("artistic fusion", artistic_composition, False))
         if args.suite in ["all", "advanced"]:
             suites.append(("advanced", advanced, False))
         if args.suite in ["all", "quick"]:

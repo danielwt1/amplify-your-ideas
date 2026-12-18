@@ -550,3 +550,7 @@ summary:hover { color: var(--text); }
   #quick-tools button { min-height: 44px; }
   #quick-tools-trigger kbd, #quick-tools kbd { display: none; }
 }
+
+#assembly .field { flex-wrap: wrap; max-width: 100%; }
+#assembly select { width: 100%; min-width: 0; }
+#fusion-balance-value { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
