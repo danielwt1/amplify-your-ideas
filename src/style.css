@@ -267,3 +267,181 @@ figcaption { display: flex; align-items: center; gap: .42rem; margin-bottom: .48
   .reveal-grid [data-reveal-pane="b"] { grid-column: 3; grid-row: 1; }
   .reveal-grid .reveal-main { grid-column: 2; grid-row: 1; justify-self: center; width: min(100%,42rem); }
 }
+
+/* Canvas-first studio. Shared interface tokens from docs/STUDIO-DESIGN.md. */
+.studio-shell {
+  --desk: #202225; --surface: #2c2f33; --hover: #393d42; --rule: #484c51;
+  --text: #f3f4f5; --secondary: #bcc2c9; --sheet: #fffdf8;
+  --action: #a2ecd4; --on-action: #102d25; --selected: #234c44; --focus-ring: #ffd782;
+  --player-a: #80ddcc; --player-b: #ffa586; --player-c: #c9b5ff; --player-d: #f6d775;
+  --unit: 4px; --gap: 8px; --inset: 16px; --header: 48px; --rail: 48px;
+  --control: 36px; --glyph: 20px; --radius: 5px; --popup-radius: 10px;
+  --ui: 500 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  --feedback: 120ms; --reveal: 420ms;
+  --ink: var(--text); --muted: var(--secondary); --line: var(--rule); --paper: var(--surface);
+  --panel: var(--surface); --teal: var(--action); --focus: var(--focus-ring); --mint: var(--selected);
+  color-scheme: dark; background: var(--desk); color: var(--text); font: var(--ui);
+  min-height: 100dvh;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.studio-shell button { background: transparent; border: 1px solid transparent; min-height: var(--control); border-radius: var(--radius); color: var(--text); font: inherit; padding: 4px 8px; transition: background var(--feedback); }
+.studio-shell button:hover { background: var(--hover); color: var(--text); }
+.studio-shell button[aria-pressed="true"] { background: var(--selected); color: var(--action); border-color: transparent; box-shadow: inset 0 -2px var(--action); }
+.studio-shell button.primary { background: var(--action); color: var(--on-action); font-weight: 650; }
+.studio-shell button.primary:hover { background: #c0f6e5; }
+.studio-shell .tool-icon { width: var(--glyph); height: var(--glyph); }
+.studio-shell input[type="number"], .studio-shell select { background: var(--desk); color: var(--text); }
+.studio-shell main { width: auto; margin: 0; padding: var(--inset); }
+.masthead { min-height: var(--header); padding: 4px var(--inset); background: var(--surface); border: 0; border-bottom: 1px solid var(--rule); gap: var(--gap); }
+.brand { font: 650 16px/1.2 system-ui, sans-serif; letter-spacing: -.035em; }
+.masthead > nav { flex-shrink: 0; }
+.masthead .paint-project-bar, .masthead .sculpt-project-bar { display: flex; margin: 0 0 0 auto; gap: var(--gap); flex-wrap: nowrap; }
+.segmented { background: var(--desk); border: 0; padding: 0; border-radius: var(--radius); }
+[data-participant="a"] { --identity: var(--player-a); }
+[data-participant="b"] { --identity: var(--player-b); }
+.studio-shell [data-participant][aria-pressed="true"] { color: var(--identity); background: var(--desk); box-shadow: inset 0 -2px var(--identity); }
+.project-menu { position: relative; }
+summary { cursor: pointer; padding: 8px; color: var(--secondary); }
+summary:hover { color: var(--text); }
+.popup, .shape-menu { position: absolute; z-index: 5; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--popup-radius); padding: 6px; box-shadow: 0 5px 18px #0006; }
+.popup { right: 0; top: 100%; white-space: nowrap; }
+.paint-workspace { grid-template-columns: var(--rail) minmax(0,1fr); grid-template-areas: "tools options" "tools boards"; gap: 8px 16px; }
+.paint-toolbar { position: relative; align-self: center; padding: 4px; border: 1px solid var(--rule); border-radius: 9px; background: var(--surface); min-width: 0; }
+.toolbar-title { display: none; }
+.paint-tool-groups, .paint-family { display: flex; flex-direction: column; gap: 3px; }
+.paint-family button, .shape-picker { width: 100%; min-height: var(--control); flex-direction: row; padding: 4px; font-size: 14px; }
+.paint-family:not(.shape-menu) button span { display: none; }
+.shape-picker { gap: 1px; }
+.shape-picker span { font-size: 9px; line-height: 1; }
+.shape-menu { left: calc(100% + 8px); bottom: 0; width: 160px; }
+.shape-menu button { justify-content: flex-start; gap: 8px; }
+.paint-options { grid-area: options; margin: 0; padding: 0 0 4px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; border: 0; border-bottom: 1px solid var(--rule); gap: 8px; flex-wrap: wrap; }
+.paint-history { margin: 0; margin-left: auto; }
+.paint-history button { flex: 0 0 auto; }
+.paint-adjustments { gap: 12px; }
+.field input[type="range"] { accent-color: var(--action); }
+#color { width: 30px; height: 28px; padding: 0; border: 1px solid var(--rule); border-radius: 4px; background: var(--desk); }
+#brush-size { min-width: 42px; font-variant-numeric: tabular-nums; }
+.boards { position: relative; gap: 16px; align-items: start; }
+#boards .board, #composition .reveal-main > .board { padding: 0; background: transparent; border: 0; border-radius: 0; outline: none; }
+#boards .board { --board-accent: var(--player-a); }
+#boards .board:nth-child(2) { --board-accent: var(--player-b); }
+#boards figcaption { color: var(--secondary); display: flex; font-size: 13px; margin: 0 0 4px; min-height: 30px; }
+#boards .board.selected figcaption { color: var(--board-accent); }
+.board-index { background: transparent; border: 1px solid var(--board-accent); color: var(--board-accent); }
+#boards canvas, #composition .board canvas { border: 0; background: var(--sheet); border-radius: 1px; }
+#boards .selected canvas { outline: 2px solid var(--board-accent); outline-offset: 2px; }
+.board-focus { margin-left: auto; font-size: 18px !important; min-height: 30px !important; }
+#boards[data-focus="0"], #boards[data-focus="1"] { grid-template-columns: minmax(0,1fr) minmax(100px,160px); }
+#boards[data-focus] .selected { grid-column: 1; grid-row: 1; justify-self: center; width: min(100%, max(400px, calc(100dvh - 155px))); }
+#boards[data-focus] .board:not(.selected) { grid-column: 2; grid-row: 1; }
+#boards[data-focus] .board:not(.selected) canvas { pointer-events: none; }
+.paint-cursor { z-index: 2; border-color: #fff; box-shadow: 0 0 0 1px #242424; }
+.studio-shell .studio { grid-template-columns: minmax(170px, 220px) minmax(0,1fr); gap: 12px; }
+.studio-sidebar { padding: 8px; background: var(--surface); }
+.studio-sidebar fieldset { background: transparent; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; padding: 8px 0; }
+.studio-sidebar legend { color: var(--secondary); padding: 0; font-weight: 500; }
+.primitive-grid button { background: var(--desk); }
+.viewer-toolbar { background: var(--surface); border: 0; border-radius: 0; border-bottom: 1px solid var(--rule); padding: 6px; }
+.viewer-context { min-height: 24px; }
+.mode-status { background: transparent; color: var(--action); border: 0; font-weight: 500; }
+.studio-shell .viewer { height: clamp(340px, calc(100dvh - 176px), 1100px); border-radius: 0; }
+.sculpt-empty p { font: 500 16px/1.4 system-ui,sans-serif; text-shadow: none; }
+.sculpt-empty button { background: var(--surface); border: 1px solid var(--rule); }
+.sculpt-empty button:hover { background: var(--hover); }
+.file-menu .button-grid { padding: 4px 0; }
+.studio-shell h2 { font: 600 18px/1.4 system-ui,sans-serif; letter-spacing: 0; }
+#composition.reveal, .sculpt-work.has-reveal { background: var(--surface); border: 1px solid var(--rule); padding: 12px; border-radius: var(--radius); }
+.source-card { background: var(--desk); border-radius: var(--radius); }
+.source-card figcaption, .source-card button { color: var(--identity); }
+.source-letter { color: var(--desk); background: var(--identity); }
+@media (max-width: 900px) {
+  .masthead { flex-wrap: wrap; }
+  .masthead > nav:first-of-type { margin-left: auto; }
+  .masthead .paint-project-bar, .masthead .sculpt-project-bar { width: 100%; margin: 0; justify-content: space-between; }
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .studio-shell { --control: 44px; --inset: 12px; --rail: 56px; }
+}
+@media (max-width: 760px) {
+  .masthead { padding: 2px 10px; gap: 2px; }
+  .masthead button { padding-inline: 5px; font-size: 12px; }
+  .brand { font-size: 14px; }
+  .project-menu summary { padding-inline: 3px; font-size: 12px; }
+  .masthead .paint-project-bar, .masthead .sculpt-project-bar { gap: 4px; }
+  .studio-shell main { padding: 8px var(--inset) max(12px,env(safe-area-inset-bottom)); }
+  .paint-workspace { grid-template-columns: minmax(0,1fr); grid-template-areas: "boards" "tools" "options"; gap: 8px; }
+  #boards, #boards[data-focus] { grid-template-columns: minmax(0,1fr); }
+  #boards .board:not(.selected) { display: none; }
+  #boards[data-focus] .selected { width: 100%; }
+  #boards figcaption { min-height: 24px; }
+  .board-focus, #compare-paint { display: none; }
+  .paint-toolbar { justify-self: center; align-self: start; width: max-content; max-width: 100%; padding: 4px; }
+  .paint-tool-groups, .paint-family:not(.shape-menu) { flex-direction: row; }
+  .paint-family button, .shape-picker { width: 44px; min-height: 44px; }
+  .shape-menu { bottom: calc(100% + 6px); left: auto; right: 0; }
+  .shape-menu button { width: 100%; }
+  .paint-options { min-height: 44px; justify-content: center; }
+  .paint-history { margin-left: 0; }
+  .studio-shell .studio { grid-template-columns: minmax(0,1fr); }
+  .studio-shell .viewer { height: clamp(260px,51dvh,460px); }
+  .studio-sidebar { padding: 6px; }
+  .studio-sidebar .primitive-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .primitive-grid button { justify-content: center; flex-direction: column; }
+}
+@media (max-width: 760px) and (orientation: landscape) {
+  .paint-workspace { grid-template-columns: var(--rail) minmax(0,1fr); grid-template-areas: "tools options" "tools boards"; }
+  .paint-tool-groups, .paint-family:not(.shape-menu) { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-shell { --feedback: 0ms; --reveal: 0ms; }
+  .studio-shell button { transition: none; }
+}
+
+.sculpt-primitives { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 6px; background: var(--surface); border-bottom: 1px solid var(--rule); }
+.sculpt-primitives .primitive-grid { display: flex; margin: 0; gap: 3px; }
+.sculpt-primitives #join-workshop { margin-left: auto; }
+.sculpt-primitives #join-workshop:disabled { display: none; }
+.studio-shell .studio:not(:has(#piece-inspector:not([hidden]))):not(:has(#assembly:not([hidden]))) { grid-template-columns: 1fr; }
+.studio-shell .studio:not(:has(#piece-inspector:not([hidden]))):not(:has(#assembly:not([hidden]))) .studio-sidebar { grid-row: 2; padding: 0; background: transparent; }
+.studio-shell .studio:not(:has(#piece-inspector:not([hidden]))):not(:has(#assembly:not([hidden]))) .sculpt-work { grid-row: 1; }
+.studio-shell #sculpt-edit:empty { display: none; }
+.studio-shell .studio:has(.sculpt-work:not(.has-reveal)) .viewer { height: clamp(300px,calc(100dvh - 230px),1000px); }
+@media (max-width: 760px) {
+  .sculpt-primitives { justify-content: center; padding: 2px; gap: 2px; }
+  .sculpt-primitives .primitive-grid button { font-size: 12px; padding: 3px 5px; gap: 4px; flex-direction: row; }
+  .sculpt-primitives .primitive-grid .tool-icon { width: 17px; height: 17px; }
+  .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) .viewer { height: clamp(260px,45dvh,450px); }
+  .studio-shell .viewer-toolbar button { padding-inline: 5px; font-size: 12px; }
+  .studio-shell .viewer-toolbar { gap: 1px 4px; }
+  .studio-shell .viewer-context { font-size: 12px; }
+}
+@media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
+  .studio-shell { --inset: 8px; --control: 36px; --rail: 48px; }
+  .masthead { flex-wrap: nowrap; gap: 4px; }
+  .masthead .paint-project-bar, .masthead .sculpt-project-bar { width: auto; margin-left: auto; }
+  .masthead > nav:first-of-type { margin-left: 0; }
+  .masthead .brand-symbol { display: none; }
+  .masthead button { font-size: 12px; padding-inline: 5px; }
+  .paint-workspace { grid-template-columns: var(--rail) minmax(0,1fr); grid-template-areas: "tools options" "tools boards"; }
+  .paint-tool-groups, .paint-family:not(.shape-menu) { flex-direction: column; }
+  #boards, #boards[data-focus] { grid-template-columns: minmax(0,1fr); }
+  #boards .board:not(.selected) { display: none; }
+  #boards .board.selected { width: min(100%,max(200px,calc(100dvh - 130px))); justify-self: center; }
+  .shape-menu { left: calc(100% + 8px); right: auto; bottom: 0; }
+  .board-focus, #compare-paint { display: none; }
+}
+
+/* The reveal marker lives in the UI, never in the generated artwork. */
+.studio-shell .reveal-header { position: relative; padding-left: 32px; }
+.studio-shell .reveal-header::before, .studio-shell .reveal-header::after {
+  content: ""; position: absolute; width: 14px; height: 14px; top: 5px;
+  border: 1.5px solid var(--player-a); border-radius: 50%;
+  left: 0; animation: reveal-mark-a var(--reveal) ease-out both;
+}
+.studio-shell .reveal-header::after { left: 8px; border-color: var(--player-b); animation-name: reveal-mark-b; }
+@keyframes reveal-mark-a { from { transform: translateX(-8px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes reveal-mark-b { from { transform: translateX(8px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@media (max-width: 760px) {
+  .masthead .primary .tool-icon { display: none; }
+}

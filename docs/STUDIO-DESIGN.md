@@ -1,6 +1,6 @@
 # Shadowverse · Guía de diseño del taller
 
-Dirección para [#16](https://github.com/danielwt1/amplify-your-ideas/issues/16) y las rondas de #17–21. Esta guía propone la próxima interfaz. Los parámetros aún no están aplicados al CSS.
+Dirección para [#16](https://github.com/danielwt1/amplify-your-ideas/issues/16) y las rondas de #17–21. Esta guía define la interfaz objetivo. La primera implementación aplica los parámetros al taller en `src/style.css` bajo `.studio-shell`. Consulta [la validación de esta iteración](validation/studio-design.md) para ver el alcance comprobado y lo pendiente.
 
 **Primera acción deseada** — Abrir, elegir un color y dejar una marca. La segunda persona aporta su parte. La sorpresa llega al descubrir qué hicieron juntas. El editor debe quedarse quieto mientras la mano trabaja.
 

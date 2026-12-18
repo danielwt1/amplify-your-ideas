@@ -31,6 +31,49 @@ const reliefToggle = element<HTMLButtonElement>('show-relief');
 let reliefViewer: ReturnType<typeof createRelief> | undefined;
 let activePainting = 0;
 let paintTool: PaintTool = 'brush';
+const boards = element('boards');
+const shapePicker = element<HTMLButtonElement>('shape-picker');
+const shapeMenu = element('shape-menu');
+const comparePaint = element<HTMLButtonElement>('compare-paint');
+let focusedPainting = false;
+const projectMenu = document.querySelector<HTMLDetailsElement>('.project-menu')!;
+function closeShapes(restoreFocus = false) {
+  shapeMenu.hidden = true;
+  shapePicker.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) shapePicker.focus();
+}
+shapePicker.onclick = () => {
+  if (!shapeMenu.hidden) { closeShapes(); return; }
+  shapeMenu.hidden = false;
+  shapePicker.setAttribute('aria-expanded', 'true');
+  (shapeMenu.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? shapeMenu.querySelector<HTMLButtonElement>('button'))?.focus();
+};
+function closeProject() { projectMenu.open = false; }
+document.addEventListener('pointerdown', event => {
+  const target = event.target as HTMLElement;
+  if (!shapeMenu.hidden && !shapeMenu.contains(target) && !shapePicker.contains(target)) {
+    closeShapes();
+    if (target.closest('#boards canvas')) { event.stopImmediatePropagation(); event.preventDefault(); }
+  }
+  if (projectMenu.open && !projectMenu.contains(target)) {
+    closeProject();
+    if (target.closest('#boards canvas')) { event.stopImmediatePropagation(); event.preventDefault(); }
+  }
+}, true);
+document.querySelectorAll<HTMLButtonElement>('[data-focus]').forEach(button => {
+  button.onclick = () => {
+    focusedPainting = true;
+    selectPainting(Number(button.dataset.focus));
+    comparePaint.hidden = false;
+    comparePaint.focus({ preventScroll: true });
+  };
+});
+comparePaint.onclick = () => {
+  focusedPainting = false;
+  boards.removeAttribute('data-focus');
+  comparePaint.hidden = true;
+  chooseButtons[activePainting].focus();
+};
 
 const chooseButtons = ['select-a', 'select-b'].map(id => element<HTMLButtonElement>(id));
 const paintingBoards = [...document.querySelectorAll<HTMLElement>('#boards .board')];
@@ -63,6 +106,7 @@ function savePaintingDraft() {
 
 function selectPainting(index: number) {
   activePainting = index;
+  if (focusedPainting) boards.dataset.focus = String(index);
   chooseButtons.forEach((button, i) => {
     button.setAttribute('aria-pressed', String(i === index));
     paintingBoards[i].classList.toggle('selected', i === index);
@@ -71,6 +115,13 @@ function selectPainting(index: number) {
 
 function selectTool(tool: PaintTool) {
   paintTool = tool;
+  cursor.hidden = true;
+  const shape = paintTools.find(button => button.dataset.paintTool === tool && shapeMenu.contains(button));
+  if (shape) {
+    shapePicker.querySelector('svg')?.replaceWith(shape.querySelector('svg')!.cloneNode(true));
+    shapePicker.title = `Figuras · ${shape.textContent?.trim()}`;
+  }
+  shapePicker.setAttribute('aria-pressed', String(Boolean(shape)));
   for (const button of paintTools) button.setAttribute('aria-pressed', String(button.dataset.paintTool === tool));
   const closedShape = tool === 'rectangle' || tool === 'ellipse' || tool === 'triangle';
   element('paint-color-field').hidden = tool === 'eraser' || tool === 'sample';
@@ -78,10 +129,55 @@ function selectTool(tool: PaintTool) {
   element('paint-solid-field').hidden = !closedShape;
   element('paint-tool-hint').hidden = tool !== 'sample';
 }
-for (const button of paintTools) button.onclick = () => selectTool(button.dataset.paintTool as PaintTool);
+for (const button of paintTools) {
+  button.title = button.textContent?.trim() ?? '';
+  button.setAttribute('aria-label', button.title);
+  button.onclick = () => {
+    selectTool(button.dataset.paintTool as PaintTool);
+    if (!shapeMenu.hidden) closeShapes(shapeMenu.contains(button));
+  };
+}
+brushWidth.oninput = () => { element('brush-size').textContent = `${brushWidth.value} px`; };
+document.addEventListener('keydown', event => {
+  if (paint.hidden) return;
+  if (event.key === 'Escape') {
+    if (!shapeMenu.hidden) closeShapes(true);
+    else if (projectMenu.open) { closeProject(); projectMenu.querySelector('summary')?.focus(); }
+    return;
+  }
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.ctrlKey || event.metaKey || event.altKey) return;
+  const shortcuts: Record<string, PaintTool> = { b: 'brush', e: 'eraser', g: 'fill', i: 'sample' };
+  const tool = shortcuts[event.key.toLowerCase()];
+  if (tool) { selectTool(tool); closeShapes(); event.preventDefault(); }
+});
+for (const [key, tool] of Object.entries({ B: 'brush', E: 'eraser', G: 'fill', I: 'sample' })) {
+  const button = paintTools.find(button => button.dataset.paintTool === tool)!;
+  button.title += ` (${key})`;
+  button.setAttribute('aria-keyshortcuts', key);
+}
+const cursor = document.createElement('div');
+cursor.className = 'brush-cursor paint-cursor';
+cursor.hidden = true;
+boards.append(cursor);
+for (const board of paintingBoards) {
+  const canvas = board.querySelector('canvas')!;
+  canvas.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch' || (paintTool !== 'brush' && paintTool !== 'eraser')) { cursor.hidden = true; return; }
+    const bounds = canvas.getBoundingClientRect();
+    const frame = boards.getBoundingClientRect();
+    const size = brushWidth.valueAsNumber * bounds.width / canvas.width;
+    cursor.style.cssText = `width:${size}px;height:${size}px;left:${event.clientX-frame.left}px;top:${event.clientY-frame.top}px`;
+    cursor.hidden = false;
+  });
+  canvas.addEventListener('pointerleave', () => { cursor.hidden = true; });
+}
+
 solidShapes.onchange = () => selectTool(paintTool);
 
 function showMode(sculpting: boolean) {
+  closeShapes(); closeProject(); cursor.hidden = true;
+  element('paint-project-bar').hidden = sculpting;
+  document.querySelector<HTMLElement>('.sculpt-project-bar')!.hidden = !sculpting;
   paint.hidden = sculpting;
   sculpt.hidden = !sculpting;
   paintTab.setAttribute('aria-pressed', String(!sculpting));
@@ -181,6 +277,7 @@ element('join').onclick = () => {
   };
 });
 element('example').onclick = () => {
+  closeProject();
   if (paintings.some(painting => painting.snapshot().cells.includes(1))) {
     paintStatus.textContent = 'El ejemplo se puede cargar cuando ambos lienzos están vacíos.';
     return;
