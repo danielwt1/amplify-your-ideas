@@ -46,3 +46,5 @@ La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build`
 ## Licencia
 
 [MIT](LICENSE).
+
+**Ver aportes:** en la obra conjunta activa esta opción para distinguir A, B, zonas compartidas y material generado. El mapa es diagnóstico; desactivarlo recupera la obra artística y no modifica STL ni originales. La fusión híbrida solo muestra coincidencias geométricas estimadas; si remodelas la unión, restablécela para recuperar su procedencia. Véase [validación de fusión](docs/validation/artistic-fusion.md).

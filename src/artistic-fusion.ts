@@ -1,3 +1,4 @@
+import { source as sourceTag } from './provenance.ts';
 import { assemble, occupiedBounds } from './assembly.ts';
 import { claySurface } from './clay-surface.ts';
 import { countComponents, faceNeighbors, type Volume } from './geometry.ts';
@@ -149,6 +150,7 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   const insideA=mode==='hybrid'?squaredDistances(a,0):undefined;
   const insideB=mode==='hybrid'?squaredDistances(b,0):undefined;
   const volume: Volume={...grid,cells:new Uint8Array(length)};
+  const provenance = new Uint8Array(length);
   let added=0,removed=0,contributionA=0,contributionB=0;
   const blend=blendRadius/pitch;
   for(let i=0;i<length;i++) {
@@ -163,16 +165,18 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
       volume.cells[i]=Number(va||vb||(x+y<=blend && x>0 && y>0));
     }
     if(volume.cells[i]) {
+      provenance[i] = (va | (vb << 1)) || sourceTag.generated;
       if(!va&&!vb) added++;
       if(va&&!vb) contributionA++;
       if(vb&&!va) contributionB++;
     } else if(va||vb) removed++;
   }
   const connectors=connect(volume,Math.max(2,Math.round(Math.min(blend*.32, minSize/pitch*.12))),Math.max(6, target/pitch*.6));
+  for (let i=0;i<length;i++) if (volume.cells[i] && !provenance[i]) provenance[i]=sourceTag.generated;
   const components=countComponents(volume);
   // Preserve the world-space ground convention for the new, independent work.
   origin[1]=-occupiedBounds(volume).min[1]*pitch;
   const surface=claySurface(volume);
   if(components!==1||!checkSurface(surface)) throw new Error('La fusión no produce una superficie cerrada. Ajusta el balance o prueba otro modo.');
-  return {volume,surface,pitch,origin,components,added,removed,connectors,contributionA,contributionB};
+  return {volume,provenance,surface,pitch,origin,components,added,removed,connectors,contributionA,contributionB};
 }

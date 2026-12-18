@@ -25,3 +25,13 @@ La composición no inventa contenido ni interpreta semánticamente lo dibujado; 
 - Regresión de navegador verifica los modos, cambio de balance, STL distintos, recarga y entrada al editor de la unión. No valida fabricación física, representación semántica ni composición con 3–4 jugadores (issues #5/#20).
 
 El alisado acotado de la malla incorpora trabajo adicional. Nueva medición CPU del script `benchmark-clay.mjs`, mismo tipo de entorno: cilindro p50/p95 12,21/19,50 ms (74,9 actualizaciones/s); unión 19,78/30,14 ms (47,7 actualizaciones/s). El ensayo anterior sin relajado fue más rápido. Estas cifras no incluyen GPU ni raycasting y no garantizan FPS reales.
+
+## Procedencia visual (#37)
+
+Activa **Ver aportes** en la revelación de pintura o escultura. Verde identifica A, terracota B, morado coincidencia/solapamiento y amarillo material generado. La pintura utiliza la cobertura alfa de los mismos aportes transformados antes de mezclarlos; el contorno añadido por el suavizado se distingue cuando no había cobertura original. El relieve siempre lee el lienzo artístico original, no el mapa.
+
+En escultura, el mapa vive en la misma cuadrícula que el volumen fusionado. Encaje manual y orgánica conservan máscaras de ocupación por participante; los puentes y transiciones creados por el algoritmo se marcan separados. Para híbrida, los colores indican coincidencias con las formas reencuadradas y el resultado del campo interpolado según balance, no porcentajes de autoría. Los colores de superficie se interpolan entre celdas cercanas. La vista no altera ni exporta colores al STL. Las preferencias se guardan localmente y el mapa se recalcula al cambiar aportes o balance. Si la unión es inválida o se remodela, se desactiva el mapa; restablecer la unión lo recupera. No se rastrean retoques locales posteriores.
+
+El primer byte de procedencia reserva bits para cada fuente (A=1, B=2, compartido=3) y el bit alto para síntesis (128). Esto permite extender a C/D sin colisión, aunque la interfaz y el cálculo actual siguen siendo A/B. No confundir superposición de superficie con una medida exacta de contribución artística.
+
+Validación: 40 pruebas de dominio; nueva regresión de navegador en 1440 y 390 px con mapa de pintura (tres colores), relieve, cambio de composición, mapa de fusión orgánica/manual/híbrida, balance, edición/restablecimiento, recarga y ausencia de desbordamiento. Los bytes STL antes/después del mapa son idénticos. No se valida la impresión física.

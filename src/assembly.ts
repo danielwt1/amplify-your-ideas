@@ -1,11 +1,12 @@
+import { source as sourceTag } from './provenance.ts';
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { countComponents, voxelIndex, type Volume } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { surfaceOf } from './mesh.ts';
-import { clayFrom, clayVolume, standardGrid, type Piece, type XYZ } from './sculpture.ts';
+import { clayFrom, clayVolume, standardGrid, type Piece, type XYZ, type Participant } from './sculpture.ts';
 
 export type BooleanMode = 'union' | 'difference' | 'intersection';
-type AssemblyOptions = { mode?: BooleanMode; allowDisconnected?: boolean; smooth?: boolean };
+type AssemblyOptions = { mode?: BooleanMode; allowDisconnected?: boolean; smooth?: boolean; trackProvenance?: boolean };
 
 /** Bounds of occupied voxels, expressed as integer voxel coordinates. */
 export function occupiedBounds(volume: Volume) {
@@ -28,8 +29,8 @@ export function occupiedBounds(volume: Volume) {
   return { min, max };
 }
 
-export function assemble(parts: Array<{ piece: Piece; offset: number }>, options: AssemblyOptions = {}) {
-  const { mode = 'union', allowDisconnected = false, smooth = false } = options;
+export function assemble(parts: Array<{ piece: Piece; offset: number; participant?: Participant }>, options: AssemblyOptions = {}) {
+  const { mode = 'union', allowDisconnected = false, smooth = false, trackProvenance = false } = options;
   if (!parts.length) throw new Error('Añade piezas antes de descargar.');
   if (mode !== 'union' && parts.length < 2) throw new Error('Selecciona una pieza y al menos otra para operar.');
   const bounds = new Box3();
@@ -67,6 +68,7 @@ export function assemble(parts: Array<{ piece: Piece; offset: number }>, options
     width: dimensions.x, height: dimensions.y, depth: dimensions.z,
     cells: new Uint8Array(dimensions.x * dimensions.y * dimensions.z),
   };
+  const provenance = trackProvenance && mode === "union" && parts.every(p => p.participant) ? new Uint8Array(volume.cells.length) : undefined;
   const local = new Vector3();
 
   for (const [sourceIndex, { grid, source, inverse, partBounds }] of sources.entries()) {
@@ -79,13 +81,16 @@ export function assemble(parts: Array<{ piece: Piece; offset: number }>, options
       for (let z = from.z; z <= to.z; z++) {
         for (let x = from.x; x <= to.x; x++) {
           const index = voxelIndex(volume, x, y, z);
-          if (subtract || intersect ? !volume.cells[index] : volume.cells[index]) continue;
+          if (subtract || intersect ? !volume.cells[index] : volume.cells[index] && !provenance) continue;
           local.set(x + .5, y + .5, z + .5).multiplyScalar(pitch).add(bounds.min).applyMatrix4(inverse);
           local.x -= grid.origin[0]; local.y -= grid.origin[1]; local.z -= grid.origin[2];
           local.divideScalar(grid.pitch).floor();
           if (local.x < 0 || local.x >= source.width || local.y < 0 || local.y >= source.height ||
               local.z < 0 || local.z >= source.depth) continue;
-          if (source.cells[voxelIndex(source, local.x, local.y, local.z)]) mask[index] = Number(!subtract);
+          if (source.cells[voxelIndex(source, local.x, local.y, local.z)]) {
+            mask[index] = Number(!subtract);
+            if (provenance) provenance[index] |= parts[sourceIndex].participant === "A" ? sourceTag.A : sourceTag.B;
+          }
         }
       }
     }
@@ -94,5 +99,5 @@ export function assemble(parts: Array<{ piece: Piece; offset: number }>, options
   const components = countComponents(volume);
   if (!components) throw new Error('La operación no deja arcilla. Ajusta las piezas y vuelve a intentarlo.');
   if (!allowDisconnected && components !== 1) throw new Error('Acerca las esculturas hasta que se toquen y formen un solo cuerpo.');
-  return { volume, surface: smooth ? claySurface(volume) : surfaceOf(volume), pitch, origin: bounds.min.toArray() as XYZ, components };
+  return { volume, provenance, surface: smooth ? claySurface(volume) : surfaceOf(volume), pitch, origin: bounds.min.toArray() as XYZ, components };
 }

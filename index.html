@@ -92,10 +92,12 @@
           <div class="tools">
             <label class="field">Composición <select id="paint-fusion-mode"><option value="creative">Componer y mezclar</option><option value="original">Posiciones originales</option></select></label>
             <label class="field"><input id="smooth-paint" type="checkbox"> Suavizar contorno</label>
+            <label class="field"><input id="paint-provenance" type="checkbox"> Ver aportes</label>
             <button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
           </div>
         </div>
-        <figure class="board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas></figure>
+        <figure class="board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas><canvas id="paint-provenance-canvas" aria-label="Mapa de aportes de la pintura" hidden></canvas></figure>
+        <div id="paint-provenance-legend" class="provenance-legend" hidden><span data-source="a">Aporte A</span><span data-source="b">Aporte B</span><span data-source="shared">Compartido</span><span data-source="generated">Contorno nuevo</span></div>
         <section id="relief" hidden aria-label="Relieve de la pintura mezclada">
           <div class="viewer-toolbar" role="group" aria-label="Cámara del relieve">
             <div class="tool-group camera-controls">
@@ -191,6 +193,8 @@
             <label class="field" id="gap-field" hidden>Separación <input id="gap" type="range" min="0" max="6" step=".1" value=".6"></label>
             <label class="field">Altura (mm) <input id="assembly-height" type="number" min="1" max="300" value="80" required></label>
             <label class="field" id="round-field" hidden><input id="round-sculpture" type="checkbox"> Redondear bordes</label>
+            <label class="field"><input id="sculpt-provenance" type="checkbox" aria-describedby="sculpt-provenance-hint"> Ver aportes</label>
+            <p id="sculpt-provenance-hint" class="provenance-hint" role="status"></p>
             <button id="edit-fusion">Moldear unión</button>
             <button id="reset-fusion" hidden>Restablecer unión</button>
             <button id="assembly-stl">Descargar STL</button>
@@ -218,6 +222,7 @@
         <button id="sculpt-edit-b" type="button">Editar B</button>
       </figure></aside></div>
             <div id="sculpt-live-pane" class="sculpt-live-pane" data-reveal-pane="result">
+            <div id="sculpt-provenance-legend" class="provenance-legend" hidden><span data-source="a">Aporte A</span><span data-source="b">Aporte B</span><span data-source="shared">Compartido</span><span data-source="generated">Transición nueva</span></div>
           <div id="sculpt-primitives" class="sculpt-primitives" role="group" aria-label="Añadir figura">
               <div class="button-grid primitive-grid">
                 <button data-shape="sphere"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Esfera</span></button><button data-shape="cube"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm-9 5 9 5 9-5m-9 5v10"/></svg><span>Cubo</span></button>

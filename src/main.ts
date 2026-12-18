@@ -1,7 +1,8 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
 import { Painting, type PaintTool } from './painting.ts';
-import { creativePaint, mixPaint, softenPaintEdges } from './composition.ts';
+import { reframePaint, mixPaint, softenPaintEdges } from './composition.ts';
+import { paintProvenance } from './provenance.ts';
 import { decodePaintingDraft } from './painting-draft.ts';
 import { bindReveal } from './reveal.ts';
 import type { createRelief } from './relief.ts';
@@ -24,6 +25,8 @@ const paintStatus = element('paint-status');
 const composition = element('composition');
 const showPaintingPane = bindReveal(composition);
 const merged = element<HTMLCanvasElement>('mixed-painting');
+const paintSources = element<HTMLInputElement>('paint-provenance');
+const paintMap = element<HTMLCanvasElement>('paint-provenance-canvas');
 const relief = element('relief');
 const smoothPaint = element<HTMLInputElement>('smooth-paint');
 const paintFusionMode = element<HTMLSelectElement>('paint-fusion-mode');
@@ -100,6 +103,7 @@ function savePaintingDraft() {
       mixed: !composition.hidden,
       smooth: smoothPaint.checked,
       fusionMode: paintFusionMode.value,
+      provenance: paintSources.checked,
     }));
   } catch {
     paintStatus.textContent = 'No se pudo guardar el borrador. Los lienzos siguen editables en esta sesión.';
@@ -209,9 +213,18 @@ function updateComposition() {
   });
   merged.width = a.width;
   merged.height = a.height;
-  const mixed = paintFusionMode.value === 'creative' ? creativePaint(a.data,b.data,a.width,a.height) : mixPaint(a.data, b.data);
+  const [sourceA, sourceB] = paintFusionMode.value === 'creative'
+    ? [reframePaint(a.data,a.width,a.height), reframePaint(b.data,b.width,b.height)] : [a.data,b.data];
+  const mixed = mixPaint(sourceA, sourceB);
   const pixels = smoothPaint.checked ? softenPaintEdges(mixed, a.width, a.height) : mixed;
   merged.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), a.width, a.height), 0, 0);
+  merged.hidden = paintSources.checked;
+  paintMap.hidden = !paintSources.checked;
+  element("paint-provenance-legend").hidden = !paintSources.checked;
+  if (paintSources.checked) {
+    paintMap.width = a.width; paintMap.height = a.height;
+    paintMap.getContext("2d")?.putImageData(new ImageData(paintProvenance(sourceA,sourceB,pixels),a.width,a.height),0,0);
+  }
   if (!relief.hidden) reliefViewer?.update(merged, false, smoothPaint.checked);
 }
 
@@ -298,7 +311,7 @@ element('example').onclick = () => {
 };
 
 
-smoothPaint.onchange = paintFusionMode.onchange = () => {
+paintSources.onchange = smoothPaint.onchange = paintFusionMode.onchange = () => {
   updateComposition();
   savePaintingDraft();
 };
@@ -308,6 +321,7 @@ try {
     const draft = decodePaintingDraft(raw);
     draft.canvases.forEach((strokes, index) => paintings[index].restore(strokes));
     smoothPaint.checked = draft.smooth;
+    paintSources.checked = draft.provenance === true;
     if (draft.fusionMode) paintFusionMode.value = draft.fusionMode;
     if (draft.mixed) {
       updateComposition();

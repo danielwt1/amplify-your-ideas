@@ -503,9 +503,81 @@ def mobile_workshop(page):
     print("OK touch: sculpt tap, camera/zoom/top view, no horizontal overflow", flush=True)
 
 
+
+def provenance(page):
+    page.goto(ORIGIN)
+    click(page, ".project-menu summary")
+    click(page, "#example")
+    click(page, "#join")
+    original = page.locator("#mixed-painting").evaluate("c=>c.toDataURL()")
+    click(page, "#paint-provenance")
+    expect(page.locator("#paint-provenance-canvas")).to_be_visible()
+    expect(page.locator("#mixed-painting")).to_be_hidden()
+    expect(page.locator("#paint-provenance-legend")).to_be_visible()
+    assert page.locator("#mixed-painting").evaluate("c=>c.toDataURL()") == original
+    distinct = page.locator("#paint-provenance-canvas").evaluate("""c=>{
+      const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      const tags = new Set();
+      for(let i=0;i<d.length;i+=4) if(d[i+3]===255) tags.add(d.slice(i,i+3).join(','));
+      return [...tags];
+    }""")
+    assert all(c in distinct for c in ["55,154,137","219,117,83","145,112,203"]), distinct
+    screenshot(page,"provenance-paint")
+    click(page, "#show-relief")
+    expect(page.locator("#relief-viewer canvas")).to_be_visible()
+    click(page, "#show-relief")
+    reveal(page, "#paint-fusion-mode").select_option("original")
+    reveal(page, "#paint-fusion-mode").select_option("creative")
+    click(page, "#paint-provenance")
+    assert page.locator("#mixed-painting").evaluate("c=>c.toDataURL()") == original
+    click(page,"#paint-provenance")
+    page.reload()
+    expect(page.locator("#paint-provenance-canvas")).to_be_visible()
+    click(page, "#sculpt-tab")
+    click(page, '[data-shape="cube"]')
+    a = pieces(page)
+    click(page, "#work-b")
+    click(page, '[data-shape="sphere"]')
+    b = pieces(page,"B")
+    click(page, "#combine")
+    expect(page.locator("#sculpt-provenance")).to_be_enabled(timeout=30000)
+    reveal(page,"#sculpt-fusion-mode").select_option("organic")
+    with page.expect_download() as first:
+        click(page,"#assembly-stl")
+    first_bytes = first.value.path().read_bytes()
+    click(page,"#sculpt-provenance")
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    screenshot(page,"provenance-organic")
+    with page.expect_download() as second:
+        click(page,"#assembly-stl")
+    assert second.value.path().read_bytes()==first_bytes
+    reveal(page,"#sculpt-fusion-mode").select_option("manual")
+    expect(page.locator("#sculpt-provenance")).to_be_enabled()
+    reveal(page,"#sculpt-fusion-mode").select_option("hybrid")
+    set_range(page,"#fusion-balance",.2)
+    before=canvas_image(page).tobytes()
+    set_range(page,"#fusion-balance",.8)
+    assert canvas_image(page).tobytes()!=before
+    expect(page.locator("#sculpt-provenance-hint")).to_contain_text("No es autoría exacta")
+    click(page,"#edit-fusion")
+    click(page,"#finish-fusion")
+    expect(page.locator("#sculpt-provenance")).to_be_disabled()
+    expect(page.locator("#sculpt-provenance-legend")).to_be_hidden()
+    click(page,"#reset-fusion")
+    expect(page.locator("#sculpt-provenance")).to_be_enabled()
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    assert pieces(page)==a and pieces(page,"B")==b
+    page.reload()
+    click(page,"#sculpt-tab")
+    click(page,"#combine")
+    expect(page.locator("#sculpt-provenance")).to_be_checked()
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    print("OK provenance: A/B/shared, relief, unchanged PNG/STL, balance, edit/reset, reload and layout",flush=True)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic"], default="all")
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance"], default="all")
     args = parser.parse_args()
     launch = {
         "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
@@ -526,6 +598,8 @@ def main():
             suites.append(("quick tools", quick_tools, False))
         if args.suite in ["all", "mobile"]:
             suites.append(("mobile workshop", mobile_workshop, True))
+        if args.suite in ["all", "provenance"]:
+            suites.extend([("provenance desktop", provenance, False), ("provenance mobile", provenance, True)])
         failures = []
         for name, test, mobile in suites:
             page = browser.new_page(

@@ -554,3 +554,13 @@ summary:hover { color: var(--text); }
 #assembly .field { flex-wrap: wrap; max-width: 100%; }
 #assembly select { width: 100%; min-width: 0; }
 #fusion-balance-value { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Diagnostic overlay, separate from the artwork and its export. */
+.provenance-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem; padding: .55rem .1rem; font-size: .78rem; }
+.provenance-legend span { display: inline-flex; gap: .35rem; align-items: center; }
+.provenance-legend span::before { content: ''; width: .8rem; height: .8rem; border-radius: 2px; border: 1px solid #0003; background: var(--source-color); }
+.provenance-legend [data-source="a"] { --source-color: #379a89; }
+.provenance-legend [data-source="b"] { --source-color: #db7553; }
+.provenance-legend [data-source="shared"] { --source-color: #9170cb; }
+.provenance-legend [data-source="generated"] { --source-color: #e4b848; }
+.provenance-hint { font-size: .75rem; line-height: 1.4; margin: .15rem 0 .6rem; }
