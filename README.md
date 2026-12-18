@@ -35,6 +35,10 @@ npm run build
 - **Fusionar esculturas**. Ajusta la separación hasta unir ambas obras. Pulsa **Moldear unión** para añadir arcilla o tallar la fusión. Al terminar puedes redondearla y exportar la malla visible a STL si pasa las comprobaciones.
 - **Intercambiar**. Los talleres guardan borradores 3D en el navegador. También puedes enviar a otro participante el archivo editable descargado e importarlo en su taller A o B. La colaboración de este prototipo es por turnos o archivos.
 
+### Revelar la obra entre dos personas
+
+En la prueba local, cada participante trabaja en A o B. Después de mezclar las pinturas o fusionar las esculturas, la galería reúne los dos aportes y la obra conjunta. En móvil, cambia entre las tres vistas con los botones de la galería. Usa **Editar A** o **Editar B** para regresar al aporte y volver a componer la obra.
+
 La [validación de la beta](docs/validation/beta.md) incluye el STL de prueba y evidencia del laminado.
 
 La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build` y publica `dist`.

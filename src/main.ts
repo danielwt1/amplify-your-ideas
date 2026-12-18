@@ -3,6 +3,7 @@ import type { Mask } from './geometry.ts';
 import { Painting, type PaintTool } from './painting.ts';
 import { mixPaint, softenPaintEdges } from './composition.ts';
 import { decodePaintingDraft } from './painting-draft.ts';
+import { bindReveal } from './reveal.ts';
 import type { createRelief } from './relief.ts';
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -21,6 +22,7 @@ const brushWidth = element<HTMLInputElement>('width');
 const color = element<HTMLInputElement>('color');
 const paintStatus = element('paint-status');
 const composition = element('composition');
+const showPaintingPane = bindReveal(composition);
 const merged = element<HTMLCanvasElement>('mixed-painting');
 const relief = element('relief');
 const smoothPaint = element<HTMLInputElement>('smooth-paint');
@@ -101,6 +103,12 @@ function updateComposition() {
     if (!context) throw new Error('Canvas 2D no está disponible.');
     return context.getImageData(0, 0, canvas.width, canvas.height);
   });
+  [a, b].forEach((image, index) => {
+    const preview = element<HTMLCanvasElement>(index === 0 ? 'paint-preview-a' : 'paint-preview-b');
+    preview.width = image.width;
+    preview.height = image.height;
+    preview.getContext('2d')?.putImageData(image, 0, 0);
+  });
   merged.width = a.width;
   merged.height = a.height;
   const mixed = mixPaint(a.data, b.data);
@@ -159,10 +167,19 @@ element('join').onclick = () => {
   }
   updateComposition();
   composition.hidden = false;
+  showPaintingPane('result');
+  element('composition-title').focus({ preventScroll: true });
   paintStatus.textContent = 'Las dos pinturas están mezcladas. Puedes seguir editando los originales.';
   savePaintingDraft();
   composition.scrollIntoView({ block: 'nearest' });
 };
+['paint-edit-a', 'paint-edit-b'].forEach((id, index) => {
+  element(id).onclick = () => {
+    selectPainting(index);
+    chooseButtons[index].focus({ preventScroll: true });
+    element('paint-workspace').scrollIntoView({ block: 'start' });
+  };
+});
 element('example').onclick = () => {
   if (paintings.some(painting => painting.snapshot().cells.includes(1))) {
     paintStatus.textContent = 'El ejemplo se puede cargar cuando ambos lienzos están vacíos.';

@@ -17,13 +17,13 @@
   <main>
     <section id="paint">
       <div class="heading"><h1>Taller de <em>pintura.</em></h1><p>Dibuja en A y B para crear una obra en común.</p></div>
-      <div class="paint-workspace">
+      <div id="paint-workspace" class="paint-workspace">
       <div class="paint-project-bar">
-        <div class="segmented" role="group" aria-label="Lienzo activo">
-          <button id="select-a" aria-pressed="true" aria-controls="canvas-a">Pintura A</button>
-          <button id="select-b" aria-pressed="false" aria-controls="canvas-b">Pintura B</button>
+        <div class="segmented player-picker" role="group" aria-label="Lienzo activo">
+          <button id="select-a" data-participant="a" aria-pressed="true" aria-controls="canvas-a">Pintura A</button>
+          <button id="select-b" data-participant="b" aria-pressed="false" aria-controls="canvas-b">Pintura B</button>
         </div>
-        <button id="join" class="primary">Mezclar pinturas</button>
+        <button id="join" class="primary">Mezclar pinturas <span aria-hidden="true">↗</span></button>
       </div>
       <aside class="paint-toolbar" aria-label="Herramientas de pintura">
         <h2 class="toolbar-title">Herramientas</h2>
@@ -61,9 +61,27 @@
       </div>
       </div>
       <p id="paint-status" class="status" role="status"></p>
-      <section id="composition" hidden aria-labelledby="composition-title">
-        <div class="composition-heading">
-          <h2 id="composition-title">Pintura mezclada</h2>
+      <section id="composition" class="reveal" data-reveal="result" hidden aria-labelledby="composition-title">
+        <div class="reveal-header"><h2 id="composition-title" tabindex="-1">Pintura mezclada</h2></div>
+        <div class="reveal-tabs segmented" role="group" aria-label="Vista de la pintura">
+      <button type="button" data-reveal-tab="result" aria-pressed="true">Obra conjunta</button>
+      <button type="button" data-reveal-tab="a" aria-pressed="false" aria-controls="paint-source-a">Aporte A</button>
+      <button type="button" data-reveal-tab="b" aria-pressed="false" aria-controls="paint-source-b">Aporte B</button>
+    </div>
+        <div class="reveal-grid">
+          <aside class="reveal-sources" aria-label="Aportes originales">
+      <figure id="paint-source-a" class="source-card" data-reveal-pane="a" data-participant="a">
+        <figcaption><span class="source-letter" aria-hidden="true">A</span><span>Pintura A</span></figcaption>
+        <canvas id="paint-preview-a" aria-label="Vista del aporte A"></canvas>
+        <button id="paint-edit-a" type="button">Editar A</button>
+      </figure>
+      <figure id="paint-source-b" class="source-card" data-reveal-pane="b" data-participant="b">
+        <figcaption><span class="source-letter" aria-hidden="true">B</span><span>Pintura B</span></figcaption>
+        <canvas id="paint-preview-b" aria-label="Vista del aporte B"></canvas>
+        <button id="paint-edit-b" type="button">Editar B</button>
+      </figure></aside>
+          <div class="reveal-main" data-reveal-pane="result">
+          <div class="composition-heading">
           <div class="tools">
             <label class="field"><input id="smooth-paint" type="checkbox"> Suavizar contorno</label>
             <button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
@@ -83,14 +101,16 @@
           <div id="relief-viewer" class="viewer" aria-label="Visor del relieve 3D"></div>
           <p id="relief-status" class="status" role="status"></p>
         </section>
+          </div>
+        </div>
       </section>
     </section>
     <section id="sculpt" hidden>
       <div class="heading"><h1>Taller de <em>escultura.</em></h1><p>Modela por separado y fusiona las dos obras al final.</p></div>
       <nav class="tools sculpt-project-bar" aria-label="Participantes de la escultura">
-        <button id="work-a" aria-pressed="true">Escultor A</button>
-        <button id="work-b" aria-pressed="false">Escultor B</button>
-        <button id="combine" class="primary">Fusionar esculturas</button>
+        <button id="work-a" data-participant="a" aria-pressed="true">Escultor A</button>
+        <button id="work-b" data-participant="b" aria-pressed="false">Escultor B</button>
+        <button id="combine" class="primary">Fusionar esculturas <span aria-hidden="true">↗</span></button>
       </nav>
       <div class="studio">
         <aside id="studio-tools" class="studio-sidebar" aria-label="Herramientas de escultura">
@@ -107,9 +127,9 @@
               <legend>Editar pieza</legend>
               <label class="piece-select">Pieza activa <select id="piece"></select></label>
               <div class="button-grid">
-                <button data-tool="translate" aria-pressed="false">Mover</button>
-                <button data-tool="rotate" aria-pressed="false">Girar</button>
-                <button data-tool="scale" aria-pressed="false">Escalar</button>
+                <button data-tool="translate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg>Mover</button>
+                <button data-tool="rotate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 7a9 9 0 1 0 1 8M20 2v6h-6"/></svg>Girar</button>
+                <button data-tool="scale" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5m-11 5H4v-5m3 2L17 7"/></svg>Escalar</button>
               </div>
               <div id="pose-inputs" class="pose-inputs" hidden>
                 <label class="field">X <input id="pose-x" type="number" step="0.1"></label>
@@ -137,16 +157,37 @@
             <button id="assembly-stl">Descargar STL</button>
           </fieldset>
         </aside>
-        <div class="sculpt-work">
+        <div id="sculpt-work" class="sculpt-work" data-reveal="result">
+          <div id="sculpt-reveal-header" class="reveal-header" hidden>
+            <h2 id="sculpt-result-title" tabindex="-1">Escultura conjunta</h2>
+          </div>
+          <div id="sculpt-reveal-tabs" hidden><div class="reveal-tabs segmented" role="group" aria-label="Vista de la escultura">
+      <button type="button" data-reveal-tab="result" aria-pressed="true">Obra conjunta</button>
+      <button type="button" data-reveal-tab="a" aria-pressed="false" aria-controls="sculpt-source-a">Aporte A</button>
+      <button type="button" data-reveal-tab="b" aria-pressed="false" aria-controls="sculpt-source-b">Aporte B</button>
+    </div></div>
+          <div class="sculpt-view-layout">
+            <div id="sculpt-source-list" hidden><aside class="reveal-sources" aria-label="Aportes originales">
+      <figure id="sculpt-source-a" class="source-card" data-reveal-pane="a" data-participant="a">
+        <figcaption><span class="source-letter" aria-hidden="true">A</span><span>Escultor A</span></figcaption>
+        <canvas id="sculpt-preview-a" aria-label="Vista del aporte A"></canvas>
+        <button id="sculpt-edit-a" type="button">Editar A</button>
+      </figure>
+      <figure id="sculpt-source-b" class="source-card" data-reveal-pane="b" data-participant="b">
+        <figcaption><span class="source-letter" aria-hidden="true">B</span><span>Escultor B</span></figcaption>
+        <canvas id="sculpt-preview-b" aria-label="Vista del aporte B"></canvas>
+        <button id="sculpt-edit-b" type="button">Editar B</button>
+      </figure></aside></div>
+            <div id="sculpt-live-pane" class="sculpt-live-pane" data-reveal-pane="result">
           <div id="sculpt-toolbar" class="viewer-toolbar">
             <div class="tool-group sculpt-brushes" role="group" aria-label="Herramientas de arcilla">
-              <button id="sculpt-add" aria-pressed="false" disabled>Añadir arcilla</button>
-              <button id="sculpt-carve" aria-pressed="false" disabled>Tallar</button>
+              <button id="sculpt-add" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 3c5 0 9 3 9 8s-3 8-8 9-9-1-10-6c-1-5 4-11 9-11Zm7 12h-6m3-3v6"/></svg>Añadir arcilla</button>
+              <button id="sculpt-carve" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m9 16 9-12 3 2-9 12-4 2 1-4ZM3 21h7"/></svg>Tallar</button>
               <button id="sculpt-undo" disabled>Deshacer</button>
               <button id="finish-fusion" hidden>Terminar de moldear</button>
             </div>
             <div class="tool-group camera-controls" role="group" aria-label="Cámara de escultura">
-              <button id="navigate" aria-pressed="false">Navegar</button>
+              <button id="navigate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="11" ry="5" transform="rotate(-35 12 12)"/></svg>Navegar</button>
               <button id="zoom-in" class="icon-control" aria-label="Acercar" title="Acercar">+</button>
               <button id="zoom-out" class="icon-control" aria-label="Alejar" title="Alejar">−</button>
               <button id="frame">Centrar</button>
@@ -170,6 +211,8 @@
           </div>
           <p id="sculpt-status" class="status" role="status"></p>
           <p id="camera-hint" class="camera-hint" hidden>Arrastra con el botón derecho para girar o pulsa Navegar. Usa la rueda para acercar y el botón central para desplazar.</p>
+            </div>
+          </div>
         </div>
       </div>
     </section>

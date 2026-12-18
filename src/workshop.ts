@@ -1,4 +1,5 @@
 import { clayVolume, decodePieces, encodePieces, joinedPiece, newPiece, pieceLimit, shapes, workshopFileLimit, type Participant, type Piece, type Shape } from './sculpture.ts';
+import { bindReveal } from './reveal.ts';
 import { mountViewer, type Tool } from './viewer.ts';
 import { assemble } from './assembly.ts';
 import { countComponents } from './geometry.ts';
@@ -8,6 +9,8 @@ import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 export function startWorkshop() {
   function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
   const host = get('viewer');
+  const result = get('sculpt-work');
+  const showResultPane = bindReveal(result);
   if (host.querySelector('canvas')) return;
   const status = get('sculpt-status');
   const chooser = get<HTMLSelectElement>('piece');
@@ -83,6 +86,7 @@ export function startWorkshop() {
   }
 
   function syncViewerTools() {
+    result.classList.toggle('editing-fusion', editingFusion);
     const individual = !combined && !comparing;
     const canSculpt = editingFusion || (individual && Boolean(selection[participant]));
     const currentTool = editingFusion ? fusionTool : individual ? tool : 'orbit';
@@ -245,6 +249,8 @@ export function startWorkshop() {
     emptyState.hidden = combined || comparing || pieces[participant].length > 0;
     get('compare').setAttribute('aria-pressed', String(comparing));
     get('assembly').hidden = !combined;
+    get('sculpt-reveal-header').hidden = get('sculpt-reveal-tabs').hidden = get('sculpt-source-list').hidden = !combined;
+    result.classList.toggle('has-reveal', combined);
     for (const owner of participants) get(`work-${owner.toLowerCase()}`).setAttribute('aria-pressed', String(!combined && !comparing && participant === owner));
     get('combine').setAttribute('aria-pressed', String(combined));
     chooser.replaceChildren(new Option('Selecciona una pieza', ''));
@@ -272,13 +278,26 @@ export function startWorkshop() {
   function open(id: Participant) {
     participant = id;
     combined = comparing = isolated = editingFusion = false;
+    showResultPane('result');
     tool = 'orbit';
     useNavigation(false);
     status.textContent = pieces[id].length ? '' : 'Añade una figura para empezar tu escultura.';
     refresh();
     viewer.frame();
   }
-  for (const owner of participants) get(`work-${owner.toLowerCase()}`).onclick = () => open(owner);
+  for (const owner of participants) {
+    get(`work-${owner.toLowerCase()}`).onclick = () => open(owner);
+    get(`sculpt-edit-${owner.toLowerCase()}`).onclick = () => {
+      open(owner);
+      get(`work-${owner.toLowerCase()}`).focus();
+    };
+  }
+
+  function previewContributions() {
+    for (const owner of participants) {
+      viewer.previewPieces(get<HTMLCanvasElement>(`sculpt-preview-${owner.toLowerCase()}`), pieces[owner], owner);
+    }
+  }
 
   get('combine').onclick = () => {
     if (!editedFusion && (!pieces.A.length || !pieces.B.length)) {
@@ -288,8 +307,11 @@ export function startWorkshop() {
     combined = true;
     comparing = false;
     useNavigation(false);
+    showResultPane('result');
     refresh();
     viewer.frame();
+    previewContributions();
+    get('sculpt-result-title').focus({ preventScroll: true });
   };
 
   get('start-sphere').onclick = () => shapeButtons.find(button => button.dataset.shape === 'sphere')?.click();
@@ -336,6 +358,7 @@ export function startWorkshop() {
     if (!editedFusion && assembly) editedFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch);
     if (!editedFusion) return;
     editingFusion = true;
+    showResultPane('result');
     fusionTool = 'add';
     useNavigation(false);
     refreshFusion();
@@ -471,7 +494,7 @@ export function startWorkshop() {
       } else {
         undo[owner].push(restore);
         save(owner);
-        if (combined) refreshFusion();
+        if (combined) { refreshFusion(); previewContributions(); }
       }
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'No se pudo leer la escultura.';
