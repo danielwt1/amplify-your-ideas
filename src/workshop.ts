@@ -246,6 +246,7 @@ export function startWorkshop() {
       .map(piece => ({ participant, piece, offset: 0 }));
 
     get('sculpt-edit').hidden = combined || comparing;
+    get('sculpt-primitives').hidden = combined || comparing;
     emptyState.hidden = combined || comparing || pieces[participant].length > 0;
     get('compare').setAttribute('aria-pressed', String(comparing));
     get('assembly').hidden = !combined;
@@ -256,6 +257,7 @@ export function startWorkshop() {
     chooser.replaceChildren(new Option('Selecciona una pieza', ''));
     pieces[participant].forEach((piece, i) => chooser.add(new Option(`${piece.grid ? 'Unión' : shapes[piece.shape]} ${i + 1}`, piece.id)));
     chooser.value = id ?? '';
+    get('piece-inspector').hidden = !id;
     syncPoseInputs();
     isolateToggle.setAttribute('aria-pressed', String(isolated));
     isolateToggle.disabled = removeButton.disabled = !id;
