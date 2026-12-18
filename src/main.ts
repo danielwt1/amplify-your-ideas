@@ -1,6 +1,6 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
-import { Painting, type PaintTool } from './painting.ts';
+import { Painting, type BrushStyle, type PaintTool } from './painting.ts';
 import { reframePaint, mixPaint, softenPaintEdges } from './composition.ts';
 import { paintProvenance } from './provenance.ts';
 import { decodePaintingDraft } from './painting-draft.ts';
@@ -21,6 +21,88 @@ const paintTools = [...document.querySelectorAll<HTMLButtonElement>('[data-paint
 const solidShapes = element<HTMLInputElement>('solid-shapes');
 const brushWidth = element<HTMLInputElement>('width');
 const color = element<HTMLInputElement>('color');
+const brushStyle = element<HTMLSelectElement>('paint-style');
+const opacity = element<HTMLInputElement>('paint-opacity');
+const smoothing = element<HTMLInputElement>('paint-smoothing');
+const tolerance = element<HTMLInputElement>('paint-tolerance');
+const advanced = element<HTMLDetailsElement>('paint-advanced');
+const layersPanel = element<HTMLDetailsElement>('paint-layers');
+const layerName = element<HTMLInputElement>('paint-layer-name');
+const layerOpacity = element<HTMLInputElement>('paint-layer-opacity');
+function renderLayers() {
+  const project = paintings[activePainting].exportLayers();
+  const active = project.layers.find(layer=>layer.id===project.active)!;
+  const list = element('paint-layer-list');
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.layerAction : undefined;
+  list.replaceChildren(...[...project.layers].reverse().map(layer=>{
+    const row=document.createElement('div');
+    row.className='paint-layer-row';
+    row.classList.toggle('is-active',layer.id===project.active);
+    const choose=document.createElement('button');
+    choose.type='button'; choose.className='paint-layer-select'; choose.textContent=layer.name;
+    choose.setAttribute('aria-pressed',String(layer.id===project.active));
+    choose.dataset.layerAction='select:'+layer.id;
+    choose.onclick=()=>{paintings[activePainting].selectLayer(layer.id); renderLayers();savePaintingDraft();};
+    const toggle=(property:'visible'|'locked',label:string,svg:string)=>{
+      const b=document.createElement('button');
+      b.type='button'; b.className='layer-state'; b.innerHTML=svg;
+      b.title=label; b.setAttribute('aria-label',label+' '+layer.name);
+      b.setAttribute('aria-pressed',String(layer[property]));
+      b.dataset.layerAction=property+':'+layer.id;
+      b.onclick=()=>{paintings[activePainting].changeLayer(layer.id,{[property]:!layer[property]});onPaintingChange();};
+      return b;
+    };
+    const visibility=layer.visible?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10 5c7-2 12 7 12 7a18 18 0 0 1-4 4M6 6a18 18 0 0 0-4 6s4 7 10 7l3-1"/></svg>';
+    const lock=layer.locked?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0"/></svg>';
+    row.append(toggle('visible',layer.visible?'Ocultar':'Mostrar',visibility),choose,toggle('locked',layer.locked?'Desbloquear':'Bloquear',lock));
+    return row;
+  }));
+  if (focus) [...list.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.dataset.layerAction===focus)?.focus({preventScroll:true});
+  layerName.value=active.name; layerOpacity.value=String(Math.round(active.opacity*100));
+  element('paint-layer-opacity-value').textContent=layerOpacity.value+'%';
+  element('paint-layer-count').textContent=String(project.layers.length);
+  element('paint-layers-owner').textContent='Capas '+(activePainting===0?'A':'B');
+  (element('paint-layer-add') as HTMLButtonElement).disabled=project.layers.length>=12;
+  (element('paint-layer-delete') as HTMLButtonElement).disabled=project.layers.length===1;
+  const index=project.layers.indexOf(active);
+  (element('paint-layer-up') as HTMLButtonElement).disabled=index===project.layers.length-1;
+  (element('paint-layer-down') as HTMLButtonElement).disabled=index===0;
+  viewport(activePainting).classList.toggle('layer-readonly',active.locked||!active.visible);
+}
+let recentColors = ['#3b4648','#d47858','#2b645b','#303e72','#f6bc68'];
+let zooms = [1,1];
+const viewport = (index: number) => paintingBoards[index].querySelector<HTMLElement>('.paint-viewport')!;
+function renderPalette() {
+  const palette = element('paint-palette');
+  palette.replaceChildren(...recentColors.map(value => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.style.setProperty('--swatch',value);
+    button.title = value; button.setAttribute('aria-label', 'Usar color ' + value);
+    button.setAttribute('aria-pressed',String(color.value === value));
+    button.onclick = () => { color.value = value; rememberColor(); renderPalette(); savePaintingDraft(); };
+    return button;
+  }));
+}
+function rememberColor() {
+  recentColors = [color.value, ...recentColors.filter(value=>value!==color.value)].slice(0,8);
+}
+function syncPaintValues() {
+  element('brush-size').textContent = brushWidth.value + ' px';
+  element('paint-opacity-value').textContent = opacity.value + '%';
+  element('paint-smoothing-value').textContent = smoothing.value + '%';
+  element('paint-tolerance-value').textContent = tolerance.value;
+}
+function updateZoom(index: number, value: number) {
+  const node = viewport(index);
+  const canvas = node.querySelector('canvas')!;
+  const old = zooms[index];
+  const x = (node.scrollLeft + node.clientWidth / 2) / old, y = (node.scrollTop + node.clientHeight / 2) / old;
+  zooms[index] = Math.min(3, Math.max(1, value));
+  canvas.style.width = zooms[index]*100 + '%';
+  node.scrollLeft = x*zooms[index] - node.clientWidth / 2;
+  node.scrollTop = y*zooms[index] - node.clientHeight / 2;
+  element('paint-zoom-reset').textContent = Math.round(zooms[index]*100) + '%';
+}
 const paintStatus = element('paint-status');
 const composition = element('composition');
 const showPaintingPane = bindReveal(composition);
@@ -59,6 +141,14 @@ document.addEventListener('pointerdown', event => {
     closeShapes();
     if (target.closest('#boards canvas')) { event.stopImmediatePropagation(); event.preventDefault(); }
   }
+  if (layersPanel.open && !layersPanel.contains(target)) {
+    layersPanel.open = false;
+    if (target.closest('#boards canvas')) { event.stopImmediatePropagation(); event.preventDefault(); }
+  }
+  if (advanced.open && !advanced.contains(target)) {
+    advanced.open = false;
+    if (target.closest('#boards canvas')) { event.stopImmediatePropagation(); event.preventDefault(); }
+  }
   if (projectMenu.open && !projectMenu.contains(target)) {
     closeProject();
     if (target.closest('#boards canvas')) { event.stopImmediatePropagation(); event.preventDefault(); }
@@ -83,13 +173,22 @@ const chooseButtons = ['select-a', 'select-b'].map(id => element<HTMLButtonEleme
 const paintingBoards = [...document.querySelectorAll<HTMLElement>('#boards .board')];
 const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
   const canvas = element<HTMLCanvasElement>(id);
-  canvas.addEventListener('pointerdown', () => selectPainting(index));
+  canvas.addEventListener('pointerdown', () => {
+    selectPainting(index);
+    const p=paintings[index].exportLayers();
+    const l=p.layers.find(layer=>layer.id===p.active)!;
+    if (paintTool!=='pan' && paintTool!=='sample' && (l.locked||!l.visible)) paintStatus.textContent='La capa está bloqueada u oculta. Elige una capa editable.';
+  });
   chooseButtons[index].onclick = () => selectPainting(index);
   return new Painting(canvas, () => ({
     color: color.value, width: brushWidth.valueAsNumber, eraser: paintTool === 'eraser',
     tool: paintTool, solid: solidShapes.checked,
+    style: paintTool === 'eraser' ? 'round' : brushStyle.value as BrushStyle,
+    opacity: opacity.valueAsNumber / 100, smoothing: smoothing.valueAsNumber / 100,
+    tolerance: tolerance.valueAsNumber,
   }), onPaintingChange, sampled => {
     color.value = sampled;
+    rememberColor(); renderPalette(); savePaintingDraft();
     selectTool('brush');
     paintStatus.textContent = `Color seleccionado: ${sampled}.`;
   });
@@ -99,11 +198,14 @@ function savePaintingDraft() {
   try {
     localStorage.setItem(paintDraftKey, JSON.stringify({
       version: 1,
-      canvases: paintings.map(painting => painting.exportStrokes()),
+      canvases: paintings.map(painting => painting.exportLayers().layers.length===1 ? painting.exportStrokes() : []),
+      layerProjects: paintings.map(painting => painting.exportLayers()),
       mixed: !composition.hidden,
       smooth: smoothPaint.checked,
       fusionMode: paintFusionMode.value,
       provenance: paintSources.checked,
+      preferences: { style: brushStyle.value, opacity: opacity.valueAsNumber / 100, smoothing: smoothing.valueAsNumber / 100,
+        tolerance: tolerance.valueAsNumber, width: brushWidth.valueAsNumber, color: color.value, recent: recentColors },
     }));
   } catch {
     paintStatus.textContent = 'No se pudo guardar el borrador. Los lienzos siguen editables en esta sesión.';
@@ -112,15 +214,18 @@ function savePaintingDraft() {
 
 function selectPainting(index: number) {
   activePainting = index;
+  element('paint-zoom-reset').textContent = Math.round(zooms[index]*100)+'%';
   if (focusedPainting) boards.dataset.focus = String(index);
   chooseButtons.forEach((button, i) => {
     button.setAttribute('aria-pressed', String(i === index));
     paintingBoards[i].classList.toggle('selected', i === index);
   });
+  renderLayers();
 }
 
 function selectTool(tool: PaintTool) {
   paintTool = tool;
+  boards.dataset.tool = tool;
   cursor.hidden = true;
   const shape = paintTools.find(button => button.dataset.paintTool === tool && shapeMenu.contains(button));
   if (shape) {
@@ -130,10 +235,16 @@ function selectTool(tool: PaintTool) {
   shapePicker.setAttribute('aria-pressed', String(Boolean(shape)));
   for (const button of paintTools) button.setAttribute('aria-pressed', String(button.dataset.paintTool === tool));
   const closedShape = tool === 'rectangle' || tool === 'ellipse' || tool === 'triangle';
-  element('paint-color-field').hidden = tool === 'eraser' || tool === 'sample';
-  element('paint-width-field').hidden = tool === 'sample' || tool === 'fill' || (closedShape && solidShapes.checked);
+  element('paint-color-field').hidden = tool === 'eraser' || tool === 'sample' || tool === 'pan';
+  element('paint-width-field').hidden = tool === 'sample' || tool === 'fill' || tool === 'pan' || (closedShape && solidShapes.checked);
   element('paint-solid-field').hidden = !closedShape;
   element('paint-tool-hint').hidden = tool !== 'sample';
+  element('paint-style-field').hidden = tool !== 'brush';
+  element('paint-smoothing-field').hidden = tool !== 'brush' && tool !== 'eraser';
+  element('paint-tolerance-field').hidden = tool !== 'fill';
+  element('paint-palette-field').hidden = tool === 'eraser';
+  advanced.hidden = tool === 'sample' || tool === 'pan';
+  if (advanced.hidden) advanced.open = false;
 }
 for (const button of paintTools) {
   button.title = button.textContent?.trim() ?? '';
@@ -143,20 +254,47 @@ for (const button of paintTools) {
     if (!shapeMenu.hidden) closeShapes(shapeMenu.contains(button));
   };
 }
-brushWidth.oninput = () => { element('brush-size').textContent = `${brushWidth.value} px`; };
+for (const field of [brushWidth,opacity,smoothing,tolerance]) {
+  field.oninput = syncPaintValues;
+  field.onchange = savePaintingDraft;
+}
+brushStyle.onchange = savePaintingDraft;
+color.onchange = () => { rememberColor(); renderPalette(); savePaintingDraft(); };
+element('paint-zoom-in').onclick = () => updateZoom(activePainting,zooms[activePainting]+.25);
+element('paint-zoom-out').onclick = () => updateZoom(activePainting,zooms[activePainting]-.25);
+element('paint-zoom-reset').onclick = () => updateZoom(activePainting,1);
+paintingBoards.forEach((board,index) => {
+  const canvas = board.querySelector('canvas')!;
+  let drag: { id: number; x: number; y: number; left: number; top: number } | undefined;
+  canvas.addEventListener('pointerdown', event => {
+    if (paintTool !== 'pan' || event.button !== 0) return;
+    const node = viewport(index);
+    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:node.scrollLeft,top:node.scrollTop};
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    const node = viewport(index);
+    node.scrollLeft = drag.left + drag.x - event.clientX;
+    node.scrollTop = drag.top + drag.y - event.clientY;
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,()=>{ drag=undefined; });
+});
 document.addEventListener('keydown', event => {
   if (paint.hidden) return;
   if (event.key === 'Escape') {
     if (!shapeMenu.hidden) closeShapes(true);
+    else if (layersPanel.open) { layersPanel.open=false; layersPanel.querySelector('summary')?.focus(); }
+    else if (advanced.open) { advanced.open = false; advanced.querySelector('summary')?.focus(); }
     else if (projectMenu.open) { closeProject(); projectMenu.querySelector('summary')?.focus(); }
     return;
   }
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.ctrlKey || event.metaKey || event.altKey) return;
-  const shortcuts: Record<string, PaintTool> = { b: 'brush', e: 'eraser', g: 'fill', i: 'sample' };
+  const shortcuts: Record<string, PaintTool> = { b: 'brush', e: 'eraser', g: 'fill', i: 'sample', h: 'pan' };
   const tool = shortcuts[event.key.toLowerCase()];
   if (tool) { selectTool(tool); closeShapes(); event.preventDefault(); }
 });
-for (const [key, tool] of Object.entries({ B: 'brush', E: 'eraser', G: 'fill', I: 'sample' })) {
+for (const [key, tool] of Object.entries({ B: 'brush', E: 'eraser', G: 'fill', I: 'sample', H: 'pan' })) {
   const button = paintTools.find(button => button.dataset.paintTool === tool)!;
   button.title += ` (${key})`;
   button.setAttribute('aria-keyshortcuts', key);
@@ -171,8 +309,11 @@ for (const board of paintingBoards) {
     if (event.pointerType === 'touch' || (paintTool !== 'brush' && paintTool !== 'eraser')) { cursor.hidden = true; return; }
     const bounds = canvas.getBoundingClientRect();
     const frame = boards.getBoundingClientRect();
-    const size = brushWidth.valueAsNumber * bounds.width / canvas.width;
-    cursor.style.cssText = `width:${size}px;height:${size}px;left:${event.clientX-frame.left}px;top:${event.clientY-frame.top}px`;
+    const style = paintTool === 'eraser' ? 'round' : brushStyle.value;
+    const pressure = event.pointerType === 'pen' && event.pressure > 0 ? .2 + .8 * event.pressure : 1;
+    const size = brushWidth.valueAsNumber * bounds.width / canvas.width * pressure * (style === 'pencil' ? .3 : 1);
+    cursor.style.cssText = `width:${size}px;height:${style === 'marker' ? size*.35 : size}px;left:${event.clientX-frame.left}px;top:${event.clientY-frame.top}px`;
+    cursor.dataset.style = style;
     cursor.hidden = false;
   });
   canvas.addEventListener('pointerleave', () => { cursor.hidden = true; });
@@ -181,7 +322,7 @@ for (const board of paintingBoards) {
 solidShapes.onchange = () => selectTool(paintTool);
 
 function showMode(sculpting: boolean) {
-  closeShapes(); closeProject(); cursor.hidden = true;
+  closeShapes(); closeProject(); advanced.open=false; layersPanel.open=false; cursor.hidden = true;
   element('paint-project-bar').hidden = sculpting;
   document.querySelector<HTMLElement>('.sculpt-project-bar')!.hidden = !sculpting;
   paint.hidden = sculpting;
@@ -251,6 +392,8 @@ reliefToggle.onclick = async () => {
 };
 
 function onPaintingChange() {
+  rememberColor(); renderPalette();
+  renderLayers();
   paintStatus.textContent = '';
   if (!composition.hidden) updateComposition();
   savePaintingDraft();
@@ -293,7 +436,7 @@ element('join').onclick = () => {
 });
 element('example').onclick = () => {
   closeProject();
-  if (paintings.some(painting => painting.snapshot().cells.includes(1))) {
+  if (paintings.some(painting => painting.exportStrokes().length || painting.exportLayers().layers.some(layer=>!layer.visible||layer.locked))) {
     paintStatus.textContent = 'El ejemplo se puede cargar cuando ambos lienzos están vacíos.';
     return;
   }
@@ -319,7 +462,13 @@ try {
   const raw = localStorage.getItem(paintDraftKey);
   if (raw) {
     const draft = decodePaintingDraft(raw);
-    draft.canvases.forEach((strokes, index) => paintings[index].restore(strokes));
+    if (draft.preferences) {
+      const p = draft.preferences;
+      brushStyle.value=p.style; opacity.value=String(p.opacity*100); smoothing.value=String(p.smoothing*100);
+      tolerance.value=String(p.tolerance); brushWidth.value=String(p.width); color.value=p.color; recentColors=p.recent;
+    }
+    if (draft.layerProjects) draft.layerProjects.forEach((state,index)=>paintings[index].restoreLayers(state));
+    else draft.canvases.forEach((strokes, index) => paintings[index].restore(strokes));
     smoothPaint.checked = draft.smooth;
     paintSources.checked = draft.provenance === true;
     if (draft.fusionMode) paintFusionMode.value = draft.fusionMode;
@@ -331,3 +480,17 @@ try {
 } catch {
   paintStatus.textContent = 'No se pudo recuperar el borrador de pintura.';
 }
+
+const withLayer = (action: (painting: Painting, id: string)=>void) => {
+  const painting=paintings[activePainting];
+  action(painting,painting.exportLayers().active);
+  onPaintingChange();
+};
+element('paint-layer-add').onclick=()=>withLayer(p=>p.addLayer());
+element('paint-layer-delete').onclick=()=>withLayer((p,id)=>p.removeLayer(id));
+element('paint-layer-up').onclick=()=>withLayer((p,id)=>p.reorderLayer(id,1));
+element('paint-layer-down').onclick=()=>withLayer((p,id)=>p.reorderLayer(id,-1));
+layerName.onchange=()=>withLayer((p,id)=>p.changeLayer(id,{name:layerName.value.trim()||'Capa'}));
+layerOpacity.oninput=()=>{element('paint-layer-opacity-value').textContent=layerOpacity.value+'%';};
+layerOpacity.onchange=()=>withLayer((p,id)=>p.changeLayer(id,{opacity:layerOpacity.valueAsNumber/100}));
+selectTool(paintTool); syncPaintValues(); renderPalette(); renderLayers();

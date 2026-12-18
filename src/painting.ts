@@ -1,10 +1,12 @@
 import { MASK_SIZE, type Mask } from './geometry.ts';
 import { colorAt, fillRegion } from './paint-fill.ts';
+import { LayerHistory, layerLimit, moveLayer, newLayer, type PaintLayer, type PaintLayers } from './paint-layers.ts';
 
-type Point = Readonly<{ x: number; y: number }>;
+type Point = Readonly<{ x: number; y: number; pressure?: number }>;
+export type BrushStyle = "round" | "soft" | "pencil" | "marker";
 const shapeTools = ['line', 'rectangle', 'ellipse', 'triangle'] as const;
-export type PaintTool = 'brush' | 'eraser' | 'fill' | 'sample' | (typeof shapeTools)[number];
-type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample'>; solid?: boolean }>;
+export type PaintTool = 'brush' | 'eraser' | 'fill' | 'sample' | 'pan' | (typeof shapeTools)[number];
+type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number }>;
 type PaintControls = Omit<Brush, 'tool'> & { tool: PaintTool };
 export type Stroke = Brush & { points: Point[] };
 
@@ -12,68 +14,99 @@ const CANVAS_SIZE = 512;
 
 export class Painting {
   readonly canvas: HTMLCanvasElement;
-  private readonly context: CanvasRenderingContext2D;
-  private readonly strokes: Stroke[] = [];
-  private readonly undone: Stroke[] = [];
-  private active: { pointer: number; stroke: Stroke; before?: ImageData } | null = null;
+  private context: CanvasRenderingContext2D;
+  private readonly display: CanvasRenderingContext2D;
+  private readonly frames = new Map<string, HTMLCanvasElement>();
+  private history: LayerHistory;
+  private get state() { return this.history.current; }
+  private get layer() { return this.state.layers.find(layer=>layer.id===this.state.active)!; }
+  private active: { pointer: number; stroke: Stroke; before: ImageData; ink?: CanvasRenderingContext2D } | null = null;
+  private inkCanvas = document.createElement('canvas');
 
   constructor(canvas: HTMLCanvasElement, brush: () => PaintControls, onChange: () => void, onSample: (color: string) => void) {
     this.canvas = canvas;
     canvas.width = canvas.height = CANVAS_SIZE;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error('Canvas 2D no está disponible.');
-    this.context = context;
+    this.display = context;
+    const layer = newLayer('Capa 1');
+    this.history = new LayerHistory({active:layer.id,layers:[layer]});
+    this.context = this.frame(layer.id).getContext('2d', {willReadFrequently:true})!;
+    this.compositeLayers();
+    this.inkCanvas.width = this.inkCanvas.height = CANVAS_SIZE;
 
     canvas.addEventListener('pointerdown', event => {
       if (event.button !== 0 || this.active) return;
-      const point = this.toCanvas(event);
       const settings = brush();
+      if (settings.tool === 'pan') return;
+      const point = this.toCanvas(event);
       if (settings.tool === 'sample') {
-        const pixel = this.context.getImageData(this.pixel(point.x), this.pixel(point.y), 1, 1);
+        const pixel = this.display.getImageData(this.pixel(point.x), this.pixel(point.y), 1, 1);
         const color = colorAt(pixel.data, 1, 0, 0);
         if (color) onSample(color);
         return;
       }
+      if (this.layer.locked || !this.layer.visible) return;
       const stroke: Stroke = { ...settings, tool: settings.tool, points: [point] };
       if (stroke.tool === 'fill') {
         if (this.fill(stroke)) {
           this.commit(stroke);
+          this.compositeLayers();
           onChange();
         }
         return;
       }
       canvas.setPointerCapture(event.pointerId);
-      const before = this.isShape(stroke) ? this.context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE) : undefined;
-      this.active = { pointer: event.pointerId, stroke, before };
-      if (!before) this.mark(stroke, point, point);
+      const before = this.context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const ink = !this.isShape(stroke) && stroke.style ? this.prepareInk() : undefined;
+      this.active = { pointer: event.pointerId, stroke, before, ink };
+      if (ink) { this.stamp(ink, stroke, point); this.previewInk(stroke, before); }
+      else if (!this.isShape(stroke)) this.mark(stroke, point, point);
+      this.compositeLayers();
     });
     canvas.addEventListener('pointermove', event => {
       if (this.active?.pointer !== event.pointerId) return;
-      const { stroke, before } = this.active;
-      if (before) {
+      const { stroke, before, ink } = this.active;
+      if (this.isShape(stroke)) {
         stroke.points[1] = this.toCanvas(event, event.shiftKey ? stroke.points[0] : undefined, stroke.tool);
         this.context.putImageData(before, 0, 0);
         this.drawStroke(stroke);
+        this.compositeLayers();
         return;
       }
       const events = event.getCoalescedEvents?.() ?? [];
       for (const sample of events.length ? events : [event]) {
-        const point = this.toCanvas(sample);
-        this.mark(stroke, stroke.points[stroke.points.length - 1], point);
+        const raw = this.toCanvas(sample);
+        const last = stroke.points[stroke.points.length - 1];
+        const smooth = stroke.smoothing ?? 0;
+        const point = { ...raw, x: raw.x * (1 - smooth) + last.x * smooth, y: raw.y * (1 - smooth) + last.y * smooth };
+        if (ink) this.inkSegment(ink, stroke, last, point);
+        else this.mark(stroke, last, point);
         stroke.points.push(point);
       }
+      if (ink) this.previewInk(stroke, before);
+      this.compositeLayers();
     });
     const finish = (event: PointerEvent) => {
       if (this.active?.pointer !== event.pointerId) return;
-      const { stroke, before } = this.active;
+      const { stroke, before, ink } = this.active;
       this.active = null;
-      if (before) {
+      if (event.type !== 'pointerup') { this.context.putImageData(before, 0, 0); this.compositeLayers(); return; }
+      if (this.isShape(stroke)) {
         this.context.putImageData(before, 0, 0);
-        if (event.type !== 'pointerup') return;
         stroke.points[1] = this.toCanvas(event, event.shiftKey ? stroke.points[0] : undefined, stroke.tool);
         this.drawStroke(stroke);
+      } else if (ink && stroke.points.length > 1) {
+        const last = stroke.points[stroke.points.length - 1];
+        const end = { ...this.toCanvas(event), pressure: last.pressure };
+        if (Math.hypot(end.x-last.x,end.y-last.y) > .5) {
+          this.inkSegment(ink,stroke,last,end);
+          stroke.points.push(end);
+          this.previewInk(stroke,before);
+        }
       }
       this.commit(stroke);
+      this.compositeLayers();
       onChange();
     };
     canvas.addEventListener('pointerup', finish);
@@ -82,49 +115,104 @@ export class Painting {
   }
 
   addStroke(points: Point[], brush: Brush): void {
+    if (this.layer.locked || !this.layer.visible) return;
     const stroke = { ...brush, points: points.map(({ x, y }) => ({ x: x * CANVAS_SIZE, y: y * CANVAS_SIZE })) };
     this.commit(stroke);
     this.drawStroke(stroke);
+    this.compositeLayers();
   }
 
-  undo(): void {
-    if (this.active) return;
-    const stroke = this.strokes.pop();
-    if (!stroke) return;
-    this.undone.push(stroke);
-    this.redraw();
-  }
-
-  redo(): void {
-    if (this.active) return;
-    const stroke = this.undone.pop();
-    if (!stroke) return;
-    this.strokes.push(stroke);
-    this.drawStroke(stroke);
-  }
+  undo(): void { if (!this.active && this.history.undo()) this.rebuild(); }
+  redo(): void { if (!this.active && this.history.redo()) this.rebuild(); }
 
   private commit(stroke: Stroke): void {
-    this.strokes.push(stroke);
-    this.undone.length = 0;
+    this.history.record({...this.state, layers:this.state.layers.map(layer=>layer.id===this.state.active ? {...layer,strokes:[...layer.strokes,stroke]} : layer)});
   }
 
-  exportStrokes(): readonly Stroke[] {
-    return this.strokes;
-  }
+  exportStrokes(): readonly Stroke[] { return this.state.layers.flatMap(layer=>layer.strokes); }
+  exportLayers(): PaintLayers { return this.state; }
 
   restore(strokes: Stroke[]): void {
-    for (const stroke of strokes) this.strokes.push(stroke);
-    this.redraw();
+    const layer = {...this.layer,strokes};
+    this.restoreLayers({active:layer.id,layers:[layer]});
   }
 
-  private redraw(): void {
-    this.context.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    for (const stroke of this.strokes) this.drawStroke(stroke);
+  restoreLayers(state: PaintLayers): void { this.history=new LayerHistory(state); this.rebuild(); }
+
+  selectLayer(id: string) {
+    if (this.active || !this.state.layers.some(l=>l.id===id)) return;
+    this.history.replace({...this.state,active:id});
+    this.context=this.frame(id).getContext('2d',{willReadFrequently:true})!;
+  }
+
+  addLayer() {
+    if (this.active || this.state.layers.length>=layerLimit) return;
+    const layer=newLayer('Capa '+(this.state.layers.length+1));
+    this.history.record({active:layer.id,layers:[...this.state.layers,layer]});
+    this.rebuild();
+  }
+
+  changeLayer(id: string, patch: Partial<Pick<PaintLayer,'name'|'opacity'|'visible'|'locked'>>) {
+    if (this.active) return;
+    const target=this.state.layers.find(layer=>layer.id===id);
+    if (!target || Object.entries(patch).every(([key,value])=>target[key as keyof PaintLayer]===value)) return;
+    this.history.record({...this.state,layers:this.state.layers.map(layer=>layer.id===id?{...layer,...patch}:layer)});
+    this.compositeLayers();
+  }
+
+  reorderLayer(id: string, delta: -1|1) {
+    if (this.active) return;
+    const next=moveLayer(this.state,id,delta);
+    if (next===this.state) return;
+    this.history.record(next); this.compositeLayers();
+  }
+
+  removeLayer(id: string) {
+    if (this.active || this.state.layers.length===1) return;
+    const layers=this.state.layers.filter(layer=>layer.id!==id);
+    if (layers.length===this.state.layers.length) return;
+    this.history.record({active:this.state.active===id?layers[layers.length-1].id:this.state.active,layers});
+    this.rebuild();
+  }
+
+  private frame(id: string): HTMLCanvasElement {
+    let canvas=this.frames.get(id);
+    if (!canvas) { canvas=document.createElement('canvas'); canvas.width=canvas.height=CANVAS_SIZE; this.frames.set(id,canvas); }
+    return canvas;
+  }
+
+  private rebuild() {
+    this.frames.clear();
+    for (const layer of this.state.layers) {
+      this.context=this.frame(layer.id).getContext('2d',{willReadFrequently:true})!;
+      for(const stroke of layer.strokes) this.drawStroke(stroke);
+    }
+    this.context=this.frame(this.state.active).getContext('2d',{willReadFrequently:true})!;
+    this.compositeLayers();
+  }
+
+  private compositeLayers() {
+    const ctx=this.display;
+    ctx.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
+    ctx.save();
+    for (const layer of this.state.layers) {
+      if (!layer.visible) continue;
+      ctx.globalAlpha=layer.opacity;
+      ctx.drawImage(this.frame(layer.id),0,0);
+    }
+    ctx.restore();
   }
 
   private drawStroke(stroke: Stroke): void {
     if (stroke.tool === 'fill') { this.fill(stroke); return; }
     if (this.isShape(stroke)) { this.drawShape(stroke); return; }
+    if (stroke.style) {
+      const ink = this.prepareInk();
+      this.stamp(ink, stroke, stroke.points[0]);
+      for (let i = 1; i < stroke.points.length; i++) this.inkSegment(ink, stroke, stroke.points[i - 1], stroke.points[i]);
+      this.compositeInk(stroke);
+      return;
+    }
     this.mark(stroke, stroke.points[0], stroke.points[0]);
     for (let i = 1; i < stroke.points.length; i++) this.mark(stroke, stroke.points[i - 1], stroke.points[i]);
   }
@@ -136,7 +224,7 @@ export class Painting {
     if (!context) throw new Error('Canvas 2D no está disponible.');
     context.drawImage(this.canvas, 0, 0, MASK_SIZE, MASK_SIZE);
     const pixels = context.getImageData(0, 0, MASK_SIZE, MASK_SIZE).data;
-    const cells = Uint8Array.from({ length: MASK_SIZE * MASK_SIZE }, (_, i) => Number(pixels[i * 4 + 3] >= 96));
+    const cells = Uint8Array.from({ length: MASK_SIZE * MASK_SIZE }, (_, i) => Number(pixels[i * 4 + 3] > 0));
     return { width: MASK_SIZE, height: MASK_SIZE, cells };
   }
 
@@ -147,7 +235,7 @@ export class Painting {
   private fill(stroke: Stroke): boolean {
     const image = this.context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
     const { x, y } = stroke.points[0];
-    const changed = fillRegion(image.data, CANVAS_SIZE, CANVAS_SIZE, this.pixel(x), this.pixel(y), stroke.color);
+    const changed = fillRegion(image.data, CANVAS_SIZE, CANVAS_SIZE, this.pixel(x), this.pixel(y), stroke.color, stroke.tolerance, stroke.opacity);
     if (changed) this.context.putImageData(image, 0, 0);
     return changed;
   }
@@ -164,6 +252,7 @@ export class Painting {
     if (Math.hypot(dx, dy) < 1) return;
     const ctx = this.context;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = stroke.opacity ?? 1;
     ctx.strokeStyle = ctx.fillStyle = stroke.color;
     ctx.lineWidth = stroke.width;
     ctx.lineJoin = ctx.lineCap = 'round';
@@ -186,12 +275,13 @@ export class Painting {
     }
     if (stroke.solid && stroke.tool !== 'line') ctx.fill();
     else ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   private toCanvas(event: PointerEvent, from?: Point, tool?: Brush['tool']): Point {
     const box = this.canvas.getBoundingClientRect();
     const point = { x: (event.clientX - box.left) * CANVAS_SIZE / box.width,
-      y: (event.clientY - box.top) * CANVAS_SIZE / box.height };
+      y: (event.clientY - box.top) * CANVAS_SIZE / box.height, ...(event.pointerType === 'pen' && event.pressure > 0 ? { pressure: event.pressure } : {}) };
     if (!from) return point;
     const dx = point.x - from.x, dy = point.y - from.y;
     if (tool === 'line') {
@@ -202,6 +292,62 @@ export class Painting {
     }
     const size = Math.max(Math.abs(dx), Math.abs(dy));
     return { x: from.x + size * (dx < 0 ? -1 : 1), y: from.y + size * (dy < 0 ? -1 : 1) };
+  }
+
+  private prepareInk(): CanvasRenderingContext2D {
+    const ctx = this.inkCanvas.getContext('2d')!;
+    ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    return ctx;
+  }
+
+  private stamp(ctx: CanvasRenderingContext2D, brush: Brush, point: Point): void {
+    const style = brush.style ?? 'round';
+    const pressure = point.pressure === undefined ? 1 : .2 + .8 * point.pressure;
+    const radius = Math.max(.5, brush.width * pressure / 2 * (style === 'pencil' ? .3 : 1));
+    ctx.save();
+    ctx.translate(point.x, point.y);
+    ctx.beginPath();
+    if (style === 'marker') {
+      ctx.rotate(-Math.PI / 5);
+      ctx.rect(-radius, -radius * .35, radius * 2, radius * .7);
+    } else {
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    }
+    if (style === 'soft') {
+      const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+      gradient.addColorStop(0, brush.color);
+      gradient.addColorStop(.45, brush.color + '99');
+      gradient.addColorStop(1, brush.color + '00');
+      ctx.fillStyle = gradient;
+    } else {
+      ctx.fillStyle = brush.color;
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private inkSegment(ctx: CanvasRenderingContext2D, brush: Brush, from: Point, to: Point): void {
+    const distance = Math.hypot(to.x - from.x, to.y - from.y);
+    const step = Math.max(.65, brush.width * (brush.style === 'pencil' ? .035 : .12));
+    const count = Math.max(1, Math.min(2048, Math.ceil(distance / step)));
+    for (let i = 1; i <= count; i++) {
+      const t = i / count;
+      this.stamp(ctx, brush, { x: from.x + (to.x-from.x)*t, y: from.y + (to.y-from.y)*t,
+        pressure: (from.pressure ?? 1) * (1-t) + (to.pressure ?? 1) * t });
+    }
+  }
+
+  private compositeInk(stroke: Stroke): void {
+    this.context.save();
+    this.context.globalAlpha = stroke.opacity ?? 1;
+    this.context.globalCompositeOperation = stroke.eraser ? 'destination-out' : 'source-over';
+    this.context.drawImage(this.inkCanvas, 0, 0);
+    this.context.restore();
+  }
+
+  private previewInk(stroke: Stroke, before: ImageData): void {
+    this.context.putImageData(before, 0, 0);
+    this.compositeInk(stroke);
   }
 
   private mark(brush: Brush, from: Point, to: Point): void {

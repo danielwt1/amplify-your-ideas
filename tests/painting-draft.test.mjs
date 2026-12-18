@@ -10,3 +10,17 @@ test('restores editable brush strokes and composition options', () => {
   draft.canvases[0][0].points = [];
   assert.throws(() => decodePaintingDraft(JSON.stringify(draft)), /inválido/);
 });
+
+test('validates expressive brushes, pressure and persistent tool preferences', () => {
+  const stroke = { color:'#123456', width:30, eraser:false, style:'soft', opacity:.5, smoothing:.4, tolerance:12,
+    points:[{x:10,y:20,pressure:.2},{x:20,y:30,pressure:.9}] };
+  const draft = { version:1, canvases:[[stroke],[]], mixed:false, smooth:false,
+    preferences:{style:'soft',opacity:.5,smoothing:.4,tolerance:12,width:30,color:'#123456',recent:['#123456']} };
+  assert.deepEqual(decodePaintingDraft(JSON.stringify(draft)),draft);
+  for (const [key,value] of [['style','sparkle'],['opacity',2],['smoothing',1],['tolerance',-1]]) {
+    const invalid=structuredClone(draft); invalid.canvases[0][0][key]=value;
+    assert.throws(()=>decodePaintingDraft(JSON.stringify(invalid)),/inválido/);
+  }
+  stroke.points[0].pressure = 4;
+  assert.throws(()=>decodePaintingDraft(JSON.stringify(draft)),/inválido/);
+});

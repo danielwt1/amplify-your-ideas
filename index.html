@@ -40,6 +40,7 @@
             <button data-paint-tool="fill" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m3 11 9-9 8 8-9 9a2 2 0 0 1-3 0L3 14a2 2 0 0 1 0-3ZM4 11h15M19 16l-2 3a2 2 0 1 0 4 0z"/></svg><span>Bote de pintura</span></button>
             <button data-paint-tool="sample" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m9 15 7-7 2 2-7 7-5 2 3-4Zm7-7 2-3a2 2 0 1 1 3 3l-3 2M5 20l-2 1"/></svg><span>Cuentagotas</span></button>
           </div>
+          <button id="paint-pan" data-paint-tool="pan" aria-pressed="false" title="Desplazar (H)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg><span>Desplazar</span></button>
           <button id="shape-picker" class="shape-picker" type="button" aria-expanded="false" aria-controls="shape-menu" aria-label="Figuras" title="Figuras"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/></svg><span aria-hidden="true">▾</span></button>
           <div id="shape-menu" class="tool-group paint-family shape-menu" role="group" aria-label="Figuras" hidden>
             <button data-paint-tool="line" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m4 20 16-16"/><circle cx="4" cy="20" r="1"/><circle cx="20" cy="4" r="1"/></svg><span>Línea</span></button>
@@ -53,18 +54,39 @@
           <button id="compare-paint" hidden>Comparar</button>
           <div class="paint-adjustments tool-group" role="group" aria-label="Ajustes de la herramienta">
             <label id="paint-color-field" class="field">Color <input id="color" type="color" value="#3b4648"></label>
-            <label id="paint-width-field" class="field">Grosor <input id="width" type="range" min="12" max="100" value="60"><output id="brush-size" for="width">60 px</output></label>
+            <label id="paint-width-field" class="field">Grosor <input id="width" type="range" min="1" max="100" value="60"><output id="brush-size" for="width">60 px</output></label>
+            <label id="paint-style-field" class="field">Trazo <select id="paint-style"><option value="round">Pincel duro</option><option value="soft">Pincel suave</option><option value="pencil">Lápiz</option><option value="marker">Marcador</option></select></label>
+            <details id="paint-advanced" class="paint-popover">
+              <summary>Ajustes</summary>
+              <div class="paint-popover-panel">
+                <label id="paint-opacity-field" class="field">Opacidad <input id="paint-opacity" type="range" min="5" max="100" value="100"><output id="paint-opacity-value">100%</output></label>
+                <label id="paint-smoothing-field" class="field">Suavizado <input id="paint-smoothing" type="range" min="0" max="85" value="0"><output id="paint-smoothing-value">0%</output></label>
+                <label id="paint-tolerance-field" class="field" hidden>Tolerancia <input id="paint-tolerance" type="range" min="0" max="100" value="32"><output id="paint-tolerance-value">32</output></label>
+                <div id="paint-palette-field"><span class="palette-label">Colores recientes</span><div id="paint-palette" role="group" aria-label="Colores recientes"></div></div>
+              </div>
+            </details>
             <label id="paint-solid-field" class="field" hidden><input id="solid-shapes" type="checkbox"> Figura rellena</label>
             <span id="paint-tool-hint" class="tool-hint" hidden>Toca un trazo para tomar su color.</span>
           </div>
           <div class="paint-history tool-group" role="group" aria-label="Historial y ejemplo">
+            <div class="paint-zoom tool-group" role="group" aria-label="Zoom del lienzo activo"><button id="paint-zoom-out" aria-label="Alejar lienzo">−</button><button id="paint-zoom-reset" title="Restablecer zoom">100%</button><button id="paint-zoom-in" aria-label="Acercar lienzo">+</button></div>
+            <details id="paint-layers" class="paint-popover">
+              <summary>Capas <span id="paint-layer-count"></span></summary>
+              <div class="paint-popover-panel paint-layer-panel">
+                <div class="layer-panel-heading"><strong id="paint-layers-owner">Capas A</strong><button id="paint-layer-add" type="button" aria-label="Añadir capa">＋</button></div>
+                <div id="paint-layer-list" aria-label="Capas de la pintura activa"></div>
+                <label class="field">Nombre <input id="paint-layer-name" type="text" maxlength="64"></label>
+                <label class="field">Opacidad de capa <input id="paint-layer-opacity" type="range" min="0" max="100" value="100"><output id="paint-layer-opacity-value">100%</output></label>
+                <div class="tool-group layer-actions" role="group" aria-label="Orden y eliminación"><button id="paint-layer-up" aria-label="Subir capa">↑</button><button id="paint-layer-down" aria-label="Bajar capa">↓</button><button id="paint-layer-delete">Eliminar capa</button></div>
+              </div>
+            </details>
             <button id="undo">Deshacer</button>
             <button id="redo">Rehacer</button>
           </div>
         </div>
       <div id="boards" class="boards">
-        <figure class="board selected"><figcaption><span class="board-index" aria-hidden="true">A</span> Lienzo A <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></figure>
-        <figure class="board"><figcaption><span class="board-index" aria-hidden="true">B</span> Lienzo B <button class="board-focus" data-focus="1" aria-label="Enfocar B" title="Enfocar B">⤢</button></figcaption><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></figure>
+        <figure class="board selected"><figcaption><span class="board-index" aria-hidden="true">A</span> Lienzo A <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></div></figure>
+        <figure class="board"><figcaption><span class="board-index" aria-hidden="true">B</span> Lienzo B <button class="board-focus" data-focus="1" aria-label="Enfocar B" title="Enfocar B">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></div></figure>
       </div>
       </div>
       <p id="paint-status" class="status" role="status"></p>
