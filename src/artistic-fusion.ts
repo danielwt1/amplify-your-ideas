@@ -1,3 +1,4 @@
+import { chooseContact, placeContact } from './fusion-placement.ts';
 import { source as sourceTag } from './provenance.ts';
 import { assemble, occupiedBounds } from './assembly.ts';
 import { claySurface } from './clay-surface.ts';
@@ -108,75 +109,87 @@ function connect(v: Volume,radius: number,maxDistance: number): number {
   return count;
 }
 
-/** Independent, deterministic composition. Hybrid = interpolate signed fields
- * of centered, uniformly sized contributions; organic = blend distance fields
- * around their overlap, preserving the material of both inputs. */
+/** Compose complete shapes, not an average of incompatible signed fields.
+ * Hybrid changes relative scale moderately and blends a wider local seam;
+ * organic retains source scale. Neither removes sampled source material. */
 export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: ArtisticMode, balance=.5, strength=.65) {
   if(!aPieces.length||!bPieces.length) throw new Error('Cada escultor necesita aportar material.');
   if(!Number.isFinite(balance)||balance<.2||balance>.8||!Number.isFinite(strength)||strength<.2||strength>1) throw new Error('Ajustes de fusión inválidos.');
   const sources=[source(aPieces),source(bPieces)];
-  const spans=sources.map(s=>Math.max(...s.size));
-  const target=(spans[0]+spans[1])/2;
-  const scales=sources.map((_,i)=>mode==='hybrid'?target/spans[i]:1);
+  const scales=mode==='hybrid'?[1+(.5-balance)*.6,1+(balance-.5)*.6]:[1,1];
   const sizes=sources.map((s,i)=>s.size.map(n=>n*scales[i]) as XYZ);
-  const overlap=Math.min(sizes[0][0],sizes[1][0])*.33;
-  const centers: XYZ[]=mode==='hybrid'?[[0,0,0],[0,0,0]]:
-    [[-(sizes[0][0]-overlap)/2,0,0],[(sizes[1][0]-overlap)/2,0,0]];
-  const minSize=Math.min(...sizes.flat());
-  const blendRadius=Math.max(.12,Math.min(target*.4,minSize*.7)*strength);
-  const min=[0,1,2].map(axis=>Math.min(...sizes.map((s,i)=>centers[i][axis]-s[axis]/2))-blendRadius) as XYZ;
-  const max=[0,1,2].map(axis=>Math.max(...sizes.map((s,i)=>centers[i][axis]+s[axis]/2))+blendRadius) as XYZ;
-  const pitch=Math.max(.05,Math.max(...max.map((m,i)=>m-min[i]))/100);
-  const dims=max.map((m,i)=>Math.ceil((m-min[i])/pitch)+2);
-  const origin=min.map(v=>v-pitch) as XYZ;
+  const target=(Math.max(...sizes[0])+Math.max(...sizes[1]))/2;
+  const thin=Math.min(...sizes.flat());
+  const blendRadius=Math.max(.05,Math.min(target*(mode==='hybrid'?.28:.19),Math.max(thin*.65,target*.10))*strength);
+  // Same sampling pitch for both sources, bounded final resolution. Fine
+  // plates benefit from a small pitch without increasing the grid indefinitely.
+  const pitch=Math.max(.04,Math.max(...sizes[0].map((n,i)=>n+sizes[1][i]))/100);
+  const dims=[0,1,2].map(axis=>Math.ceil(Math.max(...sizes.map(s=>s[axis]))/pitch)+4);
+  const min=dims.map(n=>-n*pitch/2);
   const grid={width:dims[0],height:dims[1],depth:dims[2]};
   const length=dims[0]*dims[1]*dims[2];
-  const volumes=sources.map((s,i)=>{
+  const centered=sources.map((s,i)=>{
     const cells=new Uint8Array(length);
-    const scale=scales[i], center=centers[i];
-    const sample=(axis:number,coordinate:number)=>Math.floor(((origin[axis]+(coordinate+.5)*pitch-center[axis])/scale+s.center[axis]-s.origin[axis])/s.pitch);
+    const sample=(axis:number,coordinate:number)=>Math.floor(((min[axis]+(coordinate+.5)*pitch)/scales[i]+s.center[axis]-s.origin[axis])/s.pitch);
     const xs=Array.from({length:grid.width},(_,x)=>sample(0,x));
     const ys=Array.from({length:grid.height},(_,y)=>sample(1,y));
     const zs=Array.from({length:grid.depth},(_,z)=>sample(2,z));
     let index=0;
-    for(const y of ys) for(const z of zs) for(const x of xs) {
+    for(const y of ys) for(const z of zs) for(const x of xs)
       cells[index++]=x>=0&&y>=0&&z>=0&&x<s.volume.width&&y<s.volume.height&&z<s.volume.depth?s.volume.cells[cellIndex(s.volume,x,y,z)]:0;
-    }
     if(!cells.includes(1)) throw new Error('Un aporte pierde demasiado detalle en la rejilla de fusión.');
     return {...grid,cells};
   });
-  const [a,b]=volumes;
-  const da=squaredDistances(a,1), db=squaredDistances(b,1);
-  const insideA=mode==='hybrid'?squaredDistances(a,0):undefined;
-  const insideB=mode==='hybrid'?squaredDistances(b,0):undefined;
-  const volume: Volume={...grid,cells:new Uint8Array(length)};
-  const provenance = new Uint8Array(length);
-  let added=0,removed=0,contributionA=0,contributionB=0;
+  const placement=chooseContact(centered[0],centered[1]);
   const blend=blendRadius/pitch;
-  for(let i=0;i<length;i++) {
+  const [a,b]=placeContact(centered[0],centered[1],placement,Math.ceil(blend)+3);
+  const da=squaredDistances(a,1), db=squaredDistances(b,1);
+  let volume: Volume={width:a.width,height:a.height,depth:a.depth,cells:new Uint8Array(a.cells.length)};
+  let provenance = new Uint8Array(volume.cells.length);
+  let contributionA=0,contributionB=0,shared=0;
+  for(let i=0;i<volume.cells.length;i++) {
     const va=a.cells[i],vb=b.cells[i];
-    if(mode==='hybrid') {
-      const sa=va? .5-Math.sqrt(insideA![i]):Math.sqrt(da[i])-.5;
-      const sb=vb? .5-Math.sqrt(insideB![i]):Math.sqrt(db[i])-.5;
-      volume.cells[i]=Number(sa*(1-balance)+sb*balance<0);
-    } else {
-      const x=Math.sqrt(da[i]),y=Math.sqrt(db[i]);
-      // Fill the saddle between nearby surfaces, not the entire bounding box.
-      volume.cells[i]=Number(va||vb||(x+y<=blend && x>0 && y>0));
+    const x=Math.sqrt(da[i]),y=Math.sqrt(db[i]);
+    // The transition is restricted to the interface: both sources must be
+    // close. Never delete an original occupied cell, even for thin shapes.
+    const tag=va | (vb<<1);
+    if(tag||x+y<=blend+1) {
+      volume.cells[i]=1;
+      provenance[i]=tag||sourceTag.generated;
+      if(tag===1) contributionA++;
+      if(tag===2) contributionB++;
+      if(tag===3) shared++;
     }
-    if(volume.cells[i]) {
-      provenance[i] = (va | (vb << 1)) || sourceTag.generated;
-      if(!va&&!vb) added++;
-      if(va&&!vb) contributionA++;
-      if(vb&&!va) contributionB++;
-    } else if(va||vb) removed++;
   }
-  const connectors=connect(volume,Math.max(2,Math.round(Math.min(blend*.32, minSize/pitch*.12))),Math.max(6, target/pitch*.6));
-  for (let i=0;i<length;i++) if (volume.cells[i] && !provenance[i]) provenance[i]=sourceTag.generated;
+  // A nearly swallowed source is not an acceptable artistic composition.
+  if(contributionA<.35*(contributionA+shared)||contributionB<.35*(contributionB+shared))
+    throw new Error('El encaje oculta demasiado un aporte. Cambia el balance o utiliza el encaje manual.');
+  const connectors=connect(volume,Math.max(2,Math.round(Math.min(blend*.32,thin/pitch*.12))),Math.max(6,target/pitch*.45));
+  let added=0;
+  for(let i=0;i<volume.cells.length;i++) if(volume.cells[i]) {
+    if(!provenance[i]) provenance[i]=sourceTag.generated;
+    if(provenance[i]===sourceTag.generated) added++;
+  }
   const components=countComponents(volume);
-  // Preserve the world-space ground convention for the new, independent work.
-  origin[1]=-occupiedBounds(volume).min[1]*pitch;
+  // Remove unused working padding so the editor can import the same lattice.
+  const occupied=occupiedBounds(volume);
+  const size=occupied.max.map((n,i)=>n-occupied.min[i]+1);
+  if(size.some(n=>n>128)) throw new Error('La unión supera el límite de detalle editable.');
+  const cropped:Volume={width:size[0],height:size[1],depth:size[2],cells:new Uint8Array(size.reduce((a,b)=>a*b,1))};
+  const croppedTags=new Uint8Array(cropped.cells.length);
+  for(let y=0;y<cropped.height;y++) for(let z=0;z<cropped.depth;z++){
+    const from=cellIndex(volume,occupied.min[0],y+occupied.min[1],z+occupied.min[2]);
+    const to=cellIndex(cropped,0,y,z);
+    cropped.cells.set(volume.cells.subarray(from,from+cropped.width),to);
+    croppedTags.set(provenance.subarray(from,from+cropped.width),to);
+  }
+  volume=cropped; provenance=croppedTags;
+  const bounds=occupiedBounds(volume);
+  const origin:XYZ=[-(bounds.min[0]+bounds.max[0]+1)*pitch/2,-bounds.min[1]*pitch,-(bounds.min[2]+bounds.max[2]+1)*pitch/2];
   const surface=claySurface(volume);
-  if(components!==1||!checkSurface(surface)) throw new Error('La fusión no produce una superficie cerrada. Ajusta el balance o prueba otro modo.');
-  return {volume,provenance,surface,pitch,origin,components,added,removed,connectors,contributionA,contributionB};
+  if(components!==1||!checkSurface(surface)) throw new Error('La fusión no produce una superficie cerrada. Ajusta la transición o prueba otro modo.');
+  const sourceCounts=centered.map(v=>v.cells.reduce((sum,cell)=>sum+cell,0));
+  const removed=sourceCounts[0]+sourceCounts[1]-contributionA-contributionB-2*shared;
+  if(removed!==0) throw new Error('La fusión perdió material durante el montaje.');
+  return {volume,provenance,surface,pitch,origin,components,added,removed,connectors,contributionA,contributionB,shared,placement,sourceCounts,scales};
 }

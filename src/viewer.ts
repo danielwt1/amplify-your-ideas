@@ -4,6 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Surface } from './mesh.ts';
 import { claySurface } from './clay-surface.ts';
 import { applyClayBrush, brushFootprintRadius, clayVolume, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import { source, sourceColors } from './provenance.ts';
 import { cutPosition } from './sculpt-operations.ts';
 
 export type BrushTool = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
@@ -69,7 +70,7 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
 
 function meshOf({ participant, piece, offset }: Entry, selected = false) {
   const mesh = new THREE.Mesh(geometryOf(piece), new THREE.MeshStandardMaterial({
-    color: participant === 'A' ? '#cc8969' : '#81a99b',
+    color: new THREE.Color().setRGB(...sourceColors[source[participant]].map(c=>c/255) as XYZ, THREE.SRGBColorSpace),
     roughness: .86,
     emissive: selected ? '#38251b' : '#000000',
     emissiveIntensity: .34,
@@ -660,7 +661,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
   function previewPieces(target: HTMLCanvasElement, pieces: Piece[], participant: Participant) {
     const context = target.getContext('2d');
     if (!context) return;
-    const backdrop = participant === 'A' ? '#332825' : '#223633';
+    const backdrop = participant === 'A' ? '#223633' : '#332825';
     target.width = 360;
     target.height = 238;
     context.fillStyle = backdrop;

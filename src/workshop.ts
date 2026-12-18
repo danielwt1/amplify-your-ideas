@@ -312,8 +312,8 @@ export function startWorkshop() {
     for (const field of [gap, roundSculpture, fusionMode, fusionBalance, fusionStrength]) field.disabled = Boolean(editedFusion);
     get('gap-field').hidden = get('round-field').hidden = mode !== 'manual';
     get('fusion-balance-field').hidden = mode !== 'hybrid';
-    get('fusion-strength-field').hidden = mode !== 'organic';
-    get('fusion-balance-value').textContent = `${Math.round((1-fusionBalance.valueAsNumber)*100)} / ${Math.round(fusionBalance.valueAsNumber*100)}`;
+    get('fusion-strength-field').hidden = mode === 'manual';
+    get('fusion-balance-value').textContent = `${(1+(.5-fusionBalance.valueAsNumber)*.6).toFixed(2)}× / ${(1+(fusionBalance.valueAsNumber-.5)*.6).toFixed(2)}×`;
     if (editingFusion && editedFusion) {
       viewer.update({ entries: [{ participant: 'A', piece: editedFusion, offset: 0 }],
         selected: editedFusion.id, selectedIds: [editedFusion.id], combined: false, tool: fusionTool,
@@ -350,7 +350,7 @@ export function startWorkshop() {
       sculptSources.disabled = !available;
       sourceLegend.hidden = !available || !sculptSources.checked;
       if (available) sourceHint.textContent = mode === 'hybrid'
-        ? 'Coincidencias con las formas normalizadas según el balance; la síntesis puede eliminar detalles. No es autoría exacta.'
+        ? 'A y B conservan material remuestreado. Morado: solapamiento; amarillo: costura nueva. No es autoría exacta de la superficie interpolada.'
         : 'Ocupación de los aportes en la rejilla de unión; los colores se interpolan en la superficie.';
       const colors = available && sculptSources.checked && assembly && tags ? surfaceProvenance(surface, assembly.volume, tags) : undefined;
       viewer.showSurface(displaySurface(surface, pitch, origin), colors, Boolean(editedFusion) || mode !== 'manual' || roundSculpture.checked);
@@ -361,8 +361,8 @@ export function startWorkshop() {
         stlButton.disabled = false;
         status.textContent = editedFusion
           ? 'Fusión moldeada. Restablecer unión vuelve a usar las figuras actuales de A y B.'
-          : mode === 'hybrid' ? 'Nueva escultura híbrida: ambas formas se mezclaron en un único volumen editable. Los originales siguen intactos.' :
-            mode === 'organic' ? 'Fusión orgánica: se creó una transición de material entre los aportes. Puedes seguir moldeando la obra.' :
+          : mode === 'hybrid' ? 'Nueva escultura híbrida: ajuste de escala y transición local; ambas formas conservan su material remuestreado.' :
+            mode === 'organic' ? 'Fusión orgánica: conserva la escala original y une las formas mediante una transición local. Puedes seguir moldeando la obra.' :
             'Encaje manual listo. Estás viendo una sola malla.';
       } else {
         status.textContent = editedFusion
@@ -764,7 +764,7 @@ export function startWorkshop() {
   gap.oninput = refreshFusion;
   sculptSources.onchange = gap.onchange = roundSculpture.onchange = fusionMode.onchange = fusionBalance.onchange = fusionStrength.onchange = saveAssemblySettings;
   fusionMode.onchange = () => { saveAssemblySettings(); viewer.frame(); };
-  fusionBalance.oninput = () => { get('fusion-balance-value').textContent = `${Math.round((1-fusionBalance.valueAsNumber)*100)} / ${Math.round(fusionBalance.valueAsNumber*100)}`; };
+  fusionBalance.oninput = () => { get('fusion-balance-value').textContent = `${(1+(.5-fusionBalance.valueAsNumber)*.6).toFixed(2)}× / ${(1+(fusionBalance.valueAsNumber-.5)*.6).toFixed(2)}×`; };
   button('zoom-in').onclick = () => viewer.zoom(.8);
   button('zoom-out').onclick = () => viewer.zoom(1.25);
   button('frame').onclick = () => viewer.frame();

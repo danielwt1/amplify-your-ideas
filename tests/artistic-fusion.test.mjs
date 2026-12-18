@@ -27,7 +27,7 @@ test('hybrid is a new closed body, balance changes its geometry and sources stay
   const original=encodePieces([a,b]);
   const x=artisticFusion([a],[b],'hybrid',.2),y=artisticFusion([a],[b],'hybrid',.8);
   assert.equal(x.components,1);assert.equal(y.components,1);
-  assert.ok(x.removed>0&&y.removed>0);
+  assert.equal(x.removed,0); assert.equal(y.removed,0);
   assert.notDeepEqual(x.volume.cells,y.volume.cells);
   for(const f of [x,y]) {
     assert.ok(checkSurface(f.surface));
@@ -57,4 +57,29 @@ test('fusion rejects empty inputs or invalid controls instead of returning a fak
   const a=makeClayBase('sphere',0);
   assert.throws(()=>artisticFusion([a],[],'hybrid'),/aportar/);
   assert.throws(()=>artisticFusion([a],[a],'hybrid',NaN),/inválidos/);
+});
+
+test('thin cylinder and two stacked cones retain recognizable geometry at all balances', () => {
+  const a=makeClayBase('cylinder',0,[2.1,.28,1.3]);
+  const b=makeClayBase('cone',0,[1,1.1,1]), c=makeClayBase('cone',0,[1.3,1.2,1.3]);
+  b.position=[0,1.1,0]; c.position=[0,0,0];
+  const original=encodePieces([a,b,c]);
+  for(const balance of [.2,.5,.8]) {
+    const f=artisticFusion([a],[b,c],'hybrid',balance,.65);
+    assert.equal(f.components,1); assert.equal(f.removed,0);
+    assert.equal(f.placement.axis,1); assert.ok(f.placement.shift[1]>0);
+    assert.ok(f.contributionA/f.sourceCounts[0]>.7 && f.contributionB/f.sourceCounts[1]>.7);
+    assert.ok(f.added>0 && f.added<.2*(f.sourceCounts[0]+f.sourceCounts[1]));
+    assert.ok(checkSurface(f.surface));
+    // Each author spans its own height; both cones remain above the cylinder.
+    const ys=[[],[]];
+    for(let i=0;i<f.provenance.length;i++) for(let j=0;j<2;j++)
+      if(f.provenance[i] & (1<<j)) ys[j].push(Math.floor(i/(f.volume.width*f.volume.depth)));
+    assert.ok(Math.max(...ys[1])-Math.min(...ys[1]) > 2*(Math.max(...ys[0])-Math.min(...ys[0])));
+    assert.ok(Math.max(...ys[1])>Math.max(...ys[0]));
+  }
+  const low=artisticFusion([a],[b,c],'hybrid',.5,.2), high=artisticFusion([a],[b,c],'hybrid',.5,1);
+  assert.equal(low.removed,0); assert.equal(high.removed,0);
+  assert.ok(high.added>low.added);
+  assert.equal(encodePieces([a,b,c]),original);
 });

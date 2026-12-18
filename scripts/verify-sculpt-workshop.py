@@ -81,12 +81,12 @@ def canvas_image(page):
 
 
 def clay_mask(image):
-    """Orange clay is visibly distinct from the gray-green ground grid."""
+    """Terracotta or saturated teal clay, distinct from the ground grid."""
     width, height = image.size
     return [
         (i % width, i // width)
         for i, (r, g, b) in enumerate(image.getdata())
-        if r > g + 12 and r > b + 16 and r > 65
+        if (r > g + 12 and r > b + 16 and r > 65) or (g > r + 25 and b > r + 18 and g > 75)
     ]
 
 
@@ -177,8 +177,8 @@ def regression(page, mobile=False):
     click(page, "#combine")
     expect(page.locator("#sculpt-result-title")).to_be_visible()
     expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
-    assert color(page, "#sculpt-preview-a") != [51, 40, 37, 255]
-    assert color(page, "#sculpt-preview-b") != [34, 54, 51, 255]
+    assert color(page, "#sculpt-preview-a") != [34, 54, 51, 255]
+    assert color(page, "#sculpt-preview-b") != [51, 40, 37, 255]
     assert_clay_visible(page)
     # Reproduction of #25 applies to the explicit manual placement mode.
     reveal(page, "#sculpt-fusion-mode").select_option("manual")
@@ -575,9 +575,65 @@ def provenance(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     print("OK provenance: A/B/shared, relief, unchanged PNG/STL, balance, edit/reset, reload and layout",flush=True)
 
+
+def recognizable_fusion(page):
+    page.goto(ORIGIN)
+    click(page, "#sculpt-tab")
+    def base(shape, dimensions):
+        for axis, value in zip("xyz", dimensions):
+            reveal(page, "#base-size-"+axis).fill(str(value))
+        click(page, f'[data-shape="{shape}"]')
+    base("cylinder", [2.1,.4,1.3])
+    a=pieces(page)
+    click(page,"#work-b")
+    base("cone",[1.3,1.2,1.3])
+    reveal(page,"#pose-x").fill("0")
+    reveal(page,"#pose-x").press("Tab")
+    reveal(page,"#pose-y").fill("0")
+    reveal(page,"#pose-y").press("Tab")
+    base("cone",[1,1.1,1])
+    for axis,value in [("x",0),("y",1.1),("z",0)]:
+        reveal(page,"#pose-"+axis).fill(str(value))
+        reveal(page,"#pose-"+axis).press("Tab")
+    b=pieces(page,"B")
+    assert len(a)==1 and len(b)==2
+    click(page,"#combine")
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    click(page,"#front-view")
+    def palette_mask(image, author):
+        w,h=image.size
+        return [(i%w,i//w) for i,(r,g,b) in enumerate(image.getdata())
+                if ((g>r+25 and b>r+18 and g>75) if author=="A" else (r>g+15 and r>b+22 and r>80))]
+    # Miniatures must have the same participant hues as the fused map.
+    for owner in ["A","B"]:
+        preview=page.locator("#sculpt-preview-"+owner.lower())
+        image=Image.open(io.BytesIO(base64.b64decode(preview.evaluate("c=>c.toDataURL()").split(",")[1]))).convert("RGB")
+        assert len(palette_mask(image,owner))>80, "Wrong miniature color: "+owner
+    with page.expect_download() as first:
+        click(page,"#assembly-stl")
+    click(page,"#sculpt-provenance")
+    image=canvas_image(page)
+    mask_a,mask_b=palette_mask(image,"A"),palette_mask(image,"B")
+    assert len(mask_a)>150 and len(mask_b)>150,(len(mask_a),len(mask_b))
+    assert sum(y for x,y in mask_b)/len(mask_b) < sum(y for x,y in mask_a)/len(mask_a), "Cones must be above the cylinder"
+    screenshot(page,"recognizable-fusion-"+str(page.viewport_size["width"]))
+    with page.expect_download() as second:
+        click(page,"#assembly-stl")
+    assert check_stl(second.value)>0 and second.value.path().read_bytes()==first.value.path().read_bytes()
+    set_range(page,"#fusion-strength",.2)
+    with page.expect_download() as low:
+        click(page,"#assembly-stl")
+    set_range(page,"#fusion-strength",1)
+    with page.expect_download() as high:
+        click(page,"#assembly-stl")
+    assert low.value.path().read_bytes()!=high.value.path().read_bytes()
+    assert pieces(page)==a and pieces(page,"B")==b
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    print("OK recognizable fusion: cones above cylinder, matching thumbnails, localized transition, STL, originals",flush=True)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance"], default="all")
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance", "recognizable"], default="all")
     args = parser.parse_args()
     launch = {
         "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
@@ -600,6 +656,8 @@ def main():
             suites.append(("mobile workshop", mobile_workshop, True))
         if args.suite in ["all", "provenance"]:
             suites.extend([("provenance desktop", provenance, False), ("provenance mobile", provenance, True)])
+        if args.suite in ["all", "recognizable"]:
+            suites.extend([("recognizable desktop", recognizable_fusion, False), ("recognizable mobile", recognizable_fusion, True)])
         failures = []
         for name, test, mobile in suites:
             page = browser.new_page(
