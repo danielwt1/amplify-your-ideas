@@ -12,6 +12,7 @@ Repositorio de trabajo para el hackathon [AWS Amplify Your Ideas](https://builde
 
 ## Documentación
 
+- [Visión del producto y alcance de Shadowverse](docs/PRODUCT-VISION.md)
 - [Especificación funcional y técnica](docs/SPEC.md)
 - [Instalación y uso de la skill de Amplify](docs/AMPLIFY.md)
 - [Requisitos, checklist y plantillas de entrega](docs/SUBMISSION.md)
