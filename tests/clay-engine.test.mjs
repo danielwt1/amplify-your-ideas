@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyClayBrush, clayFrom, clayVolume, decodePieces, encodePieces, makeClayBase, newPiece } from '../src/sculpture.ts';
+import { applyClayBrush, brushFootprintRadius, clayFrom, clayVolume, decodePieces, encodePieces, makeClayBase, newPiece } from '../src/sculpture.ts';
 import { claySurface } from '../src/clay-surface.ts';
 import { checkSurface } from '../src/mesh.ts';
 import { occupied } from '../src/geometry.ts';
@@ -156,4 +156,12 @@ if (process.env.CLAY_BENCHMARK === '1') test('benchmark clay feedback for a ten-
     console.log(JSON.stringify({label,samples:times.length,p50:+times[Math.floor(times.length*.5)].toFixed(2),p95:+times[Math.floor(times.length*.95)].toFixed(2),cells,triangles,bytes,peakHeap:Math.round(maxHeap/1024/1024)}));
   }
   var current;
+});
+
+test('brush footprint reflects actual add/carve cap at lower intensity', () => {
+  const full = brushFootprintRadius('add', .4, 1, .5);
+  assert.ok(full < .4 && full > .35);
+  assert.ok(brushFootprintRadius('carve', .4, .1, .5) < full / 2);
+  assert.equal(brushFootprintRadius('add', .4, 0, .5), 0);
+  assert.equal(brushFootprintRadius('smooth', .4, .1, .5), .4);
 });

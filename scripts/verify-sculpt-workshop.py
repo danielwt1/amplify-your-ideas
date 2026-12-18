@@ -351,12 +351,74 @@ def advanced(page):
     print("OK advanced workshop: six brushes, camera/symmetry, undo/redo, independent copy, groups, cuts, boolean preview, storage", flush=True)
 
 
+def quick_tools(page):
+    page.goto(ORIGIN)
+    click(page, "#sculpt-tab")
+    click(page, "#free-clay")
+    click(page, "#front-view")
+    canvas = page.locator(CANVAS)
+    canvas.scroll_into_view_if_needed()
+    box = canvas.bounding_box()
+    x, y = box["x"] + box["width"]*.5, box["y"] + box["height"]*.5
+    original = pieces(page)
+    page.mouse.click(x, y, button="right")
+    expect(page.locator("#quick-tools")).to_be_visible()
+    if ARTIFACTS:
+        Path(ARTIFACTS).mkdir(exist_ok=True, parents=True)
+        page.screenshot(path=str(Path(ARTIFACTS) / "quick-tools.png"))
+    assert pieces(page) == original
+    click(page, '#quick-tools [data-command="#sculpt-carve"]')
+    expect(page.locator("#sculpt-carve")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#quick-tools")).to_be_hidden()
+    assert pieces(page) == original
+    page.mouse.move(x, y)
+    page.mouse.down(button="right")
+    page.mouse.move(x + 48, y + 20, steps=6)
+    page.mouse.up(button="right")
+    expect(page.locator("#quick-tools")).to_be_hidden()
+    assert pieces(page) == original
+    page.keyboard.down("Space")
+    expect(page.locator("#navigate")).to_have_attribute("aria-pressed", "true")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x+35, y+10, steps=5)
+    page.mouse.up()
+    page.keyboard.up("Space")
+    expect(page.locator("#sculpt-carve")).to_have_attribute("aria-pressed", "true")
+    assert pieces(page) == original
+    for key, brush in zip("123456", ["add","carve","smooth","pull","pinch","flatten"]):
+        page.keyboard.press(key)
+        expect(page.locator("#sculpt-" + brush)).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("q")
+    expect(page.locator("#quick-tools")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#quick-tools")).to_be_hidden()
+    page.keyboard.press("1")
+    page.mouse.click(x, y, button="right")
+    expect(page.locator("#quick-tools")).to_be_visible()
+    # Click outside the palette on the viewport; dismiss without sculpting.
+    menu = page.locator("#quick-tools").bounding_box()
+    dismiss_x = box["x"] + 15 if menu["x"] > box["x"] + 25 else box["x"] + box["width"] - 15
+    page.mouse.click(dismiss_x, box["y"] + box["height"]*.5)
+    expect(page.locator("#quick-tools")).to_be_hidden()
+    assert pieces(page) == original
+    click(page, "#front-view")
+    draw_brush(page)
+    assert pieces(page) != original
+    page.keyboard.press("Control+z")
+    assert pieces(page) == original
+    print("OK quick tools: right click vs drag, keyboard, space navigation, dismiss, sculpt and undo", flush=True)
+
+
 def mobile_workshop(page):
     page.goto(ORIGIN)
     click(page, "#sculpt-tab")
     click(page, "#free-clay")
     assert len(pieces(page)) == 1
-    click(page, "#sculpt-add")
+    click(page, "#quick-tools-trigger")
+    expect(page.locator("#quick-tools")).to_be_visible()
+    click(page, '#quick-tools [data-command="#sculpt-add"]')
+    expect(page.locator("#quick-tools")).to_be_hidden()
     expect(page.locator("#sculpt-add")).to_have_attribute("aria-pressed", "true")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     canvas = page.locator(CANVAS)
@@ -381,7 +443,7 @@ def mobile_workshop(page):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile"], default="all")
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick"], default="all")
     args = parser.parse_args()
     launch = {
         "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
@@ -396,6 +458,8 @@ def main():
                            ("mobile A/B", lambda page: regression(page, True), True)])
         if args.suite in ["all", "advanced"]:
             suites.append(("advanced", advanced, False))
+        if args.suite in ["all", "quick"]:
+            suites.append(("quick tools", quick_tools, False))
         if args.suite in ["all", "mobile"]:
             suites.append(("mobile workshop", mobile_workshop, True))
         failures = []

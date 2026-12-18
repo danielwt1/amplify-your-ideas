@@ -46,3 +46,12 @@ La regresión de la unión inválida se ejecutó también contra la compilación
 - Taller táctil: gesto de pincel, cámara, zoom y vista superior sin alteración accidental ni desbordamiento horizontal.
 
 La prueba valida el flujo automatizado, no una sesión artística humana, FPS ni una impresión física. El corte opera por ejes locales; quedan pendientes cortes arbitrarios y tratamiento de microfragmentos. Véase [medición del motor](clay-engine.md).
+
+## Interacción rápida del taller
+
+- Clic derecho breve abre la paleta junto al puntero; arrastrar con el botón derecho conserva la órbita de cámara. La rueda controla zoom y el botón central desplazamiento.
+- Q abre/cierra la paleta. 1–6 seleccionan los seis pinceles; G/R/S seleccionan mover/girar/escalar, N navegación y F encuadre. Mantener Espacio con el visor enfocado activa la navegación temporal.
+- El botón contextual del visor permite abrir la misma paleta en pantallas táctiles. Escape y un clic fuera cierran sin editar la arcilla detrás.
+- El cursor de añadir/tallar corresponde al radio de la huella del casquete en función de intensidad y caída. El alisado admite una región central más sensible; los trazos sin cambios informan al usuario. Al fallar un trazo se restaura la geometría anterior; se cancela la actualización de malla pendiente al cambiar escena o deshacer.
+
+Resultado de la revisión: 31 pruebas de dominio, compilación y cinco escenarios de navegador aprobados (A/B escritorio, A/B móvil, taller avanzado, paleta rápida y taller táctil). Los seis pinceles modificaron la geometría en el recorrido de prueba. El corte de la arcilla deformada conservó exactamente el material en 12 fragmentos; sigue pendiente controlar microfragmentos.

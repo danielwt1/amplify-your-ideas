@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Surface } from './mesh.ts';
 import { claySurface } from './clay-surface.ts';
-import { applyClayBrush, clayVolume, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import { applyClayBrush, brushFootprintRadius, clayVolume, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
 import { cutPosition } from './sculpt-operations.ts';
 
 export type BrushTool = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
@@ -25,6 +25,7 @@ export type WorkshopView = {
   cutPreview?: { axis: 'x' | 'y' | 'z'; fraction: number };
   placement?: (point: XYZ) => void;
   onError?: (message: string) => void;
+  onBrushNoChange?: () => void;
 };
 
 type ClayState = { clay?: Uint8Array; grid?: ClayGrid };
@@ -87,8 +88,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.domElement.setAttribute('aria-label', 'Área de trabajo 3D');
+  renderer.domElement.tabIndex = 0;
   host.append(renderer.domElement);
   const canvas = renderer.domElement;
+  canvas.addEventListener('pointerdown', () => canvas.focus({preventScroll: true}), {capture: true});
   // Actual surface-tangent brush indicators, using the same local radius as the operation.
   // They are separate from the editable scene and never enter an export.
   const circle = Array.from({ length: 64 }, (_, i) => {
@@ -138,6 +141,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
   let previewPlane: THREE.Group | undefined;
   let down: { pointer: number; x: number; y: number; gizmo: boolean } | undefined;
   let navigating = false;
+  const activeTouches = new Set<number>();
+  const releaseTouch = (event: PointerEvent) => activeTouches.delete(event.pointerId);
+  // A second finger can release the first pointer's capture. Its eventual
+  // pointerup might land outside the canvas; never strand a multitouch state.
+  window.addEventListener('pointerup', releaseTouch, true);
+  window.addEventListener('pointercancel', releaseTouch, true);
+  window.addEventListener('blur', () => { activeTouches.clear(); cancelStroke(); });
   let updateFrame = 0;
   let dirtyPiece: Piece | undefined;
   let stroke: {
@@ -297,14 +307,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
   }
   transform.addEventListener('mouseUp', finishDrag);
 
-  function setRay(event: PointerEvent) {
+  function setRay(event: {clientX: number; clientY: number}) {
     const bounds = canvas.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return false;
     coords.set((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2);
     ray.setFromCamera(coords, camera);
     return true;
   }
-  function hit(event: PointerEvent, targets: THREE.Object3D[]) {
+  function hit(event: {clientX: number; clientY: number}, targets: THREE.Object3D[]) {
     return setRay(event) ? ray.intersectObjects(targets, false)[0] : undefined;
   }
   function floorPoint(event: PointerEvent) {
@@ -356,11 +366,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
       return;
     }
     const intersection = hit(event, [...meshes.values()]);
-    if (!intersection || intersection.object.userData.pieceId !== (stroke?.piece.id ?? view.selected)) { hideCursors(); return; }
+    if (!intersection || (stroke && intersection.object.userData.pieceId !== stroke.piece.id)) { hideCursors(); return; }
     const object = intersection.object;
     const point = object.worldToLocal(intersection.point.clone());
     const normal = localNormal(intersection);
-    const radius = stroke?.radius ?? view.radius;
+    const tool = stroke?.tool ?? (isBrushTool(view.tool) ? view.tool : 'add');
+    const pressure = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : 1;
+    const radius = brushFootprintRadius(tool, stroke?.radius ?? view.radius, (stroke?.strength ?? view.strength ?? .75) * pressure, stroke?.falloff ?? view.falloff ?? .5);
     placeCursor(brushCursor, object, point, normal, radius);
     const symmetry = stroke?.symmetry ?? view.symmetry ?? 'none';
     if (symmetry !== 'none') {
@@ -404,6 +416,12 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
       }
     } catch (error) {
       active.failed = true;
+      if (changed || active.changed) {
+        restoreClay(active.piece, active.before);
+        active.changed = false;
+        scheduleGeometry(active.piece);
+        changed = false;
+      }
       view.onError?.(error instanceof Error ? error.message : 'No se pudo moldear la pieza.');
     }
     active.last = point;
@@ -431,7 +449,8 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
   }
 
   canvas.addEventListener('pointerdown', event => {
-    if (down && event.pointerType === 'touch' && event.pointerId !== down.pointer) {
+    if (event.pointerType === 'touch') activeTouches.add(event.pointerId);
+    if (activeTouches.size > 1) {
       cancelStroke();
       hideCursors();
       return;
@@ -460,9 +479,11 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
   });
   canvas.addEventListener('pointerleave', hideCursors);
   function finish(event: PointerEvent) {
+    if (event.pointerType === 'touch' && event.type !== 'lostpointercapture') activeTouches.delete(event.pointerId);
     if (down?.pointer !== event.pointerId) return;
     if (event.type !== 'pointerup') { cancelStroke(); hideCursors(); return; }
     const start = down;
+    if (stroke && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 2) sculpt(event);
     down = undefined;
     if (stroke) {
       const finished = stroke;
@@ -470,7 +491,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
       if (finished.changed) {
         const after = snapshotClay(finished.piece);
         onEdit(() => restoreClay(finished.piece, finished.before), () => restoreClay(finished.piece, after));
-      }
+      } else if (!finished.failed) view.onBrushNoChange?.();
       if (event.pointerType !== 'mouse') hideCursors();
       return;
     }
@@ -516,6 +537,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
 
   function clearArea() {
     cancelStroke();
+    if (updateFrame) cancelAnimationFrame(updateFrame);
+    updateFrame = 0;
+    dirtyPiece = undefined;
     hideCursors();
     clearCutPreview();
     poseBefore = undefined;
@@ -671,5 +695,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
     render();
   }
 
-  return { update, frame, showSurface, zoom, setNavigation, previewPieces };
+  function pickAt(clientX: number, clientY: number): string | undefined {
+    if (view.combined) return undefined;
+    return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
+  }
+  return { update, frame, showSurface, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
 }

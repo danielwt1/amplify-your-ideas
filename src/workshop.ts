@@ -7,6 +7,7 @@ import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 import { WorkshopHistory, type WorkshopSnapshot } from './workshop-history.ts';
+import { mountQuickTools } from './quick-tools.ts';
 
 type Brush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
 type Axis = 'x' | 'y' | 'z';
@@ -144,6 +145,37 @@ export function startWorkshop() {
     refresh();
   }, register);
 
+  const quickTools = mountQuickTools(host, button('quick-tools-trigger'), get('quick-tools'), {
+    active: () => (individual() || editingFusion) && !cutActive && !booleanActive && !pendingBase,
+    selectAt: (x, y) => {
+      if (!individual()) return;
+      const id = viewer.pickAt(x, y);
+      if (id && !selections[participant].includes(id)) {
+        setSelected(groupIds(id), id, true);
+        refresh();
+      }
+    },
+    focus: viewer.focus,
+  });
+  const canvas = host.querySelector('canvas')!;
+  // Hold Space for temporary camera control without losing the active brush.
+  let temporaryNavigation = false;
+  function endTemporaryNavigation() {
+    if (!temporaryNavigation) return;
+    temporaryNavigation = false;
+    useNavigation(false);
+  }
+  canvas.addEventListener('keydown', event => {
+    if (event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    if (event.repeat || navigating || pendingBase || cutActive || booleanActive) return;
+    temporaryNavigation = true;
+    useNavigation(true);
+  });
+  window.addEventListener('keyup', event => { if (event.code === 'Space') endTemporaryNavigation(); });
+  window.addEventListener('blur', endTemporaryNavigation);
+  canvas.addEventListener('blur', endTemporaryNavigation);
+
   function useNavigation(active: boolean) {
     navigating = active;
     viewer.setNavigation(active);
@@ -152,6 +184,7 @@ export function startWorkshop() {
 
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
+    quickTools.update();
     const editable = individual();
     const canSculpt = !booleanActive && !cutActive && (editingFusion || (editable && Boolean(selection[participant])));
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
@@ -169,7 +202,7 @@ export function startWorkshop() {
     get('clay-radius-field').hidden = !hasBrush || editingFusion;
     get('fusion-radius-field').hidden = !hasBrush || !editingFusion;
     get('clay-settings').hidden = !hasBrush;
-    get('camera-hint').hidden = !hasBrush;
+    get('camera-hint').hidden = !(editable || editingFusion);
     const labels: Record<Tool, string> = { orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
       rotate: 'Girando pieza', scale: 'Escalando pieza', add: 'Editando arcilla', carve: 'Tallando',
       smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', place: 'Colocando figura' };
@@ -241,7 +274,8 @@ export function startWorkshop() {
   }
   function brushOptions() {
     return {strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
-      onError: (message: string) => { status.textContent = message; }};
+      onError: (message: string) => { status.textContent = message; },
+      onBrushNoChange: () => { status.textContent = 'El trazo no cambió la superficie. Prueba mayor tamaño o intensidad, o una zona con relieve.'; }};
   }
   function displaySurface(surface: Surface, pitch: number, origin: number[]) {
     return {indices: surface.indices, positions: surface.positions.map((value, i) => value * pitch + origin[i % 3])};
@@ -428,6 +462,8 @@ export function startWorkshop() {
   }
 
   function open(id: Participant) {
+    quickTools.close();
+    endTemporaryNavigation();
     participant = id;
     combined = comparing = isolated = editingFusion = false;
     clearPreview();

@@ -228,6 +228,17 @@ function sampled(volume: Volume, grid: ClayGrid, x: number, y: number, z: number
   return result >= .5 ? 1 : 0;
 }
 
+/** Radius of the intersection of the brush stamp with its tangent plane.
+ * Used by the viewport so low-intensity add/carve does not promise a wider cut
+ * than the actual spherical cap. The voxel surface may deviate by one cell.
+ */
+export function brushFootprintRadius(tool: ClayBrush, radius: number, strength: number, falloff: number): number {
+  if (tool !== 'add' && tool !== 'carve') return radius;
+  const s = clamp(strength, 0, 1);
+  const stampRadius = radius * (1 - clamp(falloff, 0, 1) * .18);
+  return stampRadius * Math.sqrt(1 - (1 - s) ** 2);
+}
+
 /** Apply one local brush sample; return true only when occupancy changes.
  * Old grids and buffers remain immutable so a gesture can restore its prior
  * state. Symmetry uses the strongest overlapping stamp, never two passes over
@@ -297,7 +308,11 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
         if (occupied(volume, x + dx, y + dy, z + dz)) neighbors += w;
       }
       const average = neighbors / total;
-      const threshold = .5 + (1 - weight) * .44;
+      // A strict .44 dead zone made ordinary strokes on rough clay
+      // effectively inert at the default intensity. Keep the soft edge
+      // inactive, but let the central region remove small peaks.
+      if (weight < .1) continue;
+      const threshold = .5 + (1 - weight) * .22;
       if (!value && average > threshold) value = 1;
       else if (value && average < 1 - threshold) value = 0;
     } else {

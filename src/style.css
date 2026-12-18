@@ -524,3 +524,29 @@ summary:hover { color: var(--text); }
   .sculpt-form .field input[type="range"] { width: 7rem; }
   #piece-list { min-height: 128px; }
 }
+
+/* Quick tools sit inside the creative viewport; right-drag is still camera orbit. */
+#quick-tools-trigger {
+  position: absolute; top: 10px; right: 10px; z-index: 3;
+  min-height: 34px; background: var(--surface); border: 1px solid var(--rule);
+  box-shadow: 0 2px 8px #0003; font-size: 13px;
+}
+#quick-tools {
+  position: fixed; z-index: 100; width: min(326px, calc(100vw - 16px));
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px;
+  max-height: calc(100dvh - 16px); overflow: auto; padding: 5px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--rule);
+  border-radius: 7px; box-shadow: 0 8px 32px #0009;
+}
+#quick-tools button { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; gap: 9px; padding: 4px 8px; border: 0; border-radius: 3px; font-size: 13px; background: transparent; text-align: left; }
+#quick-tools button:hover:not(:disabled) { background: var(--hover); }
+#quick-tools button[aria-pressed="true"] { background: var(--action); color: var(--desk); }
+#quick-tools button:disabled { opacity: .36; }
+#quick-tools kbd, #quick-tools-trigger kbd { margin-left: auto; font: 11px/1.4 system-ui,sans-serif; opacity: .72; color: inherit; }
+#quick-tools .quick-divider { grid-column: 1 / -1; border-top: 1px solid var(--rule); margin: 4px 3px; }
+#viewer canvas:focus-visible { outline: 1px solid var(--action); outline-offset: -2px; }
+@media (pointer: coarse) {
+  #quick-tools-trigger { min-height: 44px; }
+  #quick-tools button { min-height: 44px; }
+  #quick-tools-trigger kbd, #quick-tools kbd { display: none; }
+}
