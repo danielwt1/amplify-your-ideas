@@ -4,7 +4,7 @@ Repositorio de trabajo para el hackathon [AWS Amplify Your Ideas](https://builde
 
 | Campo | Estado |
 | --- | --- |
-| Aplicación y categoría | Por definir |
+| Aplicación y categoría | Shadowverse · Personal Expression |
 | Ejecución local y pruebas | Completar al incorporar el código |
 | App pública en Amplify | Pendiente |
 | Video y artículo en AWS Builder Center | Pendientes |
