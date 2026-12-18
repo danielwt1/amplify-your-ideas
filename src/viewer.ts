@@ -8,7 +8,7 @@ import { source, sourceColors } from './provenance.ts';
 import { cutPosition } from './sculpt-operations.ts';
 
 export type BrushTool = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
-export type Tool = 'orbit' | 'translate' | 'rotate' | 'scale' | 'place' | BrushTool;
+export type Tool = 'select' | 'orbit' | 'translate' | 'rotate' | 'scale' | 'place' | BrushTool;
 export function isBrushTool(tool: Tool): tool is BrushTool {
   return ['add', 'carve', 'smooth', 'pull', 'pinch', 'flatten'].includes(tool);
 }
@@ -58,6 +58,7 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
       case 'cube': shape=new THREE.BoxGeometry(1,1,1);break;
       case 'cylinder': shape=new THREE.CylinderGeometry(.5,.5,1,64);break;
       case 'cone': shape=new THREE.ConeGeometry(.5,1,64);break;
+      case 'torus': shape=new THREE.TorusGeometry(.34,.16,32,64).rotateX(Math.PI/2).scale(1,1/.32,1);break;
     }
     return shape.scale(...exact);
   }
@@ -103,7 +104,7 @@ function meshOf({ participant, piece, offset }: Entry, selected = false, preview
   return mesh;
 }
 
-export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?: boolean) => void, onEdit: (undo: () => void, redo?: () => void) => void) {
+export function mountViewer(host: HTMLElement, onSelect: (id: string | null, additive?: boolean) => void, onEdit: (undo: () => void, redo?: () => void) => void) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#222723');
   scene.fog = new THREE.Fog('#222723', 10, 32);
@@ -212,13 +213,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
   }
   function setOrbit() {
     orbit.enabled = !transform.dragging;
-    const editing = brushActive() || placementActive();
+    const selecting = view.tool === 'select' && !navigating;
+    const editing = brushActive() || placementActive() || selecting;
     orbit.mouseButtons.LEFT = editing ? null : THREE.MOUSE.ROTATE;
     orbit.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
     orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
     orbit.touches.ONE = editing ? null : THREE.TOUCH.ROTATE;
     orbit.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-    canvas.style.cursor = editing ? 'crosshair' : 'grab';
+    canvas.style.cursor = selecting ? 'default' : editing ? 'crosshair' : 'grab';
     if (!editing) hideCursors();
   }
 
@@ -533,7 +535,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
       }
       const object = hit(event, [...meshes.values()])?.object;
       const id = object?.userData.pieceId;
-      if (typeof id === 'string') onSelect(id, event.shiftKey || event.ctrlKey || event.metaKey);
+      if (typeof id === 'string' || view.tool === 'select') onSelect(typeof id === 'string' ? id : null, event.shiftKey || event.ctrlKey || event.metaKey);
     }
   }
   canvas.addEventListener('pointerup', finish);
@@ -577,8 +579,11 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
     transform.detach();
     for (const child of area.children) {
       const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-      mesh.geometry.dispose();
-      mesh.material.dispose();
+      mesh.traverse(object => {
+        const drawable = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+        drawable.geometry?.dispose();
+        drawable.material?.dispose();
+      });
     }
     area.clear();
     meshes.clear();
@@ -655,6 +660,21 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
     const selectedIds = new Set(view.selectedIds ?? (view.selected ? [view.selected] : []));
     for (const { participant, piece, offset } of view.entries) {
       const mesh = meshOf({ participant, piece, offset }, selectedIds.has(piece.id), next.editPreview);
+      if (!next.combined && selectedIds.has(piece.id) && ['select','translate','rotate','scale'].includes(next.tool)) {
+        mesh.geometry.computeBoundingBox();
+        const bounds = mesh.geometry.boundingBox;
+        if (bounds && !bounds.isEmpty()) {
+          const size = bounds.getSize(new THREE.Vector3());
+          const box = new THREE.BoxGeometry(size.x + .025, size.y + .025, size.z + .025);
+          const outline = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({
+            color: '#a2ecd4', transparent: true, opacity: .9, depthTest: false,
+          }));
+          box.dispose();
+          outline.position.copy(bounds.getCenter(new THREE.Vector3()));
+          outline.renderOrder = 3;
+          mesh.add(outline);
+        }
+      }
       area.add(mesh);
       mesh.updateMatrixWorld(true);
       meshes.set(view.combined ? `${participant}:${piece.id}` : piece.id, mesh);

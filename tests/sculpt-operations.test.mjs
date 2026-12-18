@@ -123,3 +123,15 @@ test('disconnected union can be previewed and corrected while export validation 
   assert.equal(booleanResult([a, b], 'union').components, 1);
   assert.ok(booleanPieces([a, b], 'union').clay);
 });
+
+test('group copies are placed beside the whole assembly, preserving relative positions', async () => {
+  const { groupCopyOffset, clonePieces } = await import('../src/sculpt-operations.ts');
+  const { makeClayBase } = await import('../src/sculpture.ts');
+  const a=makeClayBase('sphere',0,[2,2,2]), b=makeClayBase('cube',1,[1,1,1]);
+  a.position=[-2,1,0]; b.position=[2,1,0]; a.group=b.group='group';
+  const offset=groupCopyOffset([a,b],[a,b]);
+  assert.ok(offset[0]>=5.5 && offset[1]===0 && offset[2]===0);
+  const copies=clonePieces([a,b],offset);
+  assert.equal(copies[1].position[0]-copies[0].position[0],4);
+  assert.notEqual(copies[0].group,a.group);
+});

@@ -20,6 +20,7 @@ export function primitiveDistance(shape:Shape, size:XYZ,x:number,y:number,z:numb
     return g>1e-8?(n-1)*n/g:-Math.min(rx,ry,rz);
   }
   const radial=Math.hypot(x/rx,z/rz);
+  if(shape==='torus')return (Math.hypot(radial-.68,y/ry*.32)-.32)*Math.min(rx,rz,ry/.32);
   const radius=radial>1e-8?Math.hypot(x,z)/radial:Math.min(rx,rz);
   const side=shape==='cone'?(radial-(1-y/ry)/2)*radius/Math.hypot(1,radius/(2*ry)):(radial-1)*radius;
   const cap=Math.abs(y)-ry;

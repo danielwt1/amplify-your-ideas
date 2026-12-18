@@ -51,3 +51,18 @@ test('a joined volume keeps its pose, supports brush edits and survives export a
   assert.deepEqual(decodePieces(encodePieces([piece])), [piece]);
   assert.ok(assemble([{ piece, offset: 0 }]).surface.indices.length);
 });
+
+test('a torus seed preserves an actual hole and its editable dimensions', async () => {
+  const { makeClayBase, pristineSize, applyClayBrush } = await import('../src/sculpture.ts');
+  const { primitiveDistance } = await import('../src/source-field.ts');
+  const size = [2,.8,2];
+  const ring = makeClayBase('torus', 0, size);
+  assert.deepEqual(pristineSize(ring), size);
+  assert.ok(primitiveDistance('torus', size, 0, 0, 0) > 0);
+  assert.ok(primitiveDistance('torus', size, .68, 0, 0) < 0);
+  assert.ok(primitiveDistance('torus', size, 1.1, 0, 0) > 0);
+  assert.deepEqual(decodePieces(encodePieces([ring])), [ring]);
+  assert.equal(applyClayBrush(ring, [.68,.4,0], {tool:'carve',radius:.3,strength:1,falloff:.5}), true);
+  assert.equal(pristineSize(ring), undefined);
+  assert.deepEqual(decodePieces(encodePieces([ring])), [ring]);
+});

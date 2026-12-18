@@ -1,7 +1,7 @@
-import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { assemble, occupiedBounds, type BooleanMode } from './assembly.ts';
 import { faceNeighbors, occupied, voxelIndex, type Volume } from './geometry.ts';
-import { clayFrom, clayVolume, joinedPiece, pieceLimit, standardGrid, type ClayGrid, type Piece, type XYZ } from './sculpture.ts';
+import { clayFrom, clayVolume, joinedPiece, pieceLimit, pristineSize, standardGrid, type ClayGrid, type Piece, type XYZ } from './sculpture.ts';
 
 export type CutAxis = 'x' | 'y' | 'z';
 export type CutKeep = 'both' | 'negative' | 'positive';
@@ -25,6 +25,45 @@ function sourceOf(piece: Piece) {
   const grid = piece.grid ?? standardGrid;
   const volume = clayVolume(piece.clay ?? clayFrom(piece.shape), grid);
   return { grid, volume };
+}
+
+/** Find a clear side of the assembly using transformed bounds, not a tiny
+ * fixed offset that leaves copied components inside the originals. */
+export function groupCopyOffset(source: Piece[], scene: Piece[]): XYZ {
+  const boundsOf = (pieces: Piece[]) => {
+    const result = new Box3();
+    for (const piece of pieces) {
+      const size = pristineSize(piece);
+      let bounds: Box3;
+      if (size) {
+        const half = new Vector3(...size).multiplyScalar(.5);
+        bounds = new Box3(half.clone().negate(), half);
+      } else {
+        const {grid, volume} = sourceOf(piece);
+        const {min,max} = occupiedBounds(volume);
+        const origin = new Vector3(...grid.origin);
+        bounds = new Box3(new Vector3(...min).multiplyScalar(grid.pitch).add(origin),
+          new Vector3(...max).addScalar(1).multiplyScalar(grid.pitch).add(origin));
+      }
+      const pose = new Matrix4().compose(new Vector3(...piece.position),
+        new Quaternion().setFromEuler(new Euler(...piece.rotation)), new Vector3(...piece.scale));
+      result.union(bounds.applyMatrix4(pose));
+    }
+    return result;
+  };
+  const original = boundsOf(source);
+  const occupied = boundsOf(scene.length ? scene : source);
+  const candidates: XYZ[] = [];
+  for (const axis of [0,2]) {
+    for (const delta of [occupied.max.getComponent(axis) - original.min.getComponent(axis) + .25,
+      occupied.min.getComponent(axis) - original.max.getComponent(axis) - .25]) {
+      const offset: XYZ = [0,0,0]; offset[axis] = delta;
+      if (source.every(piece => piece.position.every((v,i) => Math.abs(v+offset[i]) <= 30))) candidates.push(offset);
+    }
+  }
+  // Prefer X where possible so front view reveals the new group beside the original.
+  if (!candidates.length) throw new Error('No hay espacio para una copia separada; mueve el conjunto hacia el centro del taller.');
+  return candidates[0];
 }
 
 /** Compute the same snapped local plane for the preview and the cut operation. */
