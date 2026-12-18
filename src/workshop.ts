@@ -81,6 +81,9 @@ export function startWorkshop() {
   let fusedSurface: Surface | undefined;
   let assembly: ReturnType<typeof assemble> | undefined;
   let editedFusion: Piece | undefined;
+  // A brush target is disposable until a material-changing gesture commits it.
+  let pendingFusion: Piece | undefined;
+  let pendingBaseline: string | undefined;
   let editingFusion = false;
   let fusionTool: Brush = 'add';
   let cutActive = false;
@@ -241,8 +244,10 @@ export function startWorkshop() {
       else localStorage.removeItem(fusionDraftKey);
     } catch { status.textContent = 'No se pudo guardar la unión. Sigue disponible durante esta sesión.'; }
   }
+  function discardPendingFusion() { pendingFusion = undefined; pendingBaseline = undefined; }
   function invalidateFusion() {
-    if (!editedFusion) return;
+    discardPendingFusion();
+    if (!editedFusion && !fusionHistory.canRedo && !fusionHistory.canUndo) return;
     editedFusion = undefined;
     fusionHistory = new WorkshopHistory(fusionSnapshot());
     saveEditedFusion();
@@ -254,16 +259,27 @@ export function startWorkshop() {
   }
   function register(_undo?: () => void, _redo?: () => void) {
     if (editingFusion) {
-      const next = fusionSnapshot();
+      const target = editedFusion ?? pendingFusion;
+      if (!target) return false;
+      const next: WorkshopSnapshot = {encoded: encodePieces([target]), selected: []};
+      const first = !editedFusion;
+      if (first && next.encoded === pendingBaseline) {
+        refreshFusion();
+        return false;
+      }
       if (next.encoded.length > workshopFileLimit) {
         editedFusion = decodePieces(fusionHistory.current.encoded)[0];
+        discardPendingFusion();
         refreshFusion();
         status.textContent = 'El volumen editable es demasiado grande. La última operación se revirtió.';
         return false;
       }
-      fusionHistory.record(next);
-      syncViewerTools();
+      if (!fusionHistory.record(next)) return false;
+      editedFusion = target;
+      discardPendingFusion();
       saveEditedFusion();
+      if (first) refreshFusion(); // Switch to editable material and invalidate the map only now.
+      else syncViewerTools();
       return true;
     }
     const next = snapshot(participant);
@@ -309,7 +325,7 @@ export function startWorkshop() {
     editFusion.disabled = true;
     editFusion.textContent = editedFusion ? 'Seguir moldeando unión' : 'Moldear unión';
     const mode = fusionModeValue();
-    for (const field of [gap, roundSculpture, fusionMode, fusionBalance, fusionStrength]) field.disabled = Boolean(editedFusion);
+    for (const field of [gap, roundSculpture, fusionMode, fusionBalance, fusionStrength]) field.disabled = Boolean(editedFusion) || editingFusion;
     get('gap-field').hidden = get('round-field').hidden = mode !== 'manual';
     get('fusion-balance-field').hidden = mode !== 'hybrid';
     get('fusion-strength-field').hidden = mode === 'manual';
@@ -353,7 +369,22 @@ export function startWorkshop() {
         ? 'A y B conservan material remuestreado. Morado: solapamiento; amarillo: costura nueva. No es autoría exacta de la superficie interpolada.'
         : 'Ocupación de los aportes en la rejilla de unión; los colores se interpolan en la superficie.';
       const colors = available && sculptSources.checked && assembly && tags ? surfaceProvenance(surface, assembly.volume, tags) : undefined;
-      viewer.showSurface(displaySurface(surface, pitch, origin), colors, Boolean(editedFusion) || mode !== 'manual' || roundSculpture.checked);
+      const rounded = Boolean(editedFusion) || mode !== 'manual' || roundSculpture.checked;
+      if (editingFusion && !editedFusion && assembly) {
+        if (!pendingFusion) {
+          pendingFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch);
+          pendingBaseline = encodePieces([pendingFusion]);
+          if (pendingBaseline.length > workshopFileLimit) throw new Error('El volumen editable supera el límite de memoria.');
+        }
+        const candidate = pendingFusion;
+        const local = displaySurface(surface, pitch, origin.map((n,i)=>n-candidate.position[i]));
+        viewer.update({entries:[{participant:'A',piece:candidate,offset:0}], selected:candidate.id,
+          selectedIds:[candidate.id], combined:false, tool:fusionTool, radius:fusionRadius.valueAsNumber,
+          editPreview:{surface:local,colors,rounded}, ...brushOptions()});
+        status.textContent = 'Puedes navegar y moldear. Solo un trazo que cambie material sustituye la fusión original.';
+        return;
+      }
+      viewer.showSurface(displaySurface(surface, pitch, origin), colors, rounded);
       if (previousFusionInvalid) viewer.frame();
       previousFusionInvalid = false;
       if (connected && checkSurface(surface)) {
@@ -370,6 +401,14 @@ export function startWorkshop() {
           : 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje o añade arcilla.';
       }
     } catch (error) {
+      if (editingFusion && !editedFusion) {
+        editingFusion = false;
+        discardPendingFusion();
+        for (const field of [gap, roundSculpture, fusionMode, fusionBalance, fusionStrength]) field.disabled = false;
+        syncViewerTools();
+        editFusion.hidden = false;
+        sculptSources.disabled = true; sourceLegend.hidden = true;
+      }
       // A failed artistic synthesis is not a result. Only manual alignment
       // displays disconnected contributions in the same 3D preview.
       if (mode === 'manual') viewer.update({ entries: composedParts(), selected: null, combined: true, tool: 'orbit', radius: .3 });
@@ -502,6 +541,7 @@ export function startWorkshop() {
     quickTools.close();
     endTemporaryNavigation();
     participant = id;
+    discardPendingFusion();
     combined = comparing = isolated = editingFusion = false;
     clearPreview();
     cancelPlacement();
@@ -618,22 +658,23 @@ export function startWorkshop() {
   };
 
   editFusion.onclick = () => {
-    if (!editedFusion && assembly) {
-      try {
-        editedFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch);
-        if (fusionSnapshot().encoded.length > workshopFileLimit) throw new Error('El volumen editable supera el límite de memoria.');
-        fusionHistory = new WorkshopHistory(fusionSnapshot());
-      } catch (error) { editedFusion = undefined; status.textContent = errorText(error, 'No se pudo preparar la arcilla.'); return; }
-    }
-    if (!editedFusion) return;
+    if (!editedFusion && !assembly) return;
+    discardPendingFusion();
     editingFusion = true;
     showResultPane('result');
     fusionTool = 'add';
     useNavigation(false);
-    refreshFusion(); saveEditedFusion(); showToolbarOnMobile();
-    status.textContent = 'La unión está lista para esculpir. Usa la rueda o Acercar y Alejar para cambiar el zoom.';
+    refreshFusion();
+    showToolbarOnMobile();
+    if (editedFusion) status.textContent = 'La unión está lista para esculpir. Usa la rueda o Acercar y Alejar para cambiar el zoom.';
   };
-  finishFusion.onclick = () => { editingFusion = false; useNavigation(false); refreshFusion(); };
+  finishFusion.onclick = () => {
+    viewer.cancelStroke();
+    editingFusion = false;
+    discardPendingFusion();
+    useNavigation(false);
+    refreshFusion();
+  };
   button('reset-fusion').onclick = () => { invalidateFusion(); refreshFusion(); };
   function selectBrush(brush: Brush) {
     clearPreview(); cancelPlacement();
@@ -761,9 +802,14 @@ export function startWorkshop() {
     try { localStorage.setItem(settingsKey, JSON.stringify({gap: gap.valueAsNumber, rounded: roundSculpture.checked, provenance: sculptSources.checked, mode: fusionModeValue(), balance: fusionBalance.valueAsNumber, strength: fusionStrength.valueAsNumber})); }
     catch { status.textContent += ' No se pudieron guardar los ajustes en este navegador.'; }
   }
-  gap.oninput = refreshFusion;
-  sculptSources.onchange = gap.onchange = roundSculpture.onchange = fusionMode.onchange = fusionBalance.onchange = fusionStrength.onchange = saveAssemblySettings;
-  fusionMode.onchange = () => { saveAssemblySettings(); viewer.frame(); };
+  function changedAssemblySettings() {
+    if (!editedFusion) invalidateFusion();
+    saveAssemblySettings();
+  }
+  gap.oninput = () => { if (!editedFusion) invalidateFusion(); refreshFusion(); };
+  sculptSources.onchange = saveAssemblySettings;
+  gap.onchange = roundSculpture.onchange = fusionBalance.onchange = fusionStrength.onchange = changedAssemblySettings;
+  fusionMode.onchange = () => { changedAssemblySettings(); viewer.frame(); };
   fusionBalance.oninput = () => { get('fusion-balance-value').textContent = `${(1+(.5-fusionBalance.valueAsNumber)*.6).toFixed(2)}× / ${(1+(fusionBalance.valueAsNumber-.5)*.6).toFixed(2)}×`; };
   button('zoom-in').onclick = () => viewer.zoom(.8);
   button('zoom-out').onclick = () => viewer.zoom(1.25);
@@ -778,6 +824,7 @@ export function startWorkshop() {
       return;
     }
     clearPreview(); cancelPlacement();
+    discardPendingFusion();
     combined = editingFusion = false; comparing = true;
     useNavigation(false);
     status.textContent = 'Comparación de las obras originales A y B.';
@@ -800,6 +847,7 @@ export function startWorkshop() {
       const next = redo ? fusionHistory.redo() : fusionHistory.undo();
       if (!next) return;
       editedFusion = decodePieces(next.encoded)[0];
+      discardPendingFusion();
       saveEditedFusion(); refreshFusion();
       return;
     }

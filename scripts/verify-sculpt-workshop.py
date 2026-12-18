@@ -250,12 +250,15 @@ def artistic_composition(page):
     screenshot(page, "organic")
     assert pieces(page)==a and pieces(page,"B")==b
     click(page, "#edit-fusion")
-    assert fusion(page) and len(fusion(page))==1
+    assert not fusion(page), "Opening the editor must not persist a remodeled fusion"
     assert pieces(page)==a and pieces(page,"B")==b
     click(page, "#finish-fusion")
     expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
-    click(page, "#reset-fusion")
     assert not fusion(page)
+    with page.expect_download() as unchanged:
+        click(page,"#assembly-stl")
+    assert unchanged.value.path().read_bytes()==organic.value.path().read_bytes()
+    expect(page.locator("#reset-fusion")).to_be_hidden()
     page.reload()
     click(page, "#sculpt-tab")
     click(page, "#combine")
@@ -560,6 +563,20 @@ def provenance(page):
     assert canvas_image(page).tobytes()!=before
     expect(page.locator("#sculpt-provenance-hint")).to_contain_text("No es autoría exacta")
     click(page,"#edit-fusion")
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    assert not fusion(page)
+    click(page,"#front-view")
+    # Carve within the existing bounded volume, without requesting grid growth.
+    click(page,"#sculpt-carve")
+    set_range(page,"#fusion-radius",.15)
+    draw_brush(page)
+    assert fusion(page) and len(fusion(page))==1
+    expect(page.locator("#sculpt-provenance")).to_be_disabled()
+    click(page,"#sculpt-undo")
+    assert not fusion(page)
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    click(page,"#sculpt-redo")
+    assert fusion(page)
     click(page,"#finish-fusion")
     expect(page.locator("#sculpt-provenance")).to_be_disabled()
     expect(page.locator("#sculpt-provenance-legend")).to_be_hidden()
@@ -619,7 +636,35 @@ def recognizable_fusion(page):
     screenshot(page,"recognizable-fusion-"+str(page.viewport_size["width"]))
     with page.expect_download() as second:
         click(page,"#assembly-stl")
-    assert check_stl(second.value)>0 and second.value.path().read_bytes()==first.value.path().read_bytes()
+    original_stl=first.value.path().read_bytes()
+    assert check_stl(second.value)>0 and second.value.path().read_bytes()==original_stl
+    click(page,"#edit-fusion")
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    expect(page.locator("#sculpt-provenance")).to_be_enabled()
+    assert not fusion(page)
+    click(page,"#navigate")
+    click(page,"#zoom-in")
+    click(page,"#front-view")
+    click(page,"#finish-fusion")
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    expect(page.locator("#sculpt-provenance")).to_be_checked()
+    expect(page.locator("#reset-fusion")).to_be_hidden()
+    assert not fusion(page)
+    with page.expect_download() as no_edit:
+        click(page,"#assembly-stl")
+    assert no_edit.value.path().read_bytes()==original_stl
+    # Reload both after Finalizar and directly during an untouched edit session.
+    for during in [False,True]:
+        if during:
+            click(page,"#edit-fusion")
+        page.reload()
+        click(page,"#sculpt-tab")
+        click(page,"#combine")
+        expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+        assert not fusion(page)
+        with page.expect_download() as restored:
+            click(page,"#assembly-stl")
+        assert restored.value.path().read_bytes()==original_stl
     set_range(page,"#fusion-strength",.2)
     with page.expect_download() as low:
         click(page,"#assembly-stl")
@@ -629,7 +674,7 @@ def recognizable_fusion(page):
     assert low.value.path().read_bytes()!=high.value.path().read_bytes()
     assert pieces(page)==a and pieces(page,"B")==b
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    print("OK recognizable fusion: cones above cylinder, matching thumbnails, localized transition, STL, originals",flush=True)
+    print("OK recognizable fusion: cones above cylinder, correct colors, no-op edit/reload unchanged STL and provenance",flush=True)
 
 def main():
     parser = argparse.ArgumentParser()

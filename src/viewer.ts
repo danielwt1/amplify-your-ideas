@@ -27,6 +27,7 @@ export type WorkshopView = {
   placement?: (point: XYZ) => void;
   onError?: (message: string) => void;
   onBrushNoChange?: () => void;
+  editPreview?: {surface: Surface; colors?: number[]; rounded: boolean};
 };
 
 type ClayState = { clay?: Uint8Array; grid?: ClayGrid };
@@ -71,11 +72,28 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
   return geometry;
 }
 
-function meshOf({ participant, piece, offset }: Entry, selected = false) {
-  const mesh = new THREE.Mesh(geometryOf(piece), new THREE.MeshStandardMaterial({
-    color: new THREE.Color().setRGB(...sourceColors[source[participant]].map(c=>c/255) as XYZ, THREE.SRGBColorSpace),
+function surfaceGeometry(surface: Surface, colors?: number[]) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
+  geometry.setIndex(surface.indices);
+  geometry.computeVertexNormals();
+  if (colors) {
+    const color = new THREE.Color();
+    const rgb: number[] = [];
+    for (let i = 0; i < colors.length; i += 3) {
+      color.setRGB(colors[i] / 255, colors[i + 1] / 255, colors[i + 2] / 255, THREE.SRGBColorSpace);
+      rgb.push(color.r, color.g, color.b);
+    }
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  }
+  return geometry;
+}
+function meshOf({ participant, piece, offset }: Entry, selected = false, preview?: WorkshopView['editPreview']) {
+  const mesh = new THREE.Mesh(preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece), new THREE.MeshStandardMaterial({
+    color: preview ? (preview.colors ? '#ffffff' : '#cf9776') : new THREE.Color().setRGB(...sourceColors[source[participant]].map(c=>c/255) as XYZ, THREE.SRGBColorSpace),
+    vertexColors: Boolean(preview?.colors), flatShading: preview ? !preview.rounded : false,
     roughness: .86,
-    emissive: selected ? '#38251b' : '#000000',
+    emissive: selected && !preview ? '#38251b' : '#000000',
     emissiveIntensity: .34,
   }));
   mesh.position.set(piece.position[0] + offset, piece.position[1], piece.position[2]);
@@ -327,18 +345,28 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
     return intersection && Math.abs(intersection.x) <= 15 && Math.abs(intersection.z) <= 15 ? intersection : undefined;
   }
 
-  function scheduleGeometry(piece: Piece) {
+  function replaceBrushGeometry(piece: Piece, restorePreview = false) {
+    const mesh = meshes.get(piece.id);
+    if (!mesh) return;
+    const preview = restorePreview ? view.editPreview : undefined;
+    mesh.geometry.dispose();
+    mesh.geometry = preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece);
+    if (view.editPreview) {
+      mesh.material.vertexColors = Boolean(preview?.colors);
+      mesh.material.color.set(preview?.colors ? '#ffffff' : '#cf9776');
+      mesh.material.flatShading = preview ? !preview.rounded : false;
+      mesh.material.needsUpdate = true;
+    }
+    render();
+  }
+  function scheduleGeometry(piece: Piece, restorePreview = false) {
+    if (restorePreview && updateFrame) { cancelAnimationFrame(updateFrame); updateFrame = 0; }
     dirtyPiece = piece;
     if (updateFrame) return;
     updateFrame = requestAnimationFrame(() => {
       updateFrame = 0;
       if (!dirtyPiece) return;
-      const mesh = meshes.get(dirtyPiece.id);
-      if (mesh) {
-        mesh.geometry.dispose();
-        mesh.geometry = geometryOf(dirtyPiece);
-        render();
-      }
+      replaceBrushGeometry(dirtyPiece, restorePreview);
       dirtyPiece = undefined;
     });
   }
@@ -423,7 +451,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
       if (changed || active.changed) {
         restoreClay(active.piece, active.before);
         active.changed = false;
-        scheduleGeometry(active.piece);
+        scheduleGeometry(active.piece, true);
         changed = false;
       }
       view.onError?.(error instanceof Error ? error.message : 'No se pudo moldear la pieza.');
@@ -442,12 +470,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
     down = undefined;
     if (active?.changed) {
       restoreClay(active.piece, active.before);
-      const mesh = meshes.get(active.piece.id);
-      if (mesh) {
-        mesh.geometry.dispose();
-        mesh.geometry = geometryOf(active.piece);
-        render();
-      }
+      if (updateFrame) cancelAnimationFrame(updateFrame);
+      updateFrame = 0; dirtyPiece = undefined;
+      replaceBrushGeometry(active.piece, true);
     }
     if (pointer !== undefined && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
   }
@@ -563,19 +588,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
     clearArea();
     view = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: true };
     if (surface) {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
-      geometry.setIndex(surface.indices);
-      geometry.computeVertexNormals();
-      if (colors) {
-        const color = new THREE.Color();
-        const rgb: number[] = [];
-        for (let i = 0; i < colors.length; i += 3) {
-          color.setRGB(colors[i] / 255, colors[i + 1] / 255, colors[i + 2] / 255, THREE.SRGBColorSpace);
-          rgb.push(color.r, color.g, color.b);
-        }
-        geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
-      }
+      const geometry = surfaceGeometry(surface, colors);
       area.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
         color: colors ? '#ffffff' : '#cf9776', vertexColors: Boolean(colors), roughness: .86, flatShading: !rounded,
       })));
@@ -641,7 +654,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string, additive?:
     view = next;
     const selectedIds = new Set(view.selectedIds ?? (view.selected ? [view.selected] : []));
     for (const { participant, piece, offset } of view.entries) {
-      const mesh = meshOf({ participant, piece, offset }, selectedIds.has(piece.id));
+      const mesh = meshOf({ participant, piece, offset }, selectedIds.has(piece.id), next.editPreview);
       area.add(mesh);
       mesh.updateMatrixWorld(true);
       meshes.set(view.combined ? `${participant}:${piece.id}` : piece.id, mesh);
