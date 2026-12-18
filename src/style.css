@@ -74,3 +74,7 @@ figcaption { margin-bottom: .5rem; }
 .pose-inputs { display: flex; flex-wrap: wrap; margin-top: .4rem; }
 .pose-inputs .field { padding: .2rem; }
 .pose-inputs input[type="number"] { width: 3.4rem; }
+
+.viewer { position: relative; }
+.brush-cursor { position: absolute; z-index: 1; pointer-events: none; border: 1px solid #ffead0; border-radius: 50%; box-shadow: 0 0 0 1px #25221f; transform: translate(-50%, -50%); }
+.camera-hint { color: var(--muted); font-size: .9rem; margin: .4rem 0 0; }

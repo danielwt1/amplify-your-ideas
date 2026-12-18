@@ -11,6 +11,7 @@ export function startWorkshop() {
   const status = get('sculpt-status');
   const chooser = get<HTMLSelectElement>('piece');
   const radius = get<HTMLInputElement>('clay-radius');
+  const navigation = get<HTMLButtonElement>('navigate');
   const gap = get<HTMLInputElement>('gap');
   const fileInput = get<HTMLInputElement>('part-file');
   const isolateToggle = get<HTMLButtonElement>('isolate');
@@ -39,6 +40,7 @@ export function startWorkshop() {
   let comparing = false;
   let isolated = false;
   let tool: Tool = 'orbit';
+  let navigating = false;
   let fusedSurface: Surface | undefined;
   let assembly: ReturnType<typeof assemble> | undefined;
   let editedFusion: Piece | undefined;
@@ -70,6 +72,14 @@ export function startWorkshop() {
     selection[participant] = id;
     refresh();
   }, register);
+
+  function useNavigation(active: boolean) {
+    navigating = active;
+    viewer.setNavigation(active);
+    navigation.setAttribute('aria-pressed', String(active));
+  }
+
+  navigation.onclick = () => useNavigation(!navigating);
 
   function save(id: Participant) {
     try { localStorage.setItem(storageKey(id), encodePieces(pieces[id])); }
@@ -114,6 +124,7 @@ export function startWorkshop() {
 
   function refreshFusion() {
     fusedSurface = undefined;
+    get('camera-hint').hidden = !editingFusion || fusionTool === 'orbit';
     stlButton.disabled = true;
     assembly = undefined;
     get('fusion-tools').hidden = !editingFusion;
@@ -203,6 +214,7 @@ export function startWorkshop() {
 
   function refresh() {
     const id = selection[participant];
+    get('camera-hint').hidden = combined || comparing || (tool !== 'add' && tool !== 'carve');
     const entries = pieces[participant].filter(piece => !isolated || piece.id === id)
       .map(piece => ({ participant, piece, offset: 0 }));
 
@@ -237,6 +249,7 @@ export function startWorkshop() {
     participant = id;
     combined = comparing = isolated = editingFusion = false;
     tool = 'orbit';
+    useNavigation(false);
     status.textContent = pieces[id].length ? '' : 'Añade una figura para empezar tu escultura.';
     refresh();
     viewer.frame();
@@ -295,6 +308,7 @@ export function startWorkshop() {
     if (!editedFusion) return;
     editingFusion = true;
     fusionTool = 'add';
+    useNavigation(false);
     refreshFusion();
     saveEditedFusion();
     status.textContent = 'La unión está lista para esculpir. Usa la rueda o Acercar y Alejar para cambiar el zoom.';
@@ -308,6 +322,7 @@ export function startWorkshop() {
   };
   for (const button of fusionTools) button.onclick = () => {
     fusionTool = button.dataset.fusionTool as Tool;
+    useNavigation(false);
     refreshFusion();
   };
   fusionRadius.oninput = refreshFusion;
@@ -319,6 +334,7 @@ export function startWorkshop() {
   };
   for (const button of toolButtons) button.onclick = () => {
     tool = button.dataset.tool as Tool;
+    useNavigation(false);
     status.textContent = tool === 'add' || tool === 'carve' ? 'Arrastra el pincel sobre la pieza seleccionada.' : '';
     refresh();
   };
