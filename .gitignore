@@ -3,3 +3,6 @@
 !.env.example
 .secrets/
 amplify.local.json
+node_modules/
+dist/
+.amplify/

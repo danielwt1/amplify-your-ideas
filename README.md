@@ -5,7 +5,7 @@ Repositorio de trabajo para el hackathon [AWS Amplify Your Ideas](https://builde
 | Campo | Estado |
 | --- | --- |
 | Aplicación y categoría | Shadowverse · Personal Expression |
-| Ejecución local y pruebas | Completar al incorporar el código |
+| Ejecución local y pruebas | Node.js 24, npm y un navegador con WebGL |
 | App pública en Amplify | Pendiente |
 | Video y artículo en AWS Builder Center | Pendientes |
 | Meta interna | 14 de enero de 2027, hora de Bogotá |
@@ -19,7 +19,23 @@ Repositorio de trabajo para el hackathon [AWS Amplify Your Ideas](https://builde
 
 ## Ejecución local
 
-Documentar requisitos y versiones, instalación, variables de entorno, cómo iniciar la aplicación y cómo ejecutar las pruebas. Agregar un ejemplo de configuración con valores ficticios cuando haya variables.
+Con Node.js 24 o posterior:
+
+```bash
+npm ci
+npm run dev
+npm test
+npm run build
+```
+
+## Probar el taller
+
+- **Pintura**. Dibuja A y B y pulsa **Mezclar pinturas** para combinar ambos trazos en un solo lienzo. Desde el resultado puedes abrir su **Relieve 3D**.
+- **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras, selecciónalas y usa los controles de transformación o el pincel de arcilla. Cada taller mantiene sus propias piezas.
+- **Fusionar esculturas**. Ajusta la separación hasta unir ambas obras y obtener una sola malla. Puedes exportar esa misma geometría a STL cuando pase las comprobaciones.
+- **Intercambiar**. Los talleres guardan borradores 3D en el navegador. También puedes enviar a otro participante el archivo editable descargado e importarlo en su taller A o B. La colaboración de este prototipo es por turnos o archivos.
+
+La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build` y publica `dist`.
 
 ## Licencia
 

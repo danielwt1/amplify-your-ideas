@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181918">
+  <title>Shadowverse</title>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="./">Shadowverse</a>
+    <nav aria-label="Modo del taller">
+      <button id="paint-tab" aria-pressed="true">Pintura</button>
+      <button id="sculpt-tab" aria-pressed="false">Escultura</button>
+    </nav>
+  </header>
+  <main>
+    <section id="paint">
+      <div class="heading"><h1>Taller de pintura</h1><p>Dibuja dos obras y mezcla sus trazos en un solo lienzo.</p></div>
+      <div class="tools" aria-label="Herramientas de pintura">
+        <button id="brush" aria-pressed="true">Pincel</button>
+        <button id="erase" aria-pressed="false">Borrador</button>
+        <label class="field">Color <input id="color" type="color" value="#3b4648"></label>
+        <label class="field">Grosor <input id="width" type="range" min="12" max="100" value="60"></label>
+        <button id="undo">Deshacer</button>
+        <button id="example">Usar ejemplo</button>
+      </div>
+      <div id="boards" class="boards">
+        <figure class="board selected"><figcaption><button id="select-a" aria-pressed="true">Pintura A</button></figcaption><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></figure>
+        <figure class="board"><figcaption><button id="select-b" aria-pressed="false">Pintura B</button></figcaption><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></figure>
+      </div>
+      <div class="actions"><button id="join" class="primary">Mezclar pinturas</button></div>
+      <p id="paint-status" class="status" role="status"></p>
+      <section id="composition" hidden aria-labelledby="composition-title">
+        <div class="composition-heading">
+          <h2 id="composition-title">Pintura mezclada</h2>
+          <button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
+        </div>
+        <figure class="board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas></figure>
+        <section id="relief" hidden aria-label="Relieve de la pintura mezclada">
+          <div id="relief-viewer" class="viewer" aria-label="Visor del relieve 3D"></div>
+          <p id="relief-status" class="status" role="status"></p>
+        </section>
+      </section>
+    </section>
+    <section id="sculpt" hidden>
+      <div class="heading"><h1>Taller de escultura</h1><p>Construyan por separado y junten sus esculturas al final.</p></div>
+      <nav class="tools" aria-label="Participantes de la escultura">
+        <button id="work-a" aria-pressed="true">Escultor A</button>
+        <button id="work-b" aria-pressed="false">Escultor B</button>
+        <button id="combine" class="primary">Fusionar esculturas</button>
+      </nav>
+      <div class="studio">
+        <aside id="studio-tools" class="studio-sidebar" aria-label="Herramientas de escultura">
+          <div id="sculpt-edit">
+            <fieldset>
+              <legend>Añadir figura</legend>
+              <div class="button-grid">
+                <button data-shape="sphere">Esfera</button><button data-shape="cube">Cubo</button>
+                <button data-shape="cylinder">Cilindro</button><button data-shape="cone">Cono</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Editar pieza</legend>
+              <label class="piece-select">Pieza activa <select id="piece"></select></label>
+              <div class="button-grid">
+                <button data-tool="orbit" aria-pressed="true">Orbitar</button>
+                <button data-tool="translate" aria-pressed="false">Mover</button>
+                <button data-tool="rotate" aria-pressed="false">Girar</button>
+                <button data-tool="scale" aria-pressed="false">Escalar</button>
+                <button data-tool="add" aria-pressed="false">Añadir arcilla</button>
+                <button data-tool="carve" aria-pressed="false">Tallar</button>
+              </div>
+              <label class="field">Tamaño <input id="clay-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
+              <div class="button-grid">
+                <button id="isolate" aria-pressed="false">Aislar pieza</button>
+                <button id="remove-piece">Quitar pieza</button>
+                <button id="sculpt-undo">Deshacer</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Intercambiar con otra persona</legend>
+              <div class="button-grid"><button id="export-part">Guardar archivo</button><button id="import-part">Agregar archivo</button></div>
+              <input id="part-file" type="file" accept=".json,application/json" hidden>
+            </fieldset>
+          </div>
+          <fieldset id="assembly" hidden>
+            <legend>Escultura fusionada</legend>
+            <label class="field">Separación <input id="gap" type="range" min="0" max="6" step=".1" value=".6"></label>
+            <label class="field">Altura (mm) <input id="assembly-height" type="number" min="1" max="300" value="80" required></label>
+            <button id="assembly-stl">Descargar STL</button>
+          </fieldset>
+          <button id="frame">Centrar vista</button>
+        </aside>
+        <div class="sculpt-work">
+          <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div>
+          <p id="sculpt-status" class="status" role="status"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
