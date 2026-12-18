@@ -285,6 +285,93 @@ def artistic_composition(page):
     print("OK artistic fusion: reframe painting, remote inputs, hybrid balance, organic material, STL, edit and reload",flush=True)
 
 
+def selection_groups(page, mobile=False):
+    page.goto(ORIGIN)
+    click(page, "#sculpt-tab")
+    click(page, '[data-shape="sphere"]')
+    reveal(page, "#pose-x").fill("-1.5")
+    reveal(page, "#pose-x").press("Tab")
+    click(page, '[data-shape="cube"]')
+    reveal(page, "#pose-x").fill("1.5")
+    reveal(page, "#pose-x").press("Tab")
+    originals = pieces(page)
+    click(page, "#sculpt-clear-selection")
+    expect(page.locator("#sculpt-selection-count")).to_have_text("0 piezas")
+    click(page, "#sculpt-select")
+    click(page, "#front-view")
+    canvas = page.locator(CANVAS)
+    canvas.scroll_into_view_if_needed()
+    img = canvas_image(page)
+    pts = clay_mask(img)
+    box = canvas.bounding_box()
+    def tap_piece(side, modifiers=None):
+        half = [p for p in pts if (p[0] < img.width/2) == (side == "left")]
+        assert half, "source missing"
+        x = box["x"] + box["width"] * sum(p[0] for p in half)/len(half)/img.width
+        y = box["y"] + box["height"] * sum(p[1] for p in half)/len(half)/img.height
+        if mobile: page.touchscreen.tap(x,y)
+        else:
+            if modifiers: page.keyboard.down(modifiers)
+            page.mouse.click(x,y)
+            if modifiers: page.keyboard.up(modifiers)
+    # Actual raycast and multiple selection in the viewport, not the list.
+    tap_piece("left")
+    expect(page.locator("#sculpt-selection-count")).to_have_text("1 pieza")
+    if mobile:
+        click(page, "#sculpt-multi")
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+    tap_piece("right", "Shift")
+    expect(page.locator("#sculpt-selection-count")).to_have_text("2 piezas")
+    assert pieces(page) == originals
+    click(page, "#group-pieces")
+    grouped = pieces(page)
+    assert grouped[0]["group"] == grouped[1]["group"]
+    assert [{k:v for k,v in p.items() if k!="group"} for p in grouped] == originals
+    click(page, "#sculpt-clear-selection")
+    # Click a member selects the whole group; tap toggles when Varias is active.
+    click(page, "#front-view")
+    canvas.scroll_into_view_if_needed()
+    box = canvas.bounding_box()
+    tap_piece("left")
+    expect(page.locator("#sculpt-selection-count")).to_have_text("2 piezas")
+    click(page, '[data-tool="translate"]')
+    reveal(page, "#pose-y").fill("2")
+    reveal(page, "#pose-y").press("Tab")
+    moved = pieces(page)
+    assert all(abs(p["position"][1]-2)<.001 for p in moved)
+    assert all(p["position"][0]==q["position"][0] for p,q in zip(moved,grouped))
+    click(page, "#duplicate-piece")
+    duplicated = pieces(page)
+    assert len(duplicated)==4 and duplicated[:2]==moved
+    copies=duplicated[2:]
+    assert copies[0]["group"]==copies[1]["group"]!=moved[0]["group"]
+    for c,o in zip(sorted(copies,key=lambda p:p["shape"]),sorted(moved,key=lambda p:p["shape"])):
+        assert c["id"]!=o["id"] and c["clay"]==o["clay"]
+        assert c["position"][0]-o["position"][0] > 4
+        assert abs((c["position"][0]-o["position"][0])-(copies[0]["position"][0]-next(p["position"][0] for p in moved if p["shape"]==copies[0]["shape"])))<.0001
+    expect(page.locator("#sculpt-selection-count")).to_have_text("2 piezas")
+    click(page, "#sculpt-undo")
+    assert pieces(page)==moved
+    click(page, "#sculpt-redo")
+    assert pieces(page)==duplicated
+    click(page, "#ungroup-pieces")
+    assert pieces(page)[:2]==moved and all("group" not in p for p in pieces(page)[2:])
+    click(page, "#sculpt-select-all")
+    expect(page.locator("#sculpt-selection-count")).to_have_text("4 piezas")
+    click(page, "#sculpt-clear-selection")
+    expect(page.locator("#sculpt-selection-count")).to_have_text("0 piezas")
+    page.reload()
+    click(page, "#sculpt-tab")
+    click(page, "#sculpt-select-all")
+    expect(page.locator("#sculpt-selection-count")).to_have_text("4 piezas")
+    assert pieces(page)[:2]==moved
+    click(page, "#front-view")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    screenshot(page,"selection-groups-"+str(mobile))
+    print("OK groups: viewport multiple selection, group, move center, clone independent, undo, ungroup, all, reload", "touch" if mobile else "mouse",flush=True)
+
+
 def ring_base(page):
     page.goto(ORIGIN)
     click(page, "#sculpt-tab")
@@ -722,7 +809,7 @@ def recognizable_fusion(page):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance", "recognizable", "ring"], default="all")
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance", "recognizable", "ring", "groups"], default="all")
     args = parser.parse_args()
     launch = {
         "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
@@ -749,6 +836,8 @@ def main():
             suites.extend([("recognizable desktop", recognizable_fusion, False), ("recognizable mobile", recognizable_fusion, True)])
         if args.suite in ["all", "ring"]:
             suites.append(("torus base", ring_base, False))
+        if args.suite in ["all", "groups"]:
+            suites.extend([("groups desktop", lambda page: selection_groups(page), False), ("groups mobile", lambda page: selection_groups(page, True), True)])
         failures = []
         for name, test, mobile in suites:
             page = browser.new_page(

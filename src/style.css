@@ -648,3 +648,26 @@ summary:hover { color: var(--text); }
 .manual-placement-grid > span:first-child {color:var(--player-a);}
 .manual-placement-grid > span:nth-child(5) {color:var(--player-b);}
 #assembly-reset-placement {width:100%;}
+
+/* Selection commands stay by the canvas, not buried in the inspector. */
+#sculpt-selection-bar { display: flex; flex: 1 1 100%; gap: 3px 10px; flex-wrap: wrap; align-items: center; padding-bottom: 4px; border-bottom: 1px solid var(--rule); min-width: 0; }
+#sculpt-selection-bar[hidden] { display: none; }
+#sculpt-selection-bar .tool-group { gap: 2px; }
+#sculpt-selection-bar .sculpt-transform-actions, #sculpt-selection-bar .sculpt-selection-actions { border-left: 1px solid var(--rule); padding-left: 6px; }
+#sculpt-selection-count { font-size: 12px; color: var(--secondary, #bcc2c9); white-space: nowrap; margin-inline: 5px; }
+@media (max-width: 760px) {
+  #sculpt-selection-bar { gap: 2px; padding-bottom: 2px; }
+  #sculpt-selection-bar .tool-group { flex-wrap: wrap; }
+  #sculpt-selection-bar .sculpt-select-tools { flex: 1 1 100%; }
+  #sculpt-selection-bar .sculpt-transform-actions, #sculpt-selection-bar .sculpt-selection-actions { border-left: 0; padding-left: 0; }
+  #sculpt-selection-count { margin-inline: 2px; }
+}
+@media (max-width: 760px) {
+  /* Object commands and camera remain within the canvas workspace, below it
+     on narrow screens so a new tool row does not push the sculpture away. */
+  .sculpt-work:not(.has-reveal) #sculpt-live-pane { display: flex; flex-direction: column; }
+  .sculpt-work:not(.has-reveal) #sculpt-live-pane .sculpt-stage { order: 1; }
+  .sculpt-work:not(.has-reveal) #sculpt-toolbar { order: 2; }
+  .sculpt-work:not(.has-reveal) #camera-hint { order: 3; }
+  .sculpt-work:not(.has-reveal) #sculpt-status { order: 4; }
+}

@@ -159,22 +159,13 @@
               <label class="piece-select">Pieza activa <select id="piece"></select></label>
               <label class="piece-select">Nombre <input id="piece-name" type="text" maxlength="48" placeholder="Sin nombre" autocomplete="off" disabled></label>
               <details id="selection-controls" class="sculpt-options">
-                <summary>Selección múltiple y copias</summary>
+                <summary>Lista de piezas</summary>
                 <label class="piece-select">Piezas <select id="piece-list" multiple size="4" aria-describedby="piece-list-help"></select></label>
-                <p id="piece-list-help" class="tool-hint">Selecciona varias piezas para trabajar con ellas en conjunto.</p>
-                <div class="sculpt-action-grid" role="group" aria-label="Copias y grupos">
-                  <button id="copy-piece" title="Copiar (Ctrl/Cmd+C)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 5V4H4v12h1"/></svg>Copiar</button>
-                  <button id="duplicate-piece" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="14" height="14" rx="1"/><path d="M3 17V3h14m-3 8v6m-3-3h6"/></svg>Duplicar</button>
-                  <button id="group-pieces" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="1" stroke-dasharray="2 3"/><rect x="5" y="5" width="8" height="8"/><rect x="11" y="11" width="8" height="8"/></svg>Agrupar</button>
-                  <button id="ungroup-pieces" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="8" height="8"/><rect x="14" y="14" width="8" height="8"/><path d="m11 13-5 5m0-4v4h4m3-7 5-5m-4 0h4v4"/></svg>Desagrupar</button>
-                </div>
+                <p id="piece-list-help" class="tool-hint">Selecciona desde la lista o usa Varias en el visor.</p>
+
               </details>
-              <div class="button-grid">
-                <button data-tool="translate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg>Mover</button>
-                <button data-tool="rotate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 7a9 9 0 1 0 1 8M20 2v6h-6"/></svg>Girar</button>
-                <button data-tool="scale" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5m-11 5H4v-5m3 2L17 7"/></svg>Escalar</button>
-              </div>
-              <div id="pose-inputs" class="pose-inputs" hidden>
+
+              <div id="pose-inputs" class="pose-inputs" hidden><span id="pose-caption" class="tool-hint" style="grid-column:1/-1">Transformación de pieza</span>
                 <label class="field">X <input id="pose-x" type="number" step="0.1"></label>
                 <label class="field">Y <input id="pose-y" type="number" step="0.1"></label>
                 <label class="field">Z <input id="pose-z" type="number" step="0.1"></label>
@@ -284,6 +275,26 @@
               <button id="join-workshop">Unir piezas del taller</button>
           </div>
           <div id="sculpt-toolbar" class="viewer-toolbar">
+            <div id="sculpt-selection-bar" role="group" aria-label="Selección y montaje">
+              <div class="tool-group sculpt-select-tools">
+                <button id="sculpt-select" type="button" aria-pressed="false" title="Seleccionar (V)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 7z"/></svg>Seleccionar</button>
+                <button id="sculpt-multi" type="button" aria-pressed="false" title="Activar selección múltiple"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="m5 7 2 2 3-4m5 12 2 2 3-4"/></svg>Varias</button>
+                <button id="sculpt-select-all" type="button" title="Seleccionar todo (Ctrl/Cmd+A)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 2"/><path d="m7 12 3 3 7-7"/></svg>Todas</button>
+                <button id="sculpt-clear-selection" type="button" title="Deseleccionar (Esc)" aria-label="Deseleccionar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                <span id="sculpt-selection-count" class="tool-hint" role="status">0 piezas</span>
+              </div>
+              <div class="tool-group sculpt-transform-actions" role="group" aria-label="Transformar selección">
+                <button data-tool="translate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg>Mover</button>
+                <button data-tool="rotate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 7a9 9 0 1 0 1 8M20 2v6h-6"/></svg>Girar</button>
+                <button data-tool="scale" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5m-11 5H4v-5m3 2L17 7"/></svg>Escalar</button>
+              </div>
+                <div class="tool-group sculpt-selection-actions" role="group" aria-label="Copias y grupos">
+                  <button id="copy-piece" title="Copiar (Ctrl/Cmd+C)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 5V4H4v12h1"/></svg>Copiar</button>
+                  <button id="duplicate-piece" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="14" height="14" rx="1"/><path d="M3 17V3h14m-3 8v6m-3-3h6"/></svg>Duplicar</button>
+                  <button id="group-pieces" title="Agrupar sin fusionar (Ctrl/Cmd+G)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="1" stroke-dasharray="2 3"/><rect x="5" y="5" width="8" height="8"/><rect x="11" y="11" width="8" height="8"/></svg>Agrupar</button>
+                  <button id="ungroup-pieces" title="Desagrupar (Ctrl/Cmd+Mayús+G)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="8" height="8"/><rect x="14" y="14" width="8" height="8"/><path d="m11 13-5 5m0-4v4h4m3-7 5-5m-4 0h4v4"/></svg>Desagrupar</button>
+                </div>
+            </div>
             <div class="tool-group sculpt-brushes" role="group" aria-label="Herramientas de arcilla">
               <button id="sculpt-add" data-clay-tool="add" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 3c5 0 9 3 9 8s-3 8-8 9-9-1-10-6c-1-5 4-11 9-11Zm7 12h-6m3-3v6"/></svg>Añadir arcilla</button>
               <button id="sculpt-carve" data-clay-tool="carve" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m9 16 9-12 3 2-9 12-4 2 1-4ZM3 21h7"/></svg>Tallar</button>

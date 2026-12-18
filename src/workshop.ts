@@ -4,7 +4,7 @@ import { mountViewer, type Tool } from './viewer.ts';
 import { surfaceProvenance } from './provenance.ts';
 import { assemble } from './assembly.ts';
 import { artisticFusion } from './artistic-fusion.ts';
-import { booleanPieces, booleanResult, clonePieces, splitPiece } from './sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece } from './sculpt-operations.ts';
 import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
@@ -82,6 +82,7 @@ export function startWorkshop() {
   let comparing = false;
   let isolated = false;
   let tool: Tool = 'orbit';
+  let multiSelect = false;
   let navigating = false;
   let fusedSurface: Surface | undefined;
   let assembly: ReturnType<typeof assemble> | undefined;
@@ -160,13 +161,18 @@ export function startWorkshop() {
   const viewer = mountViewer(host, (id, additive = false) => {
     if (!individual() || editingFusion || booleanActive) return;
     clearPreview();
+    if (!id) {
+      if (multiSelect || additive) return;
+      setSelected([], null, true); isolated = false; refresh(); return;
+    }
+    additive = additive || (tool === 'select' && multiSelect);
     const ids = isBrush(tool) ? [id] : groupIds(id);
     const current = selections[participant];
     const next = additive
       ? ids.every(value => current.includes(value)) ? current.filter(value => !ids.includes(value)) : [...current, ...ids]
       : ids;
     setSelected(next, id, true);
-    if (!next.length) { isolated = false; tool = 'orbit'; }
+    if (!next.length) { isolated = false; if (tool !== 'select') tool = 'orbit'; }
     refresh();
   }, register);
 
@@ -210,6 +216,11 @@ export function startWorkshop() {
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
     quickTools.update();
+    get('sculpt-selection-bar').hidden = !individual();
+    const canSelect = individual() && !cutActive && !booleanActive && !pendingBase;
+    button('sculpt-select').disabled = button('sculpt-multi').disabled = !canSelect;
+    button('sculpt-select').setAttribute('aria-pressed', String(canSelect && tool === 'select' && !navigating));
+    button('sculpt-multi').setAttribute('aria-pressed', String(canSelect && tool === 'select' && multiSelect && !navigating));
     const editable = individual();
     const canSculpt = !booleanActive && !cutActive && (editingFusion || (editable && Boolean(selection[participant])));
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
@@ -228,11 +239,11 @@ export function startWorkshop() {
     get('fusion-radius-field').hidden = !hasBrush || !editingFusion;
     get('clay-settings').hidden = !hasBrush;
     get('camera-hint').hidden = !(editable || editingFusion);
-    const labels: Record<Tool, string> = { orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
+    const labels: Record<Tool, string> = { select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
       rotate: 'Girando pieza', scale: 'Escalando pieza', add: 'Editando arcilla', carve: 'Tallando',
       smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', place: 'Colocando figura' };
     get('interaction-mode').textContent = cutActive ? 'Vista previa del corte' : booleanActive ? 'Vista previa de la operación' :
-      navigating || (!canSculpt && currentTool !== 'place') ? labels.orbit : labels[currentTool];
+      navigating || (!canSculpt && currentTool !== 'place' && currentTool !== 'select') ? labels.orbit : labels[currentTool];
   }
 
   function showToolbarOnMobile() {
@@ -433,7 +444,12 @@ export function startWorkshop() {
 
   function editablePose() {
     const piece = selectedPiece();
-    if (!piece || selections[participant].length !== 1) return;
+    if (!piece) return;
+    const selected = selectedPieces();
+    if (selected.length > 1) {
+      if (tool !== 'translate') return;
+      return {pieces: selected, key: 'position' as const, values: [0,1,2].map(axis => selected.reduce((sum, item) => sum + item.position[axis], 0) / selected.length) as XYZ, min: -30, max: 30, factor: 1};
+    }
     switch (tool) {
       case 'translate': return {piece, key: 'position' as const, values: piece.position, min: -30, max: 30, factor: 1};
       case 'rotate': return {piece, key: 'rotation' as const, values: piece.rotation, min: -180, max: 180, factor: 180 / Math.PI};
@@ -444,6 +460,7 @@ export function startWorkshop() {
     const pose = editablePose();
     get('pose-inputs').hidden = !pose || cutActive || booleanActive;
     if (!pose) return;
+    get('pose-caption').textContent = 'pieces' in pose ? 'Centro del conjunto' : 'Transformación de pieza';
     poseInputs.forEach((field, i) => {
       field.min = String(pose.min);
       field.max = String(pose.max);
@@ -456,14 +473,17 @@ export function startWorkshop() {
       if (!pose || !Number.isFinite(field.valueAsNumber)) { syncPoseInputs(); return; }
       const value = Math.max(pose.min, Math.min(pose.max, field.valueAsNumber)) / pose.factor;
       if (value === pose.values[i]) return;
-      pose.values[i] = value;
+      if ('pieces' in pose && pose.pieces) {
+        const delta = Math.max(-30 - Math.min(...pose.pieces.map(p => p.position[i])), Math.min(30 - Math.max(...pose.pieces.map(p => p.position[i])), value - pose.values[i]));
+        for (const piece of pose.pieces) piece.position[i] += delta;
+      } else pose.values[i] = value;
       register();
       refresh();
     };
   });
 
   function pieceLabel(piece: Piece, index: number) {
-    return piece.name || `${piece.grid ? 'Unión' : shapes[piece.shape]} ${index + 1}`;
+    return piece.name || `${piece.grid && !piece.baseSize ? 'Unión' : shapes[piece.shape]} ${index + 1}`;
   }
   function syncSelectionControls() {
     const id = selection[participant];
@@ -486,14 +506,20 @@ export function startWorkshop() {
     pieceName.disabled = !active || selected.length !== 1 || cutActive || booleanActive;
     const disabled = !individual() || booleanActive || cutActive;
     chooser.disabled = pieceList.disabled = !individual() || booleanActive || cutActive;
+    button('sculpt-select-all').disabled = disabled || Boolean(pendingBase) || !pieces[participant].length;
+    button('sculpt-clear-selection').disabled = disabled || Boolean(pendingBase) || !selected.length;
+    get('sculpt-selection-count').textContent = selected.length === 1 ? '1 pieza' : `${selected.length} piezas`;
+    const group = selected[0]?.group;
     button('copy-piece').disabled = !selected.length || disabled;
     button('paste-piece').disabled = !clipboard.length || disabled;
     button('duplicate-piece').disabled = !selected.length || disabled;
-    button('group-pieces').disabled = selected.length < 2 || disabled;
+    button('group-pieces').disabled = selected.length < 2 || disabled || Boolean(group && selected.every(piece => piece.group === group));
     button('ungroup-pieces').disabled = !selected.some(piece => piece.group) || disabled;
     button('export-selection').disabled = button('export-selection-stl').disabled = !selected.length || disabled;
     input('keep-cutters').disabled = select('boolean-mode').value !== 'difference';
     isolateToggle.disabled = removeButton.disabled = !id || disabled;
+    isolateToggle.textContent = isolated ? 'Mostrar todas' : selected.length > 1 ? 'Aislar selección' : 'Aislar pieza';
+    removeButton.textContent = selected.length > 1 ? 'Quitar selección' : 'Quitar pieza';
     isolateToggle.setAttribute('aria-pressed', String(isolated));
     saveButton.disabled = !pieces[participant].length;
     joinWorkshop.disabled = pieces[participant].length < 2 || disabled;
@@ -557,7 +583,7 @@ export function startWorkshop() {
     clearPreview();
     cancelPlacement();
     showResultPane('result');
-    tool = 'orbit';
+    tool = 'orbit'; multiSelect = false;
     useNavigation(false);
     status.textContent = pieces[id].length ? '' : 'Añade una figura o arcilla libre para empezar tu escultura.';
     refresh();
@@ -713,7 +739,8 @@ export function startWorkshop() {
     const ids = [...pieceList.selectedOptions].flatMap(option => groupIds(option.value));
     const newlySelected = ids.find(id => !selections[participant].includes(id));
     setSelected(ids, newlySelected ?? selection[participant], true);
-    if (!ids.length) { isolated = false; tool = 'orbit'; }
+    if (!ids.length) { isolated = false; tool = 'select'; }
+    else if (isBrush(tool) && ids.length > 1) tool = 'select';
     refresh();
   };
   pieceName.onchange = () => {
@@ -726,8 +753,30 @@ export function startWorkshop() {
   for (const btn of toolButtons) btn.onclick = () => {
     clearPreview(); cancelPlacement();
     tool = btn.dataset.tool as Tool;
+    setSelected(selections[participant].flatMap(groupIds), selection[participant], true);
     useNavigation(false); status.textContent = ''; refresh();
   };
+
+  function enterSelection(multiple: boolean) {
+    if (!individual() || cutActive || booleanActive || pendingBase) return;
+    tool = 'select'; multiSelect = multiple;
+    setSelected(selections[participant].flatMap(groupIds), selection[participant], true);
+    useNavigation(false); refresh();
+  }
+  function selectAll() {
+    if (!individual() || cutActive || booleanActive || pendingBase) return;
+    isolated = false;
+    setSelected(pieces[participant].map(piece => piece.id), selection[participant], true);
+    enterSelection(true);
+  }
+  function clearSelection() {
+    if (!individual() || cutActive || booleanActive || pendingBase) return;
+    setSelected([], null, true); isolated = false; enterSelection(false);
+  }
+  button('sculpt-select').onclick = () => enterSelection(false);
+  button('sculpt-multi').onclick = () => enterSelection(tool !== 'select' || !multiSelect);
+  button('sculpt-select-all').onclick = selectAll;
+  button('sculpt-clear-selection').onclick = clearSelection;
 
   function copySelection() {
     if (!individual() || cutActive || booleanActive || !selectedPieces().length) return;
@@ -740,7 +789,7 @@ export function startWorkshop() {
     const project = pieces[participant];
     if (project.length + source.length > pieceLimit) { status.textContent = 'El taller admite hasta 24 piezas.'; return; }
     try {
-      const copies = clonePieces(source, [.45, 0, 0]);
+      const copies = clonePieces(source, source.length > 1 ? groupCopyOffset(source, project) : [.45, 0, 0]);
       project.push(...copies);
       setSelected(copies.map(piece => piece.id));
       isolated = false; tool = 'translate'; useNavigation(false);
@@ -753,17 +802,21 @@ export function startWorkshop() {
   button('paste-piece').onclick = () => pastePieces(clipboard);
   button('duplicate-piece').onclick = () => pastePieces(selectedPieces());
   button('group-pieces').onclick = () => {
+    if (!individual() || cutActive || booleanActive || pendingBase) return;
+    setSelected(selections[participant].flatMap(groupIds), selection[participant], true);
     const selected = selectedPieces();
-    if (selected.length < 2) return;
+    if (selected.length < 2 || (selected[0].group && selected.every(piece => piece.group === selected[0].group))) return;
     const group = crypto.randomUUID();
     for (const piece of selected) piece.group = group;
-    register(); refresh();
+    if (!register()) return;
+    enterSelection(false);
     status.textContent = 'Grupo creado. Puedes transformar el conjunto o desagrupar para editar sus piezas.';
   };
   button('ungroup-pieces').onclick = () => {
     const included = new Set(selectedPieces().map(piece => piece.group).filter(Boolean));
     for (const piece of pieces[participant]) if (piece.group && included.has(piece.group)) delete piece.group;
-    register(); refresh();
+    if (!register()) return;
+    enterSelection(false);
     status.textContent = 'Piezas desagrupadas. Siguen siendo editables por separado.';
   };
 
@@ -881,16 +934,22 @@ export function startWorkshop() {
   document.addEventListener('keydown', event => {
     if (get('sculpt').hidden || event.defaultPrevented || event.repeat || event.altKey) return;
     const target = event.target;
-    if (target instanceof HTMLElement && (target.matches('input,textarea,select') || target.isContentEditable)) return;
+    if (target instanceof HTMLElement && (target.matches('input,textarea,select') || target.isContentEditable || (target !== document.body && !target.closest('#sculpt')))) return;
     if (event.key === 'Escape' && (pendingBase || booleanActive || cutActive)) {
       clearPreview(); cancelPlacement(); refresh(); status.textContent = 'Operación cancelada.';
       event.preventDefault(); return;
     }
+    if (event.key === 'Escape' && individual() && tool === 'select') { clearSelection(); event.preventDefault(); return; }
     if (!(event.ctrlKey || event.metaKey)) return;
+    if (!individual() || cutActive || booleanActive || pendingBase) {
+      if (!editingFusion) return;
+    }
     const key = event.key.toLowerCase();
     if (key === 'z' && (individual() || editingFusion)) { stepHistory(event.shiftKey); event.preventDefault(); }
     else if (key === 'y' && (individual() || editingFusion)) { stepHistory(true); event.preventDefault(); }
     else if (individual() && !cutActive && !booleanActive) {
+      if (key === 'a') { selectAll(); event.preventDefault(); }
+      if (key === 'g') { button(event.shiftKey ? 'ungroup-pieces' : 'group-pieces').click(); event.preventDefault(); }
       if (key === 'c' && selectedPieces().length) { copySelection(); event.preventDefault(); }
       if (key === 'v' && clipboard.length) { pastePieces(clipboard); event.preventDefault(); }
       if (key === 'd' && selectedPieces().length) { pastePieces(selectedPieces()); event.preventDefault(); }

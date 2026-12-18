@@ -4,6 +4,7 @@ const groups: Command[][] = [
   [{source: '#sculpt-add', label: 'Añadir arcilla', key: '1'}, {source: '#sculpt-carve', key: '2'},
    {source: '#sculpt-smooth', key: '3'}, {source: '#sculpt-pull', key: '4'},
    {source: '#sculpt-pinch', key: '5'}, {source: '#sculpt-flatten', key: '6'}],
+  [{source: '#sculpt-select', key: 'V'}, {source: '#sculpt-multi'}, {source: '#sculpt-select-all'}, {source: '#group-pieces'}, {source: '#ungroup-pieces'}],
   [{source: '[data-tool="translate"]', key: 'G'}, {source: '[data-tool="rotate"]', key: 'R'},
    {source: '[data-tool="scale"]', key: 'S'}, {source: '#navigate', label: 'Navegar', key: 'N'},
    {source: '#frame', key: 'F'}],
