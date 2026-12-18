@@ -31,7 +31,7 @@ npm run build
 ## Probar el taller
 
 - **Pintura**. Dibuja A y B con pincel, borrador, líneas, rectángulos, elipses, triángulos, bote de pintura y cuentagotas. Pulsa **Mezclar pinturas** para obtener un solo lienzo. Puedes suavizar el contorno y abrir el relieve 3D. El navegador guarda los dos lienzos editables.
-- **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras, selecciónalas y usa los controles de transformación o el pincel de arcilla. Cada taller mantiene sus propias piezas. Une figuras que se tocan para moldearlas como una sola pieza. Acerca o aleja con la rueda o los botones mientras usas arcilla o tallas.
+- **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras con dimensiones configurables o una base de arcilla libre. Selecciona piezas y usa los controles de transformación, los seis pinceles (añadir, tallar, alisar, estirar, pellizcar, aplanar), radio, intensidad, caída y simetría. Corta por planos locales, duplica o agrupa piezas y monta mediante unión, resta o intersección con vista previa. Cada taller mantiene sus propias piezas. Guarda componentes editables o exporta una selección conectada y válida a STL. Acerca o aleja con la rueda o los botones sin modificar la arcilla.
 - **Fusionar esculturas**. Ajusta la separación hasta unir ambas obras. Pulsa **Moldear unión** para añadir arcilla o tallar la fusión. Al terminar puedes redondearla y exportar la malla visible a STL si pasa las comprobaciones.
 - **Intercambiar**. Los talleres guardan borradores 3D en el navegador. También puedes enviar a otro participante el archivo editable descargado e importarlo en su taller A o B. La colaboración de este prototipo es por turnos o archivos.
 
@@ -39,7 +39,7 @@ npm run build
 
 En la prueba local, cada participante trabaja en A o B. Después de mezclar las pinturas o fusionar las esculturas, la galería reúne los dos aportes y la obra conjunta. En móvil, cambia entre las tres vistas con los botones de la galería. Usa **Editar A** o **Editar B** para regresar al aporte y volver a componer la obra.
 
-La [validación de la beta](docs/validation/beta.md) incluye el STL de prueba y evidencia del laminado.
+La [validación de la beta](docs/validation/beta.md) incluye el STL de prueba y evidencia del laminado. La [regresión del taller](docs/validation/sculpt-workshop-browser.md) y la [medición del motor](docs/validation/clay-engine.md) documentan esta iteración y sus límites.
 
 La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build` y publica `dist`.
 

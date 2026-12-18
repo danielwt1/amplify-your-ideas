@@ -5,6 +5,32 @@ const corners = [[0,0,0], [1,0,0], [1,1,0], [0,1,0], [0,0,1], [1,0,1], [1,1,1], 
 const tetrahedra = [[0,5,1,6], [0,1,2,6], [0,2,3,6], [0,3,7,6], [0,7,4,6], [0,4,5,6]] as const;
 const isovalue = 8;
 
+// The topology in each cell depends only on its eight above/below samples.
+// Compute once instead of allocating arrays/filtering six tetrahedra per
+// boundary cell, particularly useful at the finer clay resolution.
+type Edge = readonly [number, number];
+type CellTriangle = { edges: readonly [Edge, Edge, Edge]; inner: number; outer: number };
+const cellTriangles: CellTriangle[][] = Array.from({ length: 256 }, (_, mask) => {
+  const triangles: CellTriangle[] = [];
+  const edge = (a: number, b: number): Edge => [a, b];
+  for (const tetra of tetrahedra) {
+    const inside = tetra.filter(i => mask & (1 << i));
+    const outside = tetra.filter(i => !(mask & (1 << i)));
+    if (!inside.length || !outside.length) continue;
+    const push = (a: Edge, b: Edge, c: Edge) => triangles.push({ edges: [a,b,c], inner: inside[0], outer: outside[0] });
+    if (inside.length === 1 || outside.length === 1) {
+      const single = inside.length === 1 ? inside[0] : outside[0];
+      const face = inside.length === 1 ? outside : inside;
+      push(edge(single, face[0]), edge(single, face[1]), edge(single, face[2]));
+    } else {
+      const [i,j] = inside, [o,p] = outside;
+      const a = edge(i,o), b = edge(i,p), c = edge(j,p), d = edge(j,o);
+      push(a,b,c); push(a,c,d);
+    }
+  }
+  return triangles;
+});
+
 export function claySurface(volume: Volume): Surface {
   const { width, height, depth, cells } = volume;
   const row = width + 2, layer = row * (depth + 2);
@@ -30,13 +56,13 @@ export function claySurface(volume: Volume): Surface {
 
   for (let y = minY; y <= maxY; y++) for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) {
     const cell = y * layer + z * row + x;
-    let insideCount = 0;
+    let mask = 0;
     for (let i = 0; i < 8; i++) {
       ids[i] = cell + offsets[i];
       weights[i] = field[ids[i]];
-      insideCount += Number(weights[i] > isovalue);
+      if (weights[i] > isovalue) mask |= 1 << i;
     }
-    if (insideCount === 0 || insideCount === 8) continue;
+    if (mask === 0 || mask === 255) continue;
 
     const edgeVertex = (a: number, b: number) => {
       const low = Math.min(ids[a], ids[b]), high = Math.max(ids[a], ids[b]);
@@ -63,21 +89,8 @@ export function claySurface(volume: Volume): Surface {
       else indices.push(a, b, c);
     };
 
-    for (const tetra of tetrahedra) {
-      const inside = tetra.filter(i => weights[i] > isovalue);
-      const outside = tetra.filter(i => weights[i] < isovalue);
-      if (!inside.length || !outside.length) continue;
-      if (inside.length === 1 || outside.length === 1) {
-        const single = inside.length === 1 ? inside[0] : outside[0];
-        const face = inside.length === 1 ? outside : inside;
-        const [a,b,c] = face.map(corner => edgeVertex(single, corner));
-        triangle(a, b, c, inside[0], outside[0]);
-      } else {
-        const [i,j] = inside, [o,p] = outside;
-        const a = edgeVertex(i,o), b = edgeVertex(i,p), c = edgeVertex(j,p), d = edgeVertex(j,o);
-        triangle(a,b,c,i,o);
-        triangle(a,c,d,i,o);
-      }
+    for (const { edges: [a,b,c], inner, outer } of cellTriangles[mask]) {
+      triangle(edgeVertex(a[0],a[1]), edgeVertex(b[0],b[1]), edgeVertex(c[0],c[1]), inner, outer);
     }
   }
   return surface;

@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Browser regressions for the sculpture workshop (serve npm run preview separately).
+
+Requires Python Playwright and Pillow. Set SCULPT_BROWSER to a Chromium binary
+when the default Playwright installation is unavailable.
+"""
+import argparse
+import base64
+import io
+import json
+import os
+import struct
+from pathlib import Path
+
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+
+ORIGIN = os.environ.get("SCULPT_URL", "http://127.0.0.1:4196/")
+ARTIFACTS = os.environ.get("SCULPT_TEST_ARTIFACTS")
+CANVAS = "#viewer canvas"
+
+
+def click(page, selector):
+    node = page.locator(selector)
+    if not node.is_visible():
+        # Open the UI's collapsed native disclosure before driving its controls.
+        details = node.locator("xpath=ancestor::details[not(@open)]/summary")
+        if details.count():
+            for summary in details.all():
+                if summary.is_visible():
+                    summary.click()
+    expect(node).to_be_visible()
+    node.click()
+
+
+def reveal(page, selector):
+    node = page.locator(selector)
+    if not node.is_visible():
+        details = node.locator("xpath=ancestor::details[not(@open)]/summary")
+        for summary in details.all():
+            if summary.is_visible():
+                summary.click()
+    expect(node).to_be_visible()
+    return node
+
+
+def pieces(page, participant="A"):
+    return page.evaluate(
+        """key => JSON.parse(localStorage.getItem(key) || '{"pieces":[]}').pieces""",
+        f"shadowverse-sculptor-{participant}-v1",
+    )
+
+
+def piece(page, identifier):
+    return next(p for p in pieces(page) if p["id"] == identifier)
+
+
+def fusion(page):
+    return page.evaluate(
+        """() => JSON.parse(localStorage.getItem('shadowverse-sculpted-fusion-v1'))?.pieces"""
+    )
+
+
+def set_range(page, selector, value):
+    node = reveal(page, selector)
+    node.evaluate(
+        """(el, value) => {el.value=String(value); el.dispatchEvent(new Event('input',{bubbles:true}));
+            el.dispatchEvent(new Event('change',{bubbles:true}));}""",
+        value,
+    )
+
+
+def color(page, selector):
+    return page.locator(selector).evaluate(
+        "c=>[...c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data]"
+    )
+
+
+def canvas_image(page):
+    return Image.open(io.BytesIO(page.locator(CANVAS).screenshot())).convert("RGB")
+
+
+def clay_mask(image):
+    """Orange clay is visibly distinct from the gray-green ground grid."""
+    width, height = image.size
+    return [
+        (i % width, i // width)
+        for i, (r, g, b) in enumerate(image.getdata())
+        if r > g + 12 and r > b + 16 and r > 65
+    ]
+
+
+def assert_clay_visible(page):
+    image = canvas_image(page)
+    count = len(clay_mask(image))
+    assert count > 200, f"3D viewport looks empty ({count} clay-colored pixels)"
+    return count
+
+
+def draw_brush(page, variant=0):
+    # Derive gesture coordinates from projected clay (not a hard-coded viewport
+    # location), allowing for responsive controls and different camera framing.
+    canvas = page.locator(CANVAS)
+    canvas.scroll_into_view_if_needed()
+    img = canvas_image(page)
+    points = clay_mask(img)
+    assert len(points) > 200, "Cannot find clay to paint"
+    xs, ys = zip(*points)
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    width, height = max_x - min_x, max_y - min_y
+    img_w, img_h = img.size
+    box = canvas.bounding_box()
+    fx = box["width"] / img_w
+    fy = box["height"] / img_h
+    # Pick the actual visible surface closest to the desired start point.
+    want_x = min_x + width * (.39 + .08 * (variant % 3))
+    want_y = min_y + height * (.43 + .07 * (variant % 2))
+    sx, sy = min(points, key=lambda p: (p[0] - want_x) ** 2 + (p[1] - want_y) ** 2)
+    ex, ey = min(points, key=lambda p: (p[0] - sx - width * .18) ** 2 + (p[1] - sy - height * .09) ** 2)
+    page.mouse.move(box["x"] + sx * fx, box["y"] + sy * fy)
+    page.mouse.down()
+    page.mouse.move(box["x"] + ex * fx, box["y"] + ey * fy, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(150)
+
+
+def select_one(page, identifier):
+    page.locator("#piece").select_option(identifier)
+
+
+def select_many(page, identifiers):
+    reveal(page, "#piece-list").select_option(identifiers)
+
+
+def check_stl(download):
+    assert download.suggested_filename.endswith(".stl")
+    data = download.path().read_bytes()
+    assert len(data) > 84
+    triangles = struct.unpack_from("<I", data, 80)[0]
+    assert triangles > 0 and len(data) == 84 + 50 * triangles
+    return triangles
+
+
+def screenshot(page, name):
+    if ARTIFACTS:
+        path = Path(ARTIFACTS)
+        path.mkdir(exist_ok=True, parents=True)
+        page.screenshot(path=str(path / (name + ".png")), full_page=True)
+
+
+def regression(page, mobile=False):
+    page.goto(ORIGIN)
+    click(page, ".project-menu summary")
+    click(page, "#example")
+    click(page, "#join")
+    expect(page.locator("#mixed-painting")).to_be_visible()
+    assert color(page, "#canvas-a") == color(page, "#paint-preview-a")
+    assert color(page, "#canvas-b") == color(page, "#paint-preview-b")
+    assert color(page, "#mixed-painting")[3] == 255
+    if mobile:
+        click(page, "#composition [data-reveal-tab=a]")
+        expect(page.locator("#paint-preview-a")).to_be_visible()
+        expect(page.locator("#mixed-painting")).to_be_hidden()
+        click(page, "#composition [data-reveal-tab=result]")
+    click(page, "#show-relief")
+    expect(page.locator("#relief-viewer canvas")).to_be_visible()
+    click(page, "#show-relief")
+    click(page, "#sculpt-tab")
+    expect(page.locator(CANVAS)).to_be_visible()
+    click(page, '[data-shape="cylinder"]')
+    a = pieces(page)
+    assert len(a) == 1 and a[0]["shape"] == "cylinder"
+    click(page, "#work-b")
+    click(page, '[data-shape="sphere"]')
+    b = pieces(page, "B")
+    assert len(b) == 1 and b[0]["shape"] == "sphere"
+    click(page, "#combine")
+    expect(page.locator("#sculpt-result-title")).to_be_visible()
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    assert color(page, "#sculpt-preview-a") != [51, 40, 37, 255]
+    assert color(page, "#sculpt-preview-b") != [34, 54, 51, 255]
+    assert_clay_visible(page)
+    # Reproduction of #25: disjoint sources must remain visible, STL must not.
+    set_range(page, "#gap", 6)
+    expect(page.locator("#assembly-stl")).to_be_disabled()
+    invalid_pixels = assert_clay_visible(page)
+    assert pieces(page) == a and pieces(page, "B") == b
+    screenshot(page, f"fusion-invalid-{mobile}")
+    set_range(page, "#gap", 0)
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    assert_clay_visible(page)
+    with page.expect_download() as capture:
+        click(page, "#assembly-stl")
+    triangles = check_stl(capture.value)
+    if mobile:
+        click(page, "#sculpt-work [data-reveal-tab=b]")
+        expect(page.locator("#sculpt-preview-b")).to_be_visible()
+        expect(page.locator("#viewer")).to_be_hidden()
+        click(page, "#sculpt-work [data-reveal-tab=result]")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    screenshot(page, f"fusion-valid-{mobile}")
+    print(f"OK {'touch/390' if mobile else 'desktop'}: paint, relief, A/B, invalid sources ({invalid_pixels} px), valid STL ({triangles} triangles)", flush=True)
+
+
+def advanced(page):
+    page.goto(ORIGIN)
+    click(page, "#sculpt-tab")
+    expect(page.locator(CANVAS)).to_be_visible()
+    click(page, "#free-clay")
+    assert len(pieces(page)) == 1 and pieces(page)[0].get("clay")
+    first_id = pieces(page)[0]["id"]
+    initial = pieces(page)
+    # All brushes operate on the same editable geometry. Work on a roughened surface.
+    for i, tool in enumerate(["add", "carve", "smooth", "pull", "pinch", "flatten"]):
+        select_one(page, first_id)
+        click(page, "#frame")
+        click(page, "#front-view")
+        click(page, "#sculpt-" + tool)
+        expect(page.locator("#sculpt-" + tool)).to_have_attribute("aria-pressed", "true")
+        old = pieces(page)
+        draw_brush(page, i)
+        assert pieces(page) != old, f"{tool} did not change the saved geometry"
+    assert initial != pieces(page)
+    # Camera motion must not write geometry even while a brush is selected.
+    sculpted = pieces(page)
+    before_frame = canvas_image(page).tobytes()
+    click(page, "#navigate")
+    draw_brush(page)
+    assert pieces(page) == sculpted, "Camera navigation mutated the piece"
+    assert canvas_image(page).tobytes() != before_frame, "Camera gesture did not change view"
+    click(page, "#navigate")
+    click(page, "#frame")
+    click(page, "#sculpt-add")
+    reveal(page, "#clay-symmetry").select_option("x")
+    draw_brush(page, 2)
+    symmetric = pieces(page)
+    assert symmetric != sculpted, "Symmetry gesture did not produce material"
+    click(page, "#sculpt-undo")
+    assert pieces(page) == sculpted
+    click(page, "#sculpt-redo")
+    assert pieces(page) == symmetric
+    reveal(page, "#clay-symmetry").select_option("none")
+
+    # Copy/paste independent ids and mutable clay data, selecting the new copy.
+    original = piece(page, first_id)
+    click(page, "#copy-piece")
+    click(page, "#paste-piece")
+    assert len(pieces(page)) == 2
+    copied = next(p for p in pieces(page) if p["id"] != first_id)
+    clone_id = copied["id"]
+    assert copied.get("clay") == original.get("clay")
+    assert copied.get("grid") == original.get("grid")
+    assert copied["position"] != original["position"]
+    click(page, "#sculpt-undo")
+    assert len(pieces(page)) == 1
+    click(page, "#sculpt-redo")
+    assert {p["id"] for p in pieces(page)} == {first_id, clone_id}
+    select_one(page, clone_id)
+    click(page, "#isolate")
+    click(page, "#frame")
+    click(page, "#front-view")
+    click(page, "#sculpt-carve")
+    draw_brush(page)
+    assert piece(page, clone_id)["clay"] != copied["clay"]
+    assert piece(page, first_id) == original
+    click(page, "#isolate")
+    screenshot(page, "independent-copy")
+    select_many(page, [first_id, clone_id])
+    click(page, "#group-pieces")
+    grouped = pieces(page)
+    assert grouped[0].get("group") and grouped[0]["group"] == grouped[1]["group"]
+    click(page, "#sculpt-undo")
+    assert all(not p.get("group") for p in pieces(page))
+    click(page, "#sculpt-redo")
+    assert pieces(page) == grouped
+    select_many(page, [first_id, clone_id])
+    click(page, "#ungroup-pieces")
+    assert all(not p.get("group") for p in pieces(page))
+    select_one(page, clone_id)
+
+    # Cutting preview/cancel must not mutate original, confirm creates independent fragments.
+    prior_cut = pieces(page)
+    reveal(page, "#cut-axis").select_option("x")
+    set_range(page, "#cut-position", .5)
+    reveal(page, "#cut-keep").select_option("both")
+    click(page, "#cut-preview")
+    assert pieces(page) == prior_cut
+    screenshot(page, "cut-preview")
+    click(page, "#cut-cancel")
+    assert pieces(page) == prior_cut
+    click(page, "#cut-preview")
+    click(page, "#cut-confirm")
+    fragments = pieces(page)
+    new_parts = [p for p in fragments if p["id"] != first_id]
+    assert len(new_parts) >= 2 and clone_id not in {p["id"] for p in fragments}
+    assert len({p["id"] for p in fragments}) == len(fragments)
+    occupied = lambda p: sum(b.bit_count() for b in base64.b64decode(p["clay"]))
+    assert sum(occupied(p) for p in new_parts) == occupied(next(p for p in prior_cut if p["id"] == clone_id))
+    print(f"Cut preserved material in {len(new_parts)} connected fragments", flush=True)
+    assert piece(page, first_id) == original
+    click(page, "#sculpt-undo")
+    assert pieces(page) == prior_cut
+    click(page, "#sculpt-redo")
+    assert pieces(page) == fragments
+    page.reload()
+    click(page, "#sculpt-tab")
+    assert pieces(page) == fragments
+
+    # A clean separate project for robust overlapping boolean preview.
+    click(page, "#work-b")
+    click(page, '[data-shape="sphere"]')
+    click(page, '[data-shape="sphere"]')
+    overlap = pieces(page, "B")
+    assert len(overlap) == 2
+    select_many(page, [p["id"] for p in overlap])
+    reveal(page, "#boolean-mode").select_option("union")
+    click(page, "#boolean-preview")
+    assert pieces(page, "B") == overlap
+    click(page, "#boolean-cancel")
+    assert pieces(page, "B") == overlap
+    click(page, "#boolean-preview")
+    click(page, "#boolean-confirm")
+    joined = pieces(page, "B")
+    assert len(joined) == 1 and joined[0].get("clay")
+    click(page, "#sculpt-undo")
+    assert pieces(page, "B") == overlap
+    click(page, "#sculpt-redo")
+    assert pieces(page, "B") == joined
+    with page.expect_download() as capture:
+        click(page, "#export-selection-stl")
+    assert check_stl(capture.value) > 0
+    click(page, "#sculpt-undo")
+    select_many(page, [p["id"] for p in overlap])
+    reveal(page, "#boolean-mode").select_option("difference")
+    reveal(page, "#keep-cutters").check()
+    click(page, "#boolean-preview")
+    click(page, "#boolean-confirm")
+    cut_result = pieces(page, "B")
+    assert len(cut_result) == 2 and sum(p["id"] in {o["id"] for o in overlap} for p in cut_result) == 1
+    click(page, "#sculpt-undo")
+    assert pieces(page, "B") == overlap
+    select_many(page, [p["id"] for p in overlap])
+    reveal(page, "#boolean-mode").select_option("union")
+    click(page, "#boolean-preview")
+    click(page, "#boolean-confirm")
+    joined = pieces(page, "B")
+    click(page, "#combine")
+    expect(page.locator("#sculpt-result-title")).to_be_visible()
+    # Original contribution stays unchanged through preview/edit/invalid combinations.
+    assert pieces(page) == fragments and pieces(page, "B") == joined
+    print("OK advanced workshop: six brushes, camera/symmetry, undo/redo, independent copy, groups, cuts, boolean preview, storage", flush=True)
+
+
+def mobile_workshop(page):
+    page.goto(ORIGIN)
+    click(page, "#sculpt-tab")
+    click(page, "#free-clay")
+    assert len(pieces(page)) == 1
+    click(page, "#sculpt-add")
+    expect(page.locator("#sculpt-add")).to_have_attribute("aria-pressed", "true")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    canvas = page.locator(CANVAS)
+    canvas.scroll_into_view_if_needed()
+    click(page, "#frame")
+    click(page, "#front-view")
+    canvas.scroll_into_view_if_needed()
+    box = canvas.bounding_box()
+    old = pieces(page)
+    page.touchscreen.tap(box["x"] + box["width"] * .5, box["y"] + box["height"] * .5)
+    page.wait_for_timeout(100)
+    assert pieces(page) != old, "Touch on clay did not write geometry"
+    click(page, "#navigate")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    before = pieces(page)
+    click(page, "#zoom-in")
+    click(page, "#top-view")
+    assert pieces(page) == before
+    screenshot(page, "workshop-mobile")
+    print("OK touch: sculpt tap, camera/zoom/top view, no horizontal overflow", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile"], default="all")
+    args = parser.parse_args()
+    launch = {
+        "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
+    }
+    if os.environ.get("SCULPT_BROWSER"):
+        launch["executable_path"] = os.environ["SCULPT_BROWSER"]
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(**launch)
+        suites = []
+        if args.suite in ["all", "baseline"]:
+            suites.extend([("desktop A/B", lambda page: regression(page, False), False),
+                           ("mobile A/B", lambda page: regression(page, True), True)])
+        if args.suite in ["all", "advanced"]:
+            suites.append(("advanced", advanced, False))
+        if args.suite in ["all", "mobile"]:
+            suites.append(("mobile workshop", mobile_workshop, True))
+        failures = []
+        for name, test, mobile in suites:
+            page = browser.new_page(
+                viewport={"width": 390 if mobile else 1440, "height": 844 if mobile else 980},
+                has_touch=mobile, is_mobile=mobile, accept_downloads=True,
+            )
+            page.set_default_timeout(12000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            try:
+                test(page)
+                assert not errors, errors
+            except Exception as error:
+                screenshot(page, "failed-" + name.replace(" ", "-").replace("/", "-"))
+                status = page.locator("#sculpt-status").text_content()
+                failures.append((name, str(error), status, errors))
+                print("FAILED", name, repr(error), "status:", status, "page errors:", errors, flush=True)
+                import traceback
+                traceback.print_exc()
+            finally:
+                page.close()
+        browser.close()
+        if failures:
+            raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

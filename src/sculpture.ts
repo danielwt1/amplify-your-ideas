@@ -1,4 +1,4 @@
-import { voxelIndex, type Volume } from './geometry.ts';
+import { occupied, voxelIndex, type Volume } from './geometry.ts';
 
 export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone';
 export type XYZ = [number, number, number];
@@ -10,6 +10,8 @@ export type Piece = {
   position: XYZ;
   rotation: XYZ;
   scale: XYZ;
+  name?: string;
+  group?: string;
   clay?: Uint8Array;
   grid?: ClayGrid;
 };
@@ -57,15 +59,17 @@ export function clayVolume(cells: Uint8Array, grid = standardGrid): Volume {
 }
 
 export function joinedPiece(volume: Volume, origin: XYZ, pitch: number): Piece {
-  const padding = Math.ceil(.75 / pitch);
-  const dimensions: XYZ = [volume.width, volume.height, volume.depth].map(value => value + padding * 2) as XYZ;
+  const sourceDimensions: XYZ = [volume.width, volume.height, volume.depth];
+  if (sourceDimensions.some(value => value > maxGridAxis)) throw new Error('La unión supera el límite de detalle de arcilla.');
+  const padding = sourceDimensions.map(value => Math.min(Math.ceil(.75 / pitch), Math.floor((maxGridAxis - value) / 2))) as XYZ;
+  const dimensions = sourceDimensions.map((value, axis) => value + padding[axis] * 2) as XYZ;
   const center = origin.map((value, axis) => value + ([volume.width, volume.height, volume.depth][axis] * pitch) / 2) as XYZ;
   const clay = new Uint8Array(dimensions[0] * dimensions[1] * dimensions[2]);
   const grid: ClayGrid = { dimensions, origin: dimensions.map(value => -value * pitch / 2) as XYZ, pitch };
   const padded = clayVolume(clay, grid);
   for (let y = 0; y < volume.height; y++) for (let z = 0; z < volume.depth; z++) {
     const start = voxelIndex(volume, 0, y, z);
-    clay.set(volume.cells.subarray(start, start + volume.width), voxelIndex(padded, padding, y + padding, z + padding));
+    clay.set(volume.cells.subarray(start, start + volume.width), voxelIndex(padded, padding[0], y + padding[1], z + padding[2]));
   }
   return { ...newPiece('cube', 0), position: center, clay, grid };
 }
@@ -89,6 +93,239 @@ export function brushClay(cells: Uint8Array, center: XYZ, radius: number, add: b
     }
   }
   return changed;
+}
+
+/** Existing v1 occupancy with twice the linear resolution when starting a new shape.
+ * Keep the editable field separate from the derived render mesh. Sizes are chosen
+ * before insertion; large pieces use a coarser pitch instead of silently clipping.
+ */
+export const detailPitch = .05;
+const maxGridAxis = 128;
+export type ClayBrush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
+export type ClaySymmetry = 'none' | 'x' | 'y' | 'z';
+export type ClayBrushOptions = {
+  tool: ClayBrush;
+  radius: number;
+  strength: number;
+  falloff: number;
+  normal?: XYZ;
+  direction?: XYZ;
+  symmetry?: ClaySymmetry;
+};
+type Field = { grid: ClayGrid; clay: Uint8Array };
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const product = (values: XYZ) => values[0] * values[1] * values[2];
+const normalized = (v: XYZ | undefined, fallback: XYZ): XYZ => {
+  const length = v ? Math.hypot(...v) : 0;
+  return v && Number.isFinite(length) && length > 1e-8
+    ? v.map(value => value / length) as XYZ : fallback;
+};
+const defaultSize: Record<Shape, XYZ> = {
+  sphere: [1.5, 1.5, 1.5], cube: [1.4, 1.4, 1.4],
+  cylinder: [1.28, 1.4, 1.28], cone: [1.3, 1.4, 1.3],
+};
+
+function baseField(shape: Shape, size: XYZ): Field {
+  if (!size.every(value => Number.isFinite(value) && value >= .1 && value <= 16)) {
+    throw new Error('Las dimensiones de la arcilla deben estar entre 0,1 y 16.');
+  }
+  const pitch = Math.max(detailPitch, Math.max(...size) / (maxGridAxis - 18));
+  // Slight padding avoids a reallocation on the first brush stroke.
+  const dimensions = size.map(value => Math.min(maxGridAxis, Math.ceil(value / pitch) + 16)) as XYZ;
+  const grid = { dimensions, origin: dimensions.map(value => -value * pitch / 2) as XYZ, pitch };
+  const clay = new Uint8Array(product(dimensions));
+  let index = 0;
+  for (let y = 0; y < dimensions[1]; y++) {
+    const py = (grid.origin[1] + (y + .5) * pitch) * 2 / size[1];
+    for (let z = 0; z < dimensions[2]; z++) {
+      const pz = (grid.origin[2] + (z + .5) * pitch) * 2 / size[2];
+      for (let x = 0; x < dimensions[0]; x++, index++) {
+        const px = (grid.origin[0] + (x + .5) * pitch) * 2 / size[0];
+        const radial = px * px + pz * pz;
+        const coneRadius = (1 - py) / 2;
+        clay[index] = Number(shape === 'sphere' ? radial + py * py <= 1 :
+          shape === 'cube' ? Math.max(Math.abs(px), Math.abs(py), Math.abs(pz)) <= 1 :
+          shape === 'cylinder' ? Math.abs(py) <= 1 && radial <= 1 :
+          Math.abs(py) <= 1 && radial <= coneRadius * coneRadius);
+      }
+    }
+  }
+  return { grid, clay };
+}
+
+export function makeClayBase(shape: Shape, existing: number, dimensions: XYZ = defaultSize[shape]): Piece {
+  const piece = newPiece(shape, existing);
+  piece.position[1] = dimensions[1] / 2;
+  return Object.assign(piece, baseField(shape, dimensions));
+}
+
+/** Convert old v1 brush data without resampling away occupied regions.
+ * Repeating cells preserves the old occupancy exactly, while subsequent edits use
+ * the finer lattice. Already editable joined pieces keep their original pitch.
+ */
+function editableField(piece: Piece): Field {
+  if (piece.clay && piece.grid) return { clay: piece.clay, grid: piece.grid };
+  if (!piece.clay) return baseField(piece.shape, defaultSize[piece.shape]);
+  const pitch = detailPitch;
+  const dimensions = standardGrid.dimensions.map(value => value * 2) as XYZ;
+  const clay = new Uint8Array(product(dimensions));
+  let index = 0;
+  for (let y = 0; y < dimensions[1]; y++)
+    for (let z = 0; z < dimensions[2]; z++)
+      for (let x = 0; x < dimensions[0]; x++, index++) {
+        clay[index] = piece.clay[((y >> 1) * resolution + (z >> 1)) * resolution + (x >> 1)];
+      }
+  return { grid: { dimensions, origin: [...standardGrid.origin], pitch }, clay };
+}
+
+/** Extend only as many cells as required for the gesture, conserving all existing
+ * occupied physical locations. A failed extension leaves the piece unchanged.
+ */
+function extendField(field: Field, min: XYZ, max: XYZ): Field {
+  const { grid, clay } = field;
+  const prefix = min.map((value, axis) => Math.max(0, Math.ceil((grid.origin[axis] - value) / grid.pitch))) as XYZ;
+  const suffix = max.map((value, axis) => Math.max(0, Math.ceil((value - grid.origin[axis]) / grid.pitch - grid.dimensions[axis]))) as XYZ;
+  if (![...prefix, ...suffix].some(Boolean)) return field;
+  const dimensions = grid.dimensions.map((value, axis) => value + prefix[axis] + suffix[axis]) as XYZ;
+  const origin = grid.origin.map((value, axis) => value - prefix[axis] * grid.pitch) as XYZ;
+  if (dimensions.some(value => value > maxGridAxis) || origin.some(value => Math.abs(value) > 160)) {
+    throw new Error('Alcanzaste el límite de volumen de esta pieza. Reduce el pincel o añade otra pieza.');
+  }
+  const expandedGrid = { dimensions, origin, pitch: grid.pitch };
+  const expanded = new Uint8Array(product(dimensions));
+  const target = clayVolume(expanded, expandedGrid);
+  const source = clayVolume(clay, grid);
+  for (let y = 0; y < source.height; y++) for (let z = 0; z < source.depth; z++) {
+    const row = voxelIndex(source, 0, y, z);
+    expanded.set(clay.subarray(row, row + source.width), voxelIndex(target, prefix[0], y + prefix[1], z + prefix[2]));
+  }
+  return { grid: expandedGrid, clay: expanded };
+}
+
+type Stamp = { point: XYZ; normal: XYZ; direction: XYZ };
+
+function influence(distance: number, radius: number, falloff: number): number {
+  const t = clamp(1 - distance / radius, 0, 1);
+  if (t <= 0) return 0;
+  if (falloff < .001) return 1;
+  const softness = clamp(t / falloff, 0, 1);
+  return softness * softness * (3 - 2 * softness);
+}
+
+function sampled(volume: Volume, grid: ClayGrid, x: number, y: number, z: number): number {
+  // Trilinear inverse sampling avoids directly moving voxels (which leaves
+  // holes for elongation and collisions for contraction).
+  x = (x - grid.origin[0]) / grid.pitch - .5;
+  y = (y - grid.origin[1]) / grid.pitch - .5;
+  z = (z - grid.origin[2]) / grid.pitch - .5;
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const dx = x - ix, dy = y - iy, dz = z - iz;
+  let result = 0;
+  for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) for (let i = 0; i < 2; i++) {
+    if (occupied(volume, ix + i, iy + j, iz + k))
+      result += (i ? dx : 1 - dx) * (j ? dy : 1 - dy) * (k ? dz : 1 - dz);
+  }
+  return result >= .5 ? 1 : 0;
+}
+
+/** Apply one local brush sample; return true only when occupancy changes.
+ * Old grids and buffers remain immutable so a gesture can restore its prior
+ * state. Symmetry uses the strongest overlapping stamp, never two passes over
+ * the same cells. The caller owns pointer interpolation and gesture history.
+ */
+export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOptions): boolean {
+  const { tool, radius } = options;
+  if (!center.every(Number.isFinite) || !Number.isFinite(radius) || radius <= 0 || radius > 16 ||
+      !Number.isFinite(options.strength) || !Number.isFinite(options.falloff)) {
+    throw new Error('Los parámetros del pincel no son válidos.');
+  }
+  const strength = clamp(options.strength, 0, 1);
+  const falloff = clamp(options.falloff, 0, 1);
+  if (!strength) return false;
+  let field = editableField(piece);
+  const normal = normalized(options.normal, [0, 0, 1]);
+  const direction = normalized(options.direction, normal);
+  const hasNormal = Boolean(options.normal);
+  const addOrCarve = tool === 'add' || tool === 'carve';
+  // A low intensity stamp penetrates a shallow cap; a hard full-intensity
+  // stamp uses its full spherical footprint. For a deposit on a work plane,
+  // no normal is required and intensity changes the deposit's radius.
+  const stampRadius = addOrCarve ? radius * (1 - falloff * .18) * (hasNormal ? 1 : .25 + strength * .75) : radius;
+  const offset = addOrCarve && hasNormal ? (tool === 'add' ? -1 : 1) * stampRadius * (1 - strength) : 0;
+  const point = center.map((value, axis) => value + normal[axis] * offset) as XYZ;
+  const stamps: Stamp[] = [{ point, normal, direction }];
+  const mirror = ['x', 'y', 'z'].indexOf(options.symmetry ?? 'none');
+  if (mirror >= 0) {
+    const reflect = (v: XYZ) => v.map((value, axis) => axis === mirror ? -value : value) as XYZ;
+    stamps.push({ point: reflect(point), normal: reflect(normal), direction: reflect(direction) });
+  }
+  const margin = stampRadius + field.grid.pitch;
+  const lower = [0, 1, 2].map(axis => Math.min(...stamps.map(stamp => stamp.point[axis])) - margin) as XYZ;
+  const upper = [0, 1, 2].map(axis => Math.max(...stamps.map(stamp => stamp.point[axis])) + margin) as XYZ;
+  if (tool !== 'carve') field = extendField(field, lower, upper);
+  const { grid, clay } = field;
+  const result = clay.slice();
+  const volume = clayVolume(clay, grid);
+  const min = lower.map((value, axis) => Math.max(0, Math.floor((value - grid.origin[axis]) / grid.pitch))) as XYZ;
+  const max = upper.map((value, axis) => Math.min(grid.dimensions[axis] - 1, Math.floor((value - grid.origin[axis]) / grid.pitch))) as XYZ;
+  let changed = false;
+  for (let y = min[1]; y <= max[1]; y++) for (let z = min[2]; z <= max[2]; z++) for (let x = min[0]; x <= max[0]; x++) {
+    const px = grid.origin[0] + (x + .5) * grid.pitch;
+    const py = grid.origin[1] + (y + .5) * grid.pitch;
+    const pz = grid.origin[2] + (z + .5) * grid.pitch;
+    const index = voxelIndex(volume, x, y, z);
+    let stamp = stamps[0], distance = Infinity;
+    for (const candidate of stamps) {
+      const squared = (px - candidate.point[0]) ** 2 + (py - candidate.point[1]) ** 2 + (pz - candidate.point[2]) ** 2;
+      if (squared < distance) { stamp = candidate; distance = squared; }
+    }
+    if (distance > stampRadius ** 2) continue;
+    const weight = influence(Math.sqrt(distance), stampRadius, falloff) * strength;
+    if (weight <= 0) continue;
+    let value = clay[index];
+    if (addOrCarve) {
+      value = Number(tool === 'add');
+    } else if (tool === 'smooth') {
+      // A weighted 3x3x3 neighborhood neutralizes peaks and cavities; exposure
+      // depends on stroke falloff and intensity and reads the original field.
+      let neighbors = 0, total = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const d = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+        if (!d) continue;
+        const w = 1 / d;
+        total += w;
+        if (occupied(volume, x + dx, y + dy, z + dz)) neighbors += w;
+      }
+      const average = neighbors / total;
+      const threshold = .5 + (1 - weight) * .44;
+      if (!value && average > threshold) value = 1;
+      else if (value && average < 1 - threshold) value = 0;
+    } else {
+      const [nx, ny, nz] = stamp.normal;
+      const rx = px - stamp.point[0], ry = py - stamp.point[1], rz = pz - stamp.point[2];
+      const height = rx * nx + ry * ny + rz * nz;
+      let dx = 0, dy = 0, dz = 0;
+      if (tool === 'pull') {
+        // A continuous local inverse warp stretched along the stroke direction.
+        [dx, dy, dz] = stamp.direction.map(v => -v * radius * .34 * weight);
+      } else if (tool === 'pinch') {
+        const amount = weight * .6;
+        dx = (rx - height * nx) * amount;
+        dy = (ry - height * ny) * amount;
+        dz = (rz - height * nz) * amount;
+      } else if (tool === 'flatten') {
+        const amount = height * weight * .72;
+        dx = nx * amount; dy = ny * amount; dz = nz * amount;
+      }
+      value = sampled(volume, grid, px + dx, py + dy, pz + dz);
+    }
+    if (value !== clay[index]) { result[index] = value; changed = true; }
+  }
+  if (!changed) return false;
+  if (!result.includes(1)) throw new Error('El pincel eliminaría toda la pieza. Reduce su tamaño o intensidad.');
+  piece.grid = grid;
+  piece.clay = result;
+  return true;
 }
 
 function encodeGridCells(cells: Uint8Array): string {
@@ -125,7 +362,7 @@ export const workshopFileLimit = 8_000_000;
 function decodeGrid(value: unknown): ClayGrid {
   if (!value || typeof value !== 'object') throw new Error('Unión inválida.');
   const { dimensions, origin, pitch } = value as Record<string, unknown>;
-  if (!triple(dimensions, 128, 1) || !dimensions.every(Number.isInteger) || !triple(origin, 160) ||
+  if (!triple(dimensions, maxGridAxis, 1) || !dimensions.every(Number.isInteger) || !triple(origin, 160) ||
       typeof pitch !== 'number' || !Number.isFinite(pitch) || pitch < .05 || pitch > 8) throw new Error('Unión inválida.');
   return { dimensions, origin, pitch };
 }
@@ -140,22 +377,25 @@ export function decodePieces(json: string): Piece[] {
   const identifiers = new Set<string>();
   return value.pieces.map((data: unknown) => {
     if (!data || typeof data !== 'object') throw new Error('Una pieza del archivo no es válida.');
-    const { id, shape, position, rotation, scale, clay, grid } = data as Record<string, unknown>;
+    const { id, shape, position, rotation, scale, clay, grid, name, group } = data as Record<string, unknown>;
     if (typeof id !== 'string' || !id || id.length > 80 || identifiers.has(id) ||
         typeof shape !== 'string' || !Object.hasOwn(shapes, shape) ||
         !triple(position, 40) || !triple(rotation, Math.PI * 8) || !triple(scale, 8, .1) ||
+        (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 80)) ||
+        (group !== undefined && (typeof group !== 'string' || !group.trim() || group.length > 80)) ||
         (grid !== undefined && typeof clay !== 'string') ||
         (grid === undefined && clay !== undefined && (typeof clay !== 'string' || clay.length !== cellCount ||
           /[^01]/.test(clay) || !clay.includes('1')))) {
       throw new Error('Una pieza del archivo no es válida.');
     }
     identifiers.add(id);
+    const metadata = { ...(typeof name === 'string' ? { name } : {}), ...(typeof group === 'string' ? { group } : {}) };
     if (grid !== undefined && typeof clay === 'string') {
-      const metadata = decodeGrid(grid);
-      return { id, shape: shape as Shape, position, rotation, scale, grid: metadata,
-        clay: decodeGridCells(clay, metadata.dimensions.reduce((product, value) => product * value, 1)) };
+      const decodedGrid = decodeGrid(grid);
+      return { id, shape: shape as Shape, position, rotation, scale, ...metadata, grid: decodedGrid,
+        clay: decodeGridCells(clay, decodedGrid.dimensions.reduce((product, value) => product * value, 1)) };
     }
-    return { id, shape: shape as Shape, position, rotation, scale,
+    return { id, shape: shape as Shape, position, rotation, scale, ...metadata,
       clay: typeof clay === 'string' ? Uint8Array.from(clay, Number) : undefined };
   });
 }
