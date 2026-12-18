@@ -2,6 +2,8 @@
 
 **AWS Amplify Your Ideas · Personal Expression · `#personal-expression`**
 
+La [visión del producto](PRODUCT-VISION.md) describe el alcance completo del juego. Esta especificación documenta el prototipo local de dos participantes.
+
 ## Experiencia
 
 Dos personas crean por separado y reúnen lo que hicieron al final. Cada modo tiene sus propios materiales y su propia obra final.
