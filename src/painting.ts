@@ -1,14 +1,16 @@
 import { MASK_SIZE, type Mask } from './geometry.ts';
 import { colorAt, fillRegion } from './paint-fill.ts';
-import { LayerHistory, layerLimit, moveLayer, newLayer, type PaintLayer, type PaintLayers } from './paint-layers.ts';
+import { decodeBlock, type Rect, type RegionEdit } from './paint-region.ts';
+import { LayerHistory, layerLimit, moveLayer, newLayer, type LayerHistoryArchive, type PaintLayer, type PaintLayers } from './paint-layers.ts';
 
 type Point = Readonly<{ x: number; y: number; pressure?: number }>;
 export type BrushStyle = "round" | "soft" | "pencil" | "marker";
 const shapeTools = ['line', 'rectangle', 'ellipse', 'triangle'] as const;
-export type PaintTool = 'brush' | 'eraser' | 'fill' | 'sample' | 'pan' | (typeof shapeTools)[number];
-type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number }>;
+export type PaintTool = 'brush' | 'eraser' | 'fill' | 'sample' | 'pan' | 'select' | (typeof shapeTools)[number];
+type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan' | 'select'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number }>;
 type PaintControls = Omit<Brush, 'tool'> & { tool: PaintTool };
 export type Stroke = Brush & { points: Point[] };
+export type PaintOperation = Stroke | RegionEdit;
 
 const CANVAS_SIZE = 512;
 
@@ -38,7 +40,7 @@ export class Painting {
     canvas.addEventListener('pointerdown', event => {
       if (event.button !== 0 || this.active) return;
       const settings = brush();
-      if (settings.tool === 'pan') return;
+      if (settings.tool === 'pan' || settings.tool === 'select') return;
       const point = this.toCanvas(event);
       if (settings.tool === 'sample') {
         const pixel = this.display.getImageData(this.pixel(point.x), this.pixel(point.y), 1, 1);
@@ -125,14 +127,16 @@ export class Painting {
   undo(): void { if (!this.active && this.history.undo()) this.rebuild(); }
   redo(): void { if (!this.active && this.history.redo()) this.rebuild(); }
 
-  private commit(stroke: Stroke): void {
+  private commit(stroke: PaintOperation): void {
     this.history.record({...this.state, layers:this.state.layers.map(layer=>layer.id===this.state.active ? {...layer,strokes:[...layer.strokes,stroke]} : layer)});
   }
 
-  exportStrokes(): readonly Stroke[] { return this.state.layers.flatMap(layer=>layer.strokes); }
+  exportStrokes(): readonly PaintOperation[] { return this.state.layers.flatMap(layer=>layer.strokes); }
   exportLayers(): PaintLayers { return this.state; }
+  exportHistory(): LayerHistoryArchive { return this.history.archive(); }
+  restoreHistory(archive: LayerHistoryArchive) { this.history.restoreArchive(archive); }
 
-  restore(strokes: Stroke[]): void {
+  restore(strokes: PaintOperation[]): void {
     const layer = {...this.layer,strokes};
     this.restoreLayers({active:layer.id,layers:[layer]});
   }
@@ -203,7 +207,40 @@ export class Painting {
     ctx.restore();
   }
 
-  private drawStroke(stroke: Stroke): void {
+  readRegion(rect: Rect): ImageData {
+    return this.context.getImageData(rect.x,rect.y,rect.width,rect.height);
+  }
+
+  get editable(): boolean { return !this.active && !this.layer.locked && this.layer.visible; }
+
+  applyRegion(edit: RegionEdit): boolean {
+    if(!this.editable)return false;
+    this.drawRegion(edit);
+    this.commit(edit);
+    this.compositeLayers();
+    return true;
+  }
+
+  private drawRegion(edit: RegionEdit) {
+    const {source,placement,mode}=edit;
+    const image=mode==='paste' && edit.pixels
+      ? new ImageData(new Uint8ClampedArray(decodeBlock(edit.pixels)),source.width,source.height)
+      : this.readRegion(source);
+    const block=document.createElement('canvas');
+    block.width=source.width;block.height=source.height;
+    block.getContext('2d')!.putImageData(image,0,0);
+    const ctx=this.context;
+    ctx.save();
+    ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+    if(mode==='move')ctx.clearRect(source.x,source.y,source.width,source.height);
+    ctx.translate(placement.x,placement.y);ctx.rotate(placement.angle*Math.PI/180);ctx.scale(placement.scale,placement.scale);
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.drawImage(block,-source.width/2,-source.height/2);
+    ctx.restore();
+  }
+
+  private drawStroke(stroke: PaintOperation): void {
+    if (stroke.tool==='region') { this.drawRegion(stroke); return; }
     if (stroke.tool === 'fill') { this.fill(stroke); return; }
     if (this.isShape(stroke)) { this.drawShape(stroke); return; }
     if (stroke.style) {

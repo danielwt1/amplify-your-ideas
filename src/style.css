@@ -621,3 +621,30 @@ summary:hover { color: var(--text); }
   .paint-history #paint-layers { justify-self:center; }
   .paint-layer-panel { left:0; transform:none; }
 }
+
+/* Selection handles and preview belong to a separate, non-exported overlay. */
+#paint-select { width:var(--control); }
+#paint-select span { display:none; }
+#boards .paint-viewport { position:relative; }
+#boards canvas.selection-overlay { position:absolute;top:0;left:0;pointer-events:none;background:transparent;border:0;outline:none;z-index:1; }
+.paint-selection-options { display:flex;flex-wrap:wrap;align-items:center;gap:7px; }
+.paint-selection-options .tool-hint { font-size:12px; }
+.paint-selection-options .field input { width:90px; }
+.paint-selection-options output { min-width:35px;font-variant-numeric:tabular-nums; }
+#paint-region-apply:not(:disabled) { background:var(--action);color:var(--on-action); }
+@media(max-width:760px) {
+  #paint-select {width:44px;min-height:44px;}
+  .paint-selection-options {justify-content:center;}
+  .paint-selection-options .tool-hint {width:100%;text-align:center;}
+}
+@media(max-width:350px) {
+  .paint-tool-groups {flex-wrap:wrap;justify-content:center;}
+}
+
+.manual-placement-grid {display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:4px;align-items:center;margin:8px 0;}
+.manual-placement-grid label {display:grid;gap:2px;font-size:12px;color:var(--secondary);}
+.manual-placement-grid input {width:100%;min-width:0;padding:4px;}
+.manual-placement-grid > span {font-weight:600;}
+.manual-placement-grid > span:first-child {color:var(--player-a);}
+.manual-placement-grid > span:nth-child(5) {color:var(--player-b);}
+#assembly-reset-placement {width:100%;}

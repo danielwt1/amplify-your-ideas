@@ -1,11 +1,12 @@
-import type { BrushStyle, Stroke } from './painting.ts';
+import type { BrushStyle, PaintOperation, Stroke } from './painting.ts';
 
-import { layerLimit, type PaintLayers } from './paint-layers.ts';
+import { validRegionEdit } from './paint-region.ts';
+import { layerLimit, type LayerHistoryArchive, type PaintLayers } from './paint-layers.ts';
 
 export type PaintPreferences = { style: BrushStyle; opacity: number; smoothing: number; tolerance: number; width: number; color: string; recent: string[] };
 const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const inRange = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
-const isStyle = (v: unknown): v is BrushStyle => ['round','soft','pencil','marker'].includes(String(v));
+const isStyle = (v: unknown): v is BrushStyle => typeof v==='string' && ['round','soft','pencil','marker'].includes(v);
 function validPreferences(value: unknown): value is PaintPreferences {
   if (!value || typeof value !== 'object') return false;
   const p = value as Record<string, unknown>;
@@ -14,12 +15,13 @@ function validPreferences(value: unknown): value is PaintPreferences {
 }
 export type PaintingDraft = {
   version: 1;
-  canvases: [Stroke[], Stroke[]];
+  canvases: [PaintOperation[], PaintOperation[]];
   mixed: boolean;
   smooth: boolean;
   provenance?: boolean;
   preferences?: PaintPreferences;
   layerProjects?: [PaintLayers, PaintLayers];
+  histories?: [LayerHistoryArchive, LayerHistoryArchive];
   fusionMode?: 'creative' | 'original';
 };
 
@@ -40,6 +42,8 @@ function validStroke(value: unknown): value is Stroke {
     });
 }
 
+function validOperation(value: unknown): value is PaintOperation { return validStroke(value)||validRegionEdit(value); }
+
 function validLayerProject(value: unknown): value is PaintLayers {
   if (!value || typeof value !== 'object') return false;
   const {active,layers}=value as Record<string,unknown>;
@@ -49,24 +53,37 @@ function validLayerProject(value: unknown): value is PaintLayers {
     if (!layer || typeof layer!=='object' || typeof layer.id!=='string' || !layer.id || ids.has(layer.id) ||
         typeof layer.name!=='string' || layer.name.length>64 || typeof layer.visible!=='boolean' ||
         typeof layer.locked!=='boolean' || !inRange(layer.opacity,0,1) ||
-        !Array.isArray(layer.strokes) || !layer.strokes.every(validStroke)) return false;
+        !Array.isArray(layer.strokes) || !layer.strokes.every(validOperation)) return false;
     ids.add(layer.id);
   }
   return ids.has(active);
 }
 
+function validHistory(value:unknown): value is LayerHistoryArchive {
+  if(!value||typeof value!=='object')return false;
+  const archive=value as LayerHistoryArchive;
+  if(!Array.isArray(archive.operations)||!archive.operations.every(validOperation)||
+    !Array.isArray(archive.past)||!Array.isArray(archive.future)||archive.past.length+archive.future.length>30)return false;
+  return [...archive.past,...archive.future].every(state=>{
+    if(!state||!Array.isArray(state.layers)||state.layers.length>layerLimit)return false;
+    if(!state.layers.every(layer=>layer&&Array.isArray(layer.strokes)&&layer.strokes.every(index=>Number.isInteger(index)&&index>=0&&index<archive.operations.length)))return false;
+    return validLayerProject({...state,layers:state.layers.map(layer=>({...layer,strokes:layer.strokes.map(i=>archive.operations[i])}))});
+  });
+}
+
 export function decodePaintingDraft(raw: string): PaintingDraft {
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== 'object') throw new Error('Borrador de pintura inválido.');
-  const { version, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects } = value as Record<string, unknown>;
+  const { version, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects, histories } = value as Record<string, unknown>;
   if (version !== 1 || typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
     (provenance !== undefined && typeof provenance !== 'boolean') ||
     (fusionMode !== undefined && fusionMode !== 'creative' && fusionMode !== 'original') ||
     (preferences !== undefined && !validPreferences(preferences)) ||
+    (histories !== undefined && (!Array.isArray(histories)||histories.length!==2||!histories.every(validHistory))) ||
     (layerProjects !== undefined && (!Array.isArray(layerProjects) || layerProjects.length!==2 || !layerProjects.every(validLayerProject))) ||
     !Array.isArray(canvases) || canvases.length !== 2 ||
-    !canvases.every(canvas => Array.isArray(canvas) && canvas.every(validStroke))) {
+    !canvases.every(canvas => Array.isArray(canvas) && canvas.every(validOperation))) {
     throw new Error('Borrador de pintura inválido.');
   }
-  return { version, canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
+  return { version, canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
 }

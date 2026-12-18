@@ -1,6 +1,6 @@
 import { occupied, voxelIndex, type Volume } from './geometry.ts';
 
-export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone';
+export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone' | 'torus';
 export type XYZ = [number, number, number];
 export type Participant = 'A' | 'B';
 export type ClayGrid = { dimensions: XYZ; origin: XYZ; pitch: number };
@@ -17,7 +17,7 @@ export type Piece = {
   baseSize?: XYZ;
 };
 
-export const shapes: Record<Shape, string> = { sphere: 'Esfera', cube: 'Cubo', cylinder: 'Cilindro', cone: 'Cono' };
+export const shapes: Record<Shape, string> = { sphere: 'Esfera', cube: 'Cubo', cylinder: 'Cilindro', cone: 'Cono', torus:'Toroide' };
 export const resolution = 28;
 export const claySize = 2.8;
 const cellCount = resolution ** 3;
@@ -46,6 +46,7 @@ export function clayFrom(shape: Shape): Uint8Array {
         const occupied = shape === 'sphere' ? Math.hypot(px, py, pz) <= .75 :
           shape === 'cube' ? Math.max(Math.abs(px), Math.abs(py), Math.abs(pz)) <= .68 :
           shape === 'cylinder' ? Math.abs(py) <= .7 && r <= .64 :
+          shape === 'torus' ? Math.hypot(r/.7-.68,py/.5*.32)<=.32 :
           Math.abs(py) <= .7 && r <= .65 * (.7 - py) / 1.4;
         cells[index(x, y, z)] = Number(occupied);
       }
@@ -123,7 +124,7 @@ const normalized = (v: XYZ | undefined, fallback: XYZ): XYZ => {
 };
 const defaultSize: Record<Shape, XYZ> = {
   sphere: [1.5, 1.5, 1.5], cube: [1.4, 1.4, 1.4],
-  cylinder: [1.28, 1.4, 1.28], cone: [1.3, 1.4, 1.3],
+  cylinder: [1.28, 1.4, 1.28], cone: [1.3, 1.4, 1.3], torus:[1.4,1,1.4],
 };
 
 function baseField(shape: Shape, size: XYZ): Field {
@@ -147,6 +148,7 @@ function baseField(shape: Shape, size: XYZ): Field {
         clay[index] = Number(shape === 'sphere' ? radial + py * py <= 1 :
           shape === 'cube' ? Math.max(Math.abs(px), Math.abs(py), Math.abs(pz)) <= 1 :
           shape === 'cylinder' ? Math.abs(py) <= 1 && radial <= 1 :
+          shape === 'torus' ? Math.hypot(Math.sqrt(radial)-.68,py*.32)<=.32 :
           Math.abs(py) <= 1 && radial <= coneRadius * coneRadius);
       }
     }

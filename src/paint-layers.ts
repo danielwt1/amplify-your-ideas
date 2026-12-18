@@ -1,7 +1,9 @@
-import type { Stroke } from './painting.ts';
+import type { PaintOperation } from './painting.ts';
 
-export type PaintLayer = { id: string; name: string; visible: boolean; locked: boolean; opacity: number; strokes: Stroke[] };
+export type PaintLayer = { id: string; name: string; visible: boolean; locked: boolean; opacity: number; strokes: PaintOperation[] };
 export type PaintLayers = { active: string; layers: PaintLayer[] };
+export type LayerHistoryArchive={operations:PaintOperation[];past:ArchivedState[];future:ArchivedState[]};
+type ArchivedState={active:string;layers:(Omit<PaintLayer,'strokes'>&{strokes:number[]})[]};
 export const layerLimit = 12;
 export const newLayer = (name: string): PaintLayer => ({ id: crypto.randomUUID(), name, visible:true, locked:false, opacity:1, strokes:[] });
 
@@ -11,6 +13,19 @@ export class LayerHistory {
   private future: PaintLayers[] = [];
   private currentState: PaintLayers;
   constructor(state: PaintLayers) { this.currentState=state; }
+  archive():LayerHistoryArchive {
+    const operations:PaintOperation[]=[],indices=new Map<PaintOperation,number>();
+    const encode=(state:PaintLayers):ArchivedState=>({...state,layers:state.layers.map(layer=>({...layer,strokes:layer.strokes.map(operation=>{
+      let i=indices.get(operation);
+      if(i===undefined){i=operations.length;indices.set(operation,i);operations.push(operation);}
+      return i;
+    })}))});
+    return {operations,past:this.past.map(encode),future:this.future.map(encode)};
+  }
+  restoreArchive(archive:LayerHistoryArchive) {
+    const decode=(state:ArchivedState):PaintLayers=>({...state,layers:state.layers.map(layer=>({...layer,strokes:layer.strokes.map(i=>archive.operations[i])}))});
+    this.past=archive.past.map(decode);this.future=archive.future.map(decode);
+  }
   get current(): PaintLayers { return this.currentState; }
   replace(next: PaintLayers) { this.currentState=next; }
   record(next: PaintLayers) {

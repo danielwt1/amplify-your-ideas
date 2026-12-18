@@ -58,6 +58,7 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
       case 'cube': shape=new THREE.BoxGeometry(1,1,1);break;
       case 'cylinder': shape=new THREE.CylinderGeometry(.5,.5,1,64);break;
       case 'cone': shape=new THREE.ConeGeometry(.5,1,64);break;
+      case 'torus': shape=new THREE.TorusGeometry(.34,.16,32,64).rotateX(Math.PI/2).scale(1,1/.32,1);break;
     }
     return shape.scale(...exact);
   }

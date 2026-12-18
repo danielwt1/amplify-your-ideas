@@ -194,6 +194,24 @@ def regression(page, mobile=False):
     with page.expect_download() as capture:
         click(page, "#assembly-stl")
     triangles = check_stl(capture.value)
+    original_stl = capture.value.path().read_bytes()
+    reveal(page, "#assembly-b-y").fill("4")
+    reveal(page, "#assembly-b-y").press("Tab")
+    expect(page.locator("#assembly-stl")).to_be_disabled(timeout=30000)
+    assert_clay_visible(page)
+    assert pieces(page) == a and pieces(page, "B") == b
+    page.reload()
+    click(page, "#sculpt-tab")
+    click(page, "#combine")
+    expect(page.locator("#assembly-stl")).to_be_disabled(timeout=30000)
+    assert float(reveal(page, "#assembly-b-y").input_value()) == 4
+    assert_clay_visible(page)
+    click(page, "#assembly-reset-placement")
+    expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
+    with page.expect_download() as restored:
+        click(page, "#assembly-stl")
+    assert restored.value.path().read_bytes() == original_stl
+    assert pieces(page) == a and pieces(page, "B") == b
     if mobile:
         click(page, "#sculpt-work [data-reveal-tab=b]")
         expect(page.locator("#sculpt-preview-b")).to_be_visible()
@@ -265,6 +283,32 @@ def artistic_composition(page):
     assert page.locator("#sculpt-fusion-mode").input_value()=="organic"
     expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
     print("OK artistic fusion: reframe painting, remote inputs, hybrid balance, organic material, STL, edit and reload",flush=True)
+
+
+def ring_base(page):
+    page.goto(ORIGIN)
+    click(page, "#sculpt-tab")
+    reveal(page, "#base-size-x").fill("2")
+    reveal(page, "#base-size-y").fill(".8")
+    reveal(page, "#base-size-z").fill("2")
+    click(page, '[data-shape="torus"]')
+    original = pieces(page)
+    assert original[0]["shape"] == "torus" and original[0]["baseSize"] == [2,.8,2]
+    assert_clay_visible(page)
+    click(page, "#front-view")
+    click(page, "#sculpt-carve")
+    draw_brush(page)
+    edited = pieces(page)
+    assert edited != original
+    click(page, "#sculpt-undo")
+    assert pieces(page) == original
+    click(page, "#sculpt-redo")
+    assert pieces(page) == edited
+    page.reload()
+    click(page, "#sculpt-tab")
+    assert pieces(page) == edited
+    assert_clay_visible(page)
+    print("OK torus: custom dimensions, editable surface, undo/redo and reload",flush=True)
 
 
 def advanced(page):
@@ -678,7 +722,7 @@ def recognizable_fusion(page):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance", "recognizable"], default="all")
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance", "recognizable", "ring"], default="all")
     args = parser.parse_args()
     launch = {
         "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
@@ -703,6 +747,8 @@ def main():
             suites.extend([("provenance desktop", provenance, False), ("provenance mobile", provenance, True)])
         if args.suite in ["all", "recognizable"]:
             suites.extend([("recognizable desktop", recognizable_fusion, False), ("recognizable mobile", recognizable_fusion, True)])
+        if args.suite in ["all", "ring"]:
+            suites.append(("torus base", ring_base, False))
         failures = []
         for name, test, mobile in suites:
             page = browser.new_page(

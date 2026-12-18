@@ -40,6 +40,7 @@
             <button data-paint-tool="fill" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m3 11 9-9 8 8-9 9a2 2 0 0 1-3 0L3 14a2 2 0 0 1 0-3ZM4 11h15M19 16l-2 3a2 2 0 1 0 4 0z"/></svg><span>Bote de pintura</span></button>
             <button data-paint-tool="sample" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m9 15 7-7 2 2-7 7-5 2 3-4Zm7-7 2-3a2 2 0 1 1 3 3l-3 2M5 20l-2 1"/></svg><span>Cuentagotas</span></button>
           </div>
+          <button id="paint-select" data-paint-tool="select" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2"/><path d="m9 9 6 3-3 1-1 3Z"/></svg><span>Seleccionar región</span></button>
           <button id="paint-pan" data-paint-tool="pan" aria-pressed="false" title="Desplazar (H)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg><span>Desplazar</span></button>
           <button id="shape-picker" class="shape-picker" type="button" aria-expanded="false" aria-controls="shape-menu" aria-label="Figuras" title="Figuras"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/></svg><span aria-hidden="true">▾</span></button>
           <div id="shape-menu" class="tool-group paint-family shape-menu" role="group" aria-label="Figuras" hidden>
@@ -67,6 +68,15 @@
             </details>
             <label id="paint-solid-field" class="field" hidden><input id="solid-shapes" type="checkbox"> Figura rellena</label>
             <span id="paint-tool-hint" class="tool-hint" hidden>Toca un trazo para tomar su color.</span>
+          </div>
+          <div id="paint-selection-options" class="paint-selection-options" hidden>
+            <span id="paint-selection-hint" class="tool-hint">Arrastra sobre la capa activa para seleccionar.</span>
+            <div class="tool-group">
+              <button id="paint-region-copy" disabled>Copiar</button><button id="paint-region-paste" disabled>Pegar</button><button id="paint-region-duplicate" disabled>Duplicar</button>
+            </div>
+            <label class="field">Escala <input id="paint-region-scale" aria-label="Escala de selección" type="range" min="25" max="200" value="100" disabled><output id="paint-region-scale-value">100%</output></label>
+            <label class="field">Giro <input id="paint-region-angle" aria-label="Giro de selección" type="range" min="-180" max="180" value="0" disabled><output id="paint-region-angle-value">0°</output></label>
+            <div class="tool-group"><button id="paint-region-apply" disabled>Aplicar</button><button id="paint-region-cancel" disabled>Cancelar</button></div>
           </div>
           <div class="paint-history tool-group" role="group" aria-label="Historial y ejemplo">
             <div class="paint-zoom tool-group" role="group" aria-label="Zoom del lienzo activo"><button id="paint-zoom-out" aria-label="Alejar lienzo">−</button><button id="paint-zoom-reset" title="Restablecer zoom">100%</button><button id="paint-zoom-in" aria-label="Acercar lienzo">+</button></div>
@@ -213,6 +223,14 @@
             <label class="field" id="fusion-balance-field">Énfasis A/B <input id="fusion-balance" type="range" min=".2" max=".8" step=".05" value=".5"><output id="fusion-balance-value">1,00× / 1,00×</output></label>
             <label class="field" id="fusion-strength-field">Transición <input id="fusion-strength" type="range" min=".2" max="1" step=".05" value=".65"></label>
             <label class="field" id="gap-field" hidden>Separación <input id="gap" type="range" min="0" max="6" step=".1" value=".6"></label>
+            <details id="manual-placement" hidden>
+              <summary>Posición de aportes</summary>
+              <div class="manual-placement-grid">
+                <span>A</span><label>X <input id="assembly-a-x" type="number" min="-8" max="8" step=".1" value="0" aria-label="Desplazamiento A en X"></label><label>Y <input id="assembly-a-y" type="number" min="-8" max="8" step=".1" value="0" aria-label="Desplazamiento A en Y"></label><label>Z <input id="assembly-a-z" type="number" min="-8" max="8" step=".1" value="0" aria-label="Desplazamiento A en Z"></label>
+                <span>B</span><label>X <input id="assembly-b-x" type="number" min="-8" max="8" step=".1" value="0" aria-label="Desplazamiento B en X"></label><label>Y <input id="assembly-b-y" type="number" min="-8" max="8" step=".1" value="0" aria-label="Desplazamiento B en Y"></label><label>Z <input id="assembly-b-z" type="number" min="-8" max="8" step=".1" value="0" aria-label="Desplazamiento B en Z"></label>
+              </div>
+              <button id="assembly-reset-placement" type="button">Restablecer posiciones</button>
+            </details>
             <label class="field">Altura (mm) <input id="assembly-height" type="number" min="1" max="300" value="80" required></label>
             <label class="field" id="round-field" hidden><input id="round-sculpture" type="checkbox"> Redondear bordes</label>
             <label class="field"><input id="sculpt-provenance" type="checkbox" aria-describedby="sculpt-provenance-hint"> Ver aportes</label>
@@ -248,7 +266,7 @@
           <div id="sculpt-primitives" class="sculpt-primitives" role="group" aria-label="Añadir figura">
               <div class="button-grid primitive-grid">
                 <button data-shape="sphere"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Esfera</span></button><button data-shape="cube"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm-9 5 9 5 9-5m-9 5v10"/></svg><span>Cubo</span></button>
-                <button data-shape="cylinder"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5"/></svg><span>Cilindro</span></button><button data-shape="cone"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="M4 18 12 2l8 16M4 18c0-4 16-4 16 0s-16 4-16 0Z"/></svg><span>Cono</span></button>
+                <button data-shape="cylinder"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5"/></svg><span>Cilindro</span></button><button data-shape="cone"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="M4 18 12 2l8 16M4 18c0-4 16-4 16 0s-16 4-16 0Z"/></svg><span>Cono</span></button><button data-shape="torus"><svg aria-hidden="true" class="tool-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="7"/><ellipse cx="12" cy="12" rx="4" ry="2.8"/><path d="M2 12c0 6 20 6 20 0"/></svg><span>Toroide</span></button>
                 <button id="free-clay" title="Comenzar con arcilla libre"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 3c3-2 8 2 8 5 2 3 1 7-2 10-3 3-9 4-13 1-3-2-4-6-2-9 0-4 5-5 9-7zM7 12c1-2 3-3 5-3"/></svg><span>Arcilla libre</span></button>
               </div>
               <details id="base-setup" class="sculpt-options base-setup">

@@ -40,6 +40,11 @@ export function startWorkshop() {
   const symmetry = select('clay-symmetry');
   const navigation = button('navigate');
   const gap = input('gap');
+  const placementInputs={A:['x','y','z'].map(axis=>input('assembly-a-'+axis)),B:['x','y','z'].map(axis=>input('assembly-b-'+axis))};
+  const placementFields=[...placementInputs.A,...placementInputs.B];
+  const placementReset=button('assembly-reset-placement');
+  const assemblyFields=()=>[gap,roundSculpture,fusionMode,fusionBalance,fusionStrength,...placementFields,placementReset];
+  const placementOf=(owner:Participant):XYZ=>placementInputs[owner].map(field=>Math.max(-8,Math.min(8,Number.isFinite(field.valueAsNumber)?field.valueAsNumber:0))) as XYZ;
   const fusionMode = select('sculpt-fusion-mode');
   const fusionBalance = input('fusion-balance');
   const fusionStrength = input('fusion-strength');
@@ -98,6 +103,10 @@ export function startWorkshop() {
     if (raw) {
       const settings = JSON.parse(raw);
       if (typeof settings.gap === 'number' && Number.isFinite(settings.gap)) gap.value = String(settings.gap);
+      for(const owner of ['A','B'] as const) {
+        const pose=settings.placement?.[owner];
+        if(Array.isArray(pose)&&pose.length===3&&pose.every(Number.isFinite))placementInputs[owner].forEach((field,i)=>field.value=String(Math.max(-8,Math.min(8,pose[i]))));
+      }
       roundSculpture.checked = settings.rounded === true;
       sculptSources.checked = settings.provenance === true;
       if (['hybrid','organic','manual'].includes(settings.mode)) fusionMode.value = settings.mode;
@@ -298,7 +307,9 @@ export function startWorkshop() {
 
   function composedParts() {
     return participants.flatMap(owner => pieces[owner].map(piece => ({
-      participant: owner, piece, offset: (owner === 'A' ? -1 : 1) * gap.valueAsNumber / 2,
+      participant: owner,
+      piece:{...piece, position:piece.position.map((n,i)=>n+placementOf(owner)[i]) as XYZ},
+      offset: (owner === 'A' ? -1 : 1) * gap.valueAsNumber / 2,
     })));
   }
   function brushOptions() {
@@ -325,8 +336,8 @@ export function startWorkshop() {
     editFusion.disabled = true;
     editFusion.textContent = editedFusion ? 'Seguir moldeando unión' : 'Moldear unión';
     const mode = fusionModeValue();
-    for (const field of [gap, roundSculpture, fusionMode, fusionBalance, fusionStrength]) field.disabled = Boolean(editedFusion) || editingFusion;
-    get('gap-field').hidden = get('round-field').hidden = mode !== 'manual';
+    for (const field of assemblyFields()) field.disabled = Boolean(editedFusion) || editingFusion;
+    get('gap-field').hidden = get('round-field').hidden = get('manual-placement').hidden = mode !== 'manual';
     get('fusion-balance-field').hidden = mode !== 'hybrid';
     get('fusion-strength-field').hidden = mode === 'manual';
     get('fusion-balance-value').textContent = `${(1+(.5-fusionBalance.valueAsNumber)*.6).toFixed(2)}× / ${(1+(fusionBalance.valueAsNumber-.5)*.6).toFixed(2)}×`;
@@ -404,7 +415,7 @@ export function startWorkshop() {
       if (editingFusion && !editedFusion) {
         editingFusion = false;
         discardPendingFusion();
-        for (const field of [gap, roundSculpture, fusionMode, fusionBalance, fusionStrength]) field.disabled = false;
+        for (const field of assemblyFields()) field.disabled = false;
         syncViewerTools();
         editFusion.hidden = false;
         sculptSources.disabled = true; sourceLegend.hidden = true;
@@ -799,13 +810,18 @@ export function startWorkshop() {
 
   function saveAssemblySettings() {
     refreshFusion();
-    try { localStorage.setItem(settingsKey, JSON.stringify({gap: gap.valueAsNumber, rounded: roundSculpture.checked, provenance: sculptSources.checked, mode: fusionModeValue(), balance: fusionBalance.valueAsNumber, strength: fusionStrength.valueAsNumber})); }
+    try { localStorage.setItem(settingsKey, JSON.stringify({gap: gap.valueAsNumber, placement:{A:placementOf('A'),B:placementOf('B')}, rounded: roundSculpture.checked, provenance: sculptSources.checked, mode: fusionModeValue(), balance: fusionBalance.valueAsNumber, strength: fusionStrength.valueAsNumber})); }
     catch { status.textContent += ' No se pudieron guardar los ajustes en este navegador.'; }
   }
   function changedAssemblySettings() {
     if (!editedFusion) invalidateFusion();
     saveAssemblySettings();
   }
+  for(const field of placementFields) field.onchange=()=>{
+    if(!field.checkValidity()){field.reportValidity();return;}
+    changedAssemblySettings(); viewer.frame();
+  };
+  placementReset.onclick=()=>{placementFields.forEach(field=>field.value='0');changedAssemblySettings();viewer.frame();};
   gap.oninput = () => { if (!editedFusion) invalidateFusion(); refreshFusion(); };
   sculptSources.onchange = saveAssemblySettings;
   gap.onchange = roundSculpture.onchange = fusionBalance.onchange = fusionStrength.onchange = changedAssemblySettings;
