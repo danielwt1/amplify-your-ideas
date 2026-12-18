@@ -27,3 +27,14 @@ test('negative space and isolated cells have a closed, outward surface', () => {
   assert.ok(volume > 0);
   assert.deepEqual(claySurface({ width: 1, height: 1, depth: 1, cells: Uint8Array.of(0) }), { positions: [], indices: [] });
 });
+
+test('surface relaxation preserves mesh connectivity and limits displacement to half a voxel', async () => {
+  const {relaxClaySurface}=await import('../src/clay-surface.ts');
+  const original=claySurface(clayVolume(clayFrom('sphere')));
+  const relaxed=relaxClaySurface(original);
+  assert.deepEqual(relaxed.indices,original.indices);
+  assert.ok(checkSurface(relaxed));
+  assert.notDeepEqual(relaxed.positions,original.positions);
+  for(let i=0;i<original.positions.length;i+=3)
+    assert.ok(Math.hypot(...relaxed.positions.slice(i,i+3).map((p,j)=>p-original.positions[i+j]))<=.4500001);
+});

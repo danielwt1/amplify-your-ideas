@@ -445,3 +445,122 @@ summary:hover { color: var(--text); }
 @media (max-width: 760px) {
   .masthead .primary .tool-icon { display: none; }
 }
+
+/* Taller de arcilla: herramientas junto a la obra y operaciones de montaje en el inspector. */
+.studio-shell #sculpt :where(input, select) { min-width: 0; }
+.studio-shell #sculpt input[type="text"] {
+  width: 100%; color: var(--text); background: var(--desk);
+  border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 8px;
+}
+.studio-shell #sculpt :where(summary, input, select, button):focus-visible {
+  outline: 2px solid var(--focus-ring); outline-offset: 2px;
+}
+.sculpt-options { min-width: 0; }
+.sculpt-options summary { font-size: .86rem; font-weight: 600; overflow-wrap: anywhere; }
+.sculpt-options summary .tool-icon { vertical-align: -3px; margin-right: 3px; width: 17px; height: 17px; }
+.sculpt-options[open] summary { color: var(--text); }
+.studio-sidebar .sculpt-options, .studio-sidebar .file-menu { border-bottom: 1px solid var(--rule); }
+#piece-inspector .sculpt-options { margin-bottom: 8px; }
+#piece-inspector[hidden] ~ :is(#cut-controls, #boolean-controls) { display: none; }
+#piece-list { min-height: 100px; }
+#piece-list option { padding: 5px 3px; }
+#piece-list option:checked { background: var(--selected); color: var(--action); }
+.sculpt-form { padding: 0 6px 8px; display: grid; gap: 6px; min-width: 0; }
+.sculpt-form .field { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px; }
+.sculpt-form .field select { flex: 1 1 auto; min-width: 70px; max-width: 100%; }
+.sculpt-form .field input[type="range"] { width: 100%; }
+.sculpt-form .tool-hint, #piece-list-help { margin: 0 0 4px; font-size: 12px; line-height: 1.4; }
+.sculpt-action-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; align-items: stretch; }
+.studio-shell .sculpt-action-grid button { justify-content: flex-start; flex-wrap: wrap; font-size: 12px; padding: 5px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+.studio-shell .sculpt-action-grid .tool-icon { width: 16px; height: 16px; }
+.sculpt-action-grid :is(#cut-preview,#boolean-preview) { grid-column: 1 / -1; }
+.studio-shell .confirm-action { box-shadow: inset 0 -1px var(--action); color: var(--action); }
+.studio-shell #sculpt button[aria-pressed="true"]:disabled, .studio-shell #sculpt button:disabled:hover { background: transparent; box-shadow: none; cursor: not-allowed; }
+.sculpt-primitives { align-items: flex-start; }
+.sculpt-primitives .primitive-grid { flex-wrap: wrap; min-width: 0; }
+.sculpt-primitives .base-setup { max-width: 100%; }
+.base-setup .sculpt-form { padding-inline: 0; }
+.base-dimensions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.base-dimensions .field { align-items: center; flex-wrap: nowrap; justify-content: flex-start; }
+.base-dimensions input[type="number"] { width: 3.1rem; flex: 1; }
+.sculpt-primitives #free-clay { color: var(--action); }
+#sculpt-toolbar { align-items: center; gap: 4px 10px; margin-bottom: 0; }
+#sculpt-toolbar :is(.sculpt-brushes, .sculpt-history, .camera-controls) { gap: 2px; flex-wrap: wrap; }
+#sculpt-toolbar .sculpt-history { border-left: 1px solid var(--rule); padding-left: 8px; }
+#sculpt-toolbar .camera-controls { margin-left: auto; }
+#sculpt-toolbar .viewer-context { gap: 6px 14px; }
+#sculpt-toolbar .viewer-context :is(.field, .sculpt-options) { flex-shrink: 0; max-width: 100%; }
+.clay-settings summary { color: var(--secondary); padding-block: 5px; }
+.clay-settings[open] { flex: 1 1 100%; }
+.clay-settings-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 16px; padding: 0 8px 8px; }
+.clay-settings-fields .field { min-width: 0; }
+.clay-settings-fields input[type="range"] { width: 5rem; }
+.sculpt-work.has-reveal:not(.editing-fusion) .sculpt-history { display: none; }
+.sculpt-empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+.sculpt-empty-actions button { min-height: var(--control); }
+.studio-shell .studio:has(.sculpt-work:not(.has-reveal)) .viewer { height: clamp(300px,calc(100dvh - 260px),1000px); }
+@media (min-width: 761px) {
+  .studio-shell .studio { grid-template-columns: minmax(206px,240px) minmax(0,1fr); }
+}
+@media (max-width: 760px) {
+  .studio-shell .studio { grid-template-columns: minmax(0,1fr); }
+  .sculpt-primitives { justify-content: flex-start; gap: 2px 6px; }
+  .sculpt-primitives .primitive-grid { display: flex; flex-wrap: nowrap; overflow-x: auto; width: 100%; padding: 2px; scrollbar-width: thin; }
+  .sculpt-primitives .primitive-grid button { flex: 0 0 auto; }
+  .sculpt-primitives .base-setup { flex: 1 1 auto; }
+  .sculpt-primitives #join-workshop { margin-left: 0; font-size: 12px; }
+  #sculpt-toolbar { gap: 0 4px; padding: 2px; }
+  #sculpt-toolbar :is(.sculpt-brushes, .camera-controls) { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 3px 2px; min-width: 0; }
+  #sculpt-toolbar :is(.sculpt-brushes, .camera-controls) button { flex: 0 0 auto; }
+  #sculpt-toolbar .sculpt-history { border-left: 0; padding-left: 2px; flex: 1 1 auto; }
+  #sculpt-toolbar .camera-controls { margin-left: 0; }
+  #sculpt-toolbar .viewer-context { gap: 3px 8px; align-items: center; min-height: 28px; padding-inline: 4px; }
+  #sculpt-toolbar .viewer-context .field { flex-wrap: wrap; }
+  #sculpt-toolbar .viewer-context .field input[type="range"] { width: min(6rem,100%); }
+  .clay-settings summary { min-height: 32px; }
+  .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) .viewer { height: clamp(260px,45dvh,450px); }
+  .studio-sidebar .sculpt-action-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .sculpt-action-grid :is(#cut-preview,#boolean-preview) { grid-column: auto; }
+  .sculpt-form .field input[type="range"] { width: 7rem; }
+  #piece-list { min-height: 128px; }
+}
+
+/* Quick tools sit inside the creative viewport; right-drag is still camera orbit. */
+#quick-tools-trigger {
+  position: absolute; top: 10px; right: 10px; z-index: 3;
+  min-height: 34px; background: var(--surface); border: 1px solid var(--rule);
+  box-shadow: 0 2px 8px #0003; font-size: 13px;
+}
+#quick-tools {
+  position: fixed; z-index: 100; width: min(326px, calc(100vw - 16px));
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px;
+  max-height: calc(100dvh - 16px); overflow: auto; padding: 5px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--rule);
+  border-radius: 7px; box-shadow: 0 8px 32px #0009;
+}
+#quick-tools button { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; gap: 9px; padding: 4px 8px; border: 0; border-radius: 3px; font-size: 13px; background: transparent; text-align: left; }
+#quick-tools button:hover:not(:disabled) { background: var(--hover); }
+#quick-tools button[aria-pressed="true"] { background: var(--action); color: var(--desk); }
+#quick-tools button:disabled { opacity: .36; }
+#quick-tools kbd, #quick-tools-trigger kbd { margin-left: auto; font: 11px/1.4 system-ui,sans-serif; opacity: .72; color: inherit; }
+#quick-tools .quick-divider { grid-column: 1 / -1; border-top: 1px solid var(--rule); margin: 4px 3px; }
+#viewer canvas:focus-visible { outline: 1px solid var(--action); outline-offset: -2px; }
+@media (pointer: coarse) {
+  #quick-tools-trigger { min-height: 44px; }
+  #quick-tools button { min-height: 44px; }
+  #quick-tools-trigger kbd, #quick-tools kbd { display: none; }
+}
+
+#assembly .field { flex-wrap: wrap; max-width: 100%; }
+#assembly select { width: 100%; min-width: 0; }
+#fusion-balance-value { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Diagnostic overlay, separate from the artwork and its export. */
+.provenance-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem; padding: .55rem .1rem; font-size: .78rem; }
+.provenance-legend span { display: inline-flex; gap: .35rem; align-items: center; }
+.provenance-legend span::before { content: ''; width: .8rem; height: .8rem; border-radius: 2px; border: 1px solid #0003; background: var(--source-color); }
+.provenance-legend [data-source="a"] { --source-color: #379a89; }
+.provenance-legend [data-source="b"] { --source-color: #db7553; }
+.provenance-legend [data-source="shared"] { --source-color: #9170cb; }
+.provenance-legend [data-source="generated"] { --source-color: #e4b848; }
+.provenance-hint { font-size: .75rem; line-height: 1.4; margin: .15rem 0 .6rem; }

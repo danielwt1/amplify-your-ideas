@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {makeClayBase,pristineSize,encodePieces,decodePieces,joinedPiece} from '../src/sculpture.ts';
+import {fieldSource,primitiveDistance} from '../src/source-field.ts';
+import {artisticFusion} from '../src/artistic-fusion.ts';
+import {claySurface} from '../src/clay-surface.ts';
+import {checkSurface,stlOf} from '../src/mesh.ts';
+
+test('old pristine primitives recover analytic shape; edited material never gets replaced',()=>{
+  const p=makeClayBase('cone',0,[1.2,1.4,1.2]);
+  delete p.baseSize;
+  assert.ok(pristineSize(p)); assert.ok(fieldSource(p).analytic);
+  const original=encodePieces([p]);
+  const i=p.clay.findIndex(n=>n===1);
+  p.clay[i]=0;
+  assert.equal(pristineSize(p),undefined);
+  assert.equal(fieldSource(p).analytic,false);
+  assert.notEqual(encodePieces([p]),original);
+  assert.equal(pristineSize(decodePieces(encodePieces([p]))[0]),undefined);
+});
+
+test('continuous extraction reduces cone surface error relative to the binary mesher',()=>{
+  const size=[1.2,1.4,1.2], pitch=.05, dims=[30,34,30];
+  const v={width:dims[0],height:dims[1],depth:dims[2],cells:new Uint8Array(dims.reduce((a,b)=>a*b,1))};
+  const signed=new Float32Array(v.cells.length);
+  let i=0;
+  for(let y=0;y<v.height;y++) for(let z=0;z<v.depth;z++) for(let x=0;x<v.width;x++) {
+    const d=primitiveDistance('cone',size,(x+.5-v.width/2)*pitch,(y+.5-v.height/2)*pitch,(z+.5-v.depth/2)*pitch);
+    signed[i]=d;v.cells[i++]=Number(d<0);
+  }
+  const rough=claySurface(v),fine=claySurface(v,signed);
+  const error=s=>{let sum=0,n=0;for(let i=0;i<s.positions.length;i+=3){
+    const x=(s.positions[i]-v.width/2)*pitch,y=(s.positions[i+1]-v.height/2)*pitch,z=(s.positions[i+2]-v.depth/2)*pitch;
+    if(Math.abs(y)>.58)continue;
+    sum+=Math.abs(primitiveDistance('cone',size,x,y,z));n++;
+  }return sum/n;};
+  assert.ok(checkSurface(fine));
+  assert.ok(error(fine)<error(rough)*.35, JSON.stringify({fine:error(fine),rough:error(rough)}));
+});
+
+test('flattened cylinder and two cones: narrow seam, exact primitive detection and fine-grid reload',()=>{
+  const a=makeClayBase('cylinder',0,[2.1,1.4,1.3]);a.scale=[1,.2,1];
+  const b=makeClayBase('cone',0,[1,1.1,1]),c=makeClayBase('cone',0,[1.3,1.2,1.3]);
+  b.position=[0,1.1,0];c.position=[0,0,0];
+  const original=encodePieces([a,b,c]);
+  const f=artisticFusion([a],[b,c],'hybrid',.5,.65);
+  assert.equal(f.analyticCount,3);assert.equal(f.removed,0);
+  assert.ok(f.added/(f.contributionA+f.contributionB+f.shared)<.02);
+  assert.ok(f.seamWidth/4<.04);
+  assert.equal(f.components,1);assert.ok(checkSurface(f.surface));
+  const stl=new DataView(stlOf(f.surface,80));
+  for(let offset=84;offset<stl.byteLength;offset+=50) for(let j=0;j<12;j++) assert.ok(Number.isFinite(stl.getFloat32(offset+4*j,true)));
+  const editable=joinedPiece(f.volume,f.origin,f.pitch);
+  assert.deepEqual(decodePieces(encodePieces([editable]))[0].clay,editable.clay);
+  assert.equal(encodePieces([a,b,c]),original);
+});

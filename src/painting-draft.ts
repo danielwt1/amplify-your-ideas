@@ -5,6 +5,8 @@ export type PaintingDraft = {
   canvases: [Stroke[], Stroke[]];
   mixed: boolean;
   smooth: boolean;
+  provenance?: boolean;
+  fusionMode?: 'creative' | 'original';
 };
 
 function validStroke(value: unknown): value is Stroke {
@@ -25,11 +27,13 @@ function validStroke(value: unknown): value is Stroke {
 export function decodePaintingDraft(raw: string): PaintingDraft {
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== 'object') throw new Error('Borrador de pintura inválido.');
-  const { version, canvases, mixed, smooth } = value as Record<string, unknown>;
+  const { version, canvases, mixed, smooth, fusionMode, provenance } = value as Record<string, unknown>;
   if (version !== 1 || typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
+    (provenance !== undefined && typeof provenance !== 'boolean') ||
+    (fusionMode !== undefined && fusionMode !== 'creative' && fusionMode !== 'original') ||
     !Array.isArray(canvases) || canvases.length !== 2 ||
     !canvases.every(canvas => Array.isArray(canvas) && canvas.every(validStroke))) {
     throw new Error('Borrador de pintura inválido.');
   }
-  return { version, canvases: canvases as PaintingDraft['canvases'], mixed, smooth };
+  return { version, canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
 }
