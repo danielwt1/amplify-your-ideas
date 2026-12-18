@@ -31,6 +31,7 @@ let activePainting = 0;
 let paintTool: PaintTool = 'brush';
 
 const chooseButtons = ['select-a', 'select-b'].map(id => element<HTMLButtonElement>(id));
+const paintingBoards = [...document.querySelectorAll<HTMLElement>('#boards .board')];
 const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
   const canvas = element<HTMLCanvasElement>(id);
   canvas.addEventListener('pointerdown', () => selectPainting(index));
@@ -62,15 +63,21 @@ function selectPainting(index: number) {
   activePainting = index;
   chooseButtons.forEach((button, i) => {
     button.setAttribute('aria-pressed', String(i === index));
-    button.closest('figure')?.classList.toggle('selected', i === index);
+    paintingBoards[i].classList.toggle('selected', i === index);
   });
 }
 
 function selectTool(tool: PaintTool) {
   paintTool = tool;
   for (const button of paintTools) button.setAttribute('aria-pressed', String(button.dataset.paintTool === tool));
+  const closedShape = tool === 'rectangle' || tool === 'ellipse' || tool === 'triangle';
+  element('paint-color-field').hidden = tool === 'eraser' || tool === 'sample';
+  element('paint-width-field').hidden = tool === 'sample' || tool === 'fill' || (closedShape && solidShapes.checked);
+  element('paint-solid-field').hidden = !closedShape;
+  element('paint-tool-hint').hidden = tool !== 'sample';
 }
 for (const button of paintTools) button.onclick = () => selectTool(button.dataset.paintTool as PaintTool);
+solidShapes.onchange = () => selectTool(paintTool);
 
 function showMode(sculpting: boolean) {
   paint.hidden = sculpting;
@@ -101,6 +108,12 @@ function updateComposition() {
   merged.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), a.width, a.height), 0, 0);
   if (!relief.hidden) reliefViewer?.update(merged, false, smoothPaint.checked);
 }
+
+element('relief-zoom-in').onclick = () => reliefViewer?.zoom(.8);
+element('relief-zoom-out').onclick = () => reliefViewer?.zoom(1.25);
+element('relief-frame').onclick = () => reliefViewer?.frame();
+element('relief-front').onclick = () => reliefViewer?.frame('front');
+element('relief-side').onclick = () => reliefViewer?.frame('side');
 
 let openingRelief = false;
 reliefToggle.onclick = async () => {

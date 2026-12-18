@@ -78,3 +78,48 @@ figcaption { margin-bottom: .5rem; }
 .viewer { position: relative; }
 .brush-cursor { position: absolute; z-index: 1; pointer-events: none; border: 1px solid #ffead0; border-radius: 50%; box-shadow: 0 0 0 1px #25221f; transform: translate(-50%, -50%); }
 .camera-hint { color: var(--muted); font-size: .9rem; margin: .4rem 0 0; }
+
+/* Decision controls sit above the work they affect. */
+.paint-project-bar, .paint-options { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.paint-project-bar { margin-bottom: .65rem; }
+.segmented, .tool-group { display: flex; align-items: center; gap: .35rem; }
+.segmented { padding: .2rem; border: 1px solid var(--line); border-radius: .65rem; background: #202120; }
+.segmented button { border-color: transparent; }
+.paint-toolbar, .viewer-toolbar { border: 1px solid var(--line); border-radius: .65rem; padding: .45rem; background: #252625; }
+.paint-toolbar { margin-bottom: .75rem; }
+.paint-tool-groups { display: flex; flex-wrap: wrap; gap: .4rem .85rem; }
+.paint-tool-groups .tool-group + .tool-group { padding-left: .72rem; border-left: 1px solid var(--line); }
+.paint-options { margin-top: .4rem; padding-top: .38rem; border-top: 1px solid var(--line); }
+.tool-group button, .segmented button { min-height: 40px; padding: .38rem .65rem; }
+.tool-group button[aria-pressed="true"], .segmented button[aria-pressed="true"] { background: #403028; border-color: var(--accent); }
+.tool-hint { color: var(--muted); font-size: .875rem; }
+.viewer-toolbar { margin-bottom: .45rem; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; }
+.viewer-toolbar .tool-group { flex-wrap: wrap; }
+.camera-controls .icon-control { min-width: 40px; font-size: 1.2rem; line-height: 1; }
+.viewer-context { display: flex; align-items: center; gap: .35rem .65rem; flex-wrap: wrap; flex-basis: 100%; min-height: 1.65rem; }
+.mode-status { font-size: .85rem; color: #ffb597; font-weight: 650; }
+.viewer-context .field { font-size: .85rem; padding: 0; }
+.paint-options .field { padding: .15rem .35rem; }
+.paint-options input[type="range"] { max-width: 5rem; }
+
+@media (max-width: 760px) {
+  .studio .viewer { height: clamp(16rem, 65vw, 26rem); }
+  .viewer-toolbar .tool-group button, .segmented button { min-height: 44px; }
+  .viewer-toolbar .tool-group button { padding-inline: .5rem; }
+  .camera-controls .icon-control { min-width: 44px; }
+  #camera-hint { display: none; }
+}
+
+@media (max-width: 650px) {
+  main { margin-top: 1.4rem; }
+  .paint-project-bar .primary { padding-inline: .62rem; }
+  .paint-tool-groups { display: block; }
+  .paint-tool-groups .tool-group { overflow-x: auto; scrollbar-width: thin; padding-bottom: .2rem; }
+  .paint-tool-groups .tool-group + .tool-group { border-left: 0; padding-left: 0; }
+  .paint-tool-groups button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+  .paint-options { justify-content: flex-start; }
+  .paint-options .tool-group { flex-wrap: wrap; }
+  #boards { grid-template-columns: 1fr; }
+  #boards .board:not(.selected) { display: none; }
+  #boards figcaption { display: none; }
+}

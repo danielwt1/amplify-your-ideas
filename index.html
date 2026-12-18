@@ -17,27 +17,46 @@
   <main>
     <section id="paint">
       <div class="heading"><h1>Taller de pintura</h1><p>Dibuja dos obras y mezcla sus trazos en un solo lienzo.</p></div>
-      <div class="tools" aria-label="Herramientas de pintura">
-        <button id="brush" data-paint-tool="brush" aria-pressed="true">Pincel</button>
-        <button id="erase" data-paint-tool="eraser" aria-pressed="false">Borrador</button>
-        <button data-paint-tool="line" aria-pressed="false">Línea</button>
-        <button data-paint-tool="rectangle" aria-pressed="false">Rectángulo</button>
-        <button data-paint-tool="ellipse" aria-pressed="false">Elipse</button>
-        <button data-paint-tool="triangle" aria-pressed="false">Triángulo</button>
-        <button data-paint-tool="fill" aria-pressed="false">Bote de pintura</button>
-        <button data-paint-tool="sample" aria-pressed="false">Cuentagotas</button>
-        <label class="field">Color <input id="color" type="color" value="#3b4648"></label>
-        <label class="field">Grosor <input id="width" type="range" min="12" max="100" value="60"></label>
-        <label class="field"><input id="solid-shapes" type="checkbox"> Figura rellena</label>
-        <button id="undo">Deshacer</button>
-        <button id="redo">Rehacer</button>
-        <button id="example">Usar ejemplo</button>
+      <div class="paint-project-bar">
+        <div class="segmented" role="group" aria-label="Lienzo activo">
+          <button id="select-a" aria-pressed="true" aria-controls="canvas-a">Pintura A</button>
+          <button id="select-b" aria-pressed="false" aria-controls="canvas-b">Pintura B</button>
+        </div>
+        <button id="join" class="primary">Mezclar pinturas</button>
+      </div>
+      <div class="paint-toolbar" aria-label="Herramientas de pintura">
+        <div class="paint-tool-groups">
+          <div class="tool-group" role="group" aria-label="Trazos y color">
+            <button id="brush" data-paint-tool="brush" aria-pressed="true">Pincel</button>
+            <button id="erase" data-paint-tool="eraser" aria-pressed="false">Borrador</button>
+            <button data-paint-tool="fill" aria-pressed="false">Bote de pintura</button>
+            <button data-paint-tool="sample" aria-pressed="false">Cuentagotas</button>
+          </div>
+          <div class="tool-group" role="group" aria-label="Figuras">
+            <button data-paint-tool="line" aria-pressed="false">Línea</button>
+            <button data-paint-tool="rectangle" aria-pressed="false">Rectángulo</button>
+            <button data-paint-tool="ellipse" aria-pressed="false">Elipse</button>
+            <button data-paint-tool="triangle" aria-pressed="false">Triángulo</button>
+          </div>
+        </div>
+        <div class="paint-options">
+          <div class="tool-group" role="group" aria-label="Ajustes de la herramienta">
+            <label id="paint-color-field" class="field">Color <input id="color" type="color" value="#3b4648"></label>
+            <label id="paint-width-field" class="field">Grosor <input id="width" type="range" min="12" max="100" value="60"></label>
+            <label id="paint-solid-field" class="field" hidden><input id="solid-shapes" type="checkbox"> Figura rellena</label>
+            <span id="paint-tool-hint" class="tool-hint" hidden>Toca un trazo para tomar su color.</span>
+          </div>
+          <div class="tool-group" role="group" aria-label="Historial y ejemplo">
+            <button id="undo">Deshacer</button>
+            <button id="redo">Rehacer</button>
+            <button id="example">Usar ejemplo</button>
+          </div>
+        </div>
       </div>
       <div id="boards" class="boards">
-        <figure class="board selected"><figcaption><button id="select-a" aria-pressed="true">Pintura A</button></figcaption><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></figure>
-        <figure class="board"><figcaption><button id="select-b" aria-pressed="false">Pintura B</button></figcaption><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></figure>
+        <figure class="board selected"><figcaption>Lienzo A</figcaption><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></figure>
+        <figure class="board"><figcaption>Lienzo B</figcaption><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></figure>
       </div>
-      <div class="actions"><button id="join" class="primary">Mezclar pinturas</button></div>
       <p id="paint-status" class="status" role="status"></p>
       <section id="composition" hidden aria-labelledby="composition-title">
         <div class="composition-heading">
@@ -49,6 +68,15 @@
         </div>
         <figure class="board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas></figure>
         <section id="relief" hidden aria-label="Relieve de la pintura mezclada">
+          <div class="viewer-toolbar" role="group" aria-label="Cámara del relieve">
+            <div class="tool-group camera-controls">
+              <button id="relief-zoom-in" class="icon-control" aria-label="Acercar relieve" title="Acercar relieve">+</button>
+              <button id="relief-zoom-out" class="icon-control" aria-label="Alejar relieve" title="Alejar relieve">−</button>
+              <button id="relief-frame">Centrar</button>
+              <button id="relief-front">Frontal</button>
+              <button id="relief-side">Lateral</button>
+            </div>
+          </div>
           <div id="relief-viewer" class="viewer" aria-label="Visor del relieve 3D"></div>
           <p id="relief-status" class="status" role="status"></p>
         </section>
@@ -76,23 +104,18 @@
               <legend>Editar pieza</legend>
               <label class="piece-select">Pieza activa <select id="piece"></select></label>
               <div class="button-grid">
-                <button data-tool="orbit" aria-pressed="true">Orbitar</button>
                 <button data-tool="translate" aria-pressed="false">Mover</button>
                 <button data-tool="rotate" aria-pressed="false">Girar</button>
                 <button data-tool="scale" aria-pressed="false">Escalar</button>
-                <button data-tool="add" aria-pressed="false">Añadir arcilla</button>
-                <button data-tool="carve" aria-pressed="false">Tallar</button>
               </div>
               <div id="pose-inputs" class="pose-inputs" hidden>
                 <label class="field">X <input id="pose-x" type="number" step="0.1"></label>
                 <label class="field">Y <input id="pose-y" type="number" step="0.1"></label>
                 <label class="field">Z <input id="pose-z" type="number" step="0.1"></label>
               </div>
-              <label class="field">Tamaño <input id="clay-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
               <div class="button-grid">
                 <button id="isolate" aria-pressed="false">Aislar pieza</button>
                 <button id="remove-piece">Quitar pieza</button>
-                <button id="sculpt-undo">Deshacer</button>
               </div>
             </fieldset>
             <fieldset>
@@ -109,31 +132,31 @@
             <button id="edit-fusion">Moldear unión</button>
             <button id="reset-fusion" hidden>Restablecer unión</button>
             <button id="assembly-stl">Descargar STL</button>
-            <div id="fusion-tools" hidden>
-              <div class="button-grid">
-                <button data-fusion-tool="orbit" aria-pressed="false">Orbitar unión</button>
-                <button data-fusion-tool="add" aria-pressed="true">Añadir arcilla a la unión</button>
-                <button data-fusion-tool="carve" aria-pressed="false">Tallar unión</button>
-              </div>
-              <label class="field">Tamaño del pincel <input id="fusion-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
-              <button id="fusion-undo">Deshacer trazo</button>
-              <button id="finish-fusion">Terminar de moldear</button>
-            </div>
           </fieldset>
-          <fieldset>
-            <legend>Vista</legend>
-            <div class="button-grid">
-              <button id="zoom-in">Acercar</button>
-              <button id="zoom-out">Alejar</button>
+        </aside>
+        <div class="sculpt-work">
+          <div id="sculpt-toolbar" class="viewer-toolbar">
+            <div class="tool-group sculpt-brushes" role="group" aria-label="Herramientas de arcilla">
+              <button id="sculpt-add" aria-pressed="false" disabled>Añadir arcilla</button>
+              <button id="sculpt-carve" aria-pressed="false" disabled>Tallar</button>
+              <button id="sculpt-undo" disabled>Deshacer</button>
+              <button id="finish-fusion" hidden>Terminar de moldear</button>
+            </div>
+            <div class="tool-group camera-controls" role="group" aria-label="Cámara de escultura">
               <button id="navigate" aria-pressed="false">Navegar</button>
+              <button id="zoom-in" class="icon-control" aria-label="Acercar" title="Acercar">+</button>
+              <button id="zoom-out" class="icon-control" aria-label="Alejar" title="Alejar">−</button>
               <button id="frame">Centrar</button>
               <button id="front-view">Frontal</button>
               <button id="side-view">Lateral</button>
               <button id="compare" aria-pressed="false">Comparar A/B</button>
             </div>
-          </fieldset>
-        </aside>
-        <div class="sculpt-work">
+            <div class="viewer-context">
+              <span id="interaction-mode" class="mode-status" role="status">Moviendo cámara</span>
+              <label id="clay-radius-field" class="field" hidden>Tamaño del pincel <input id="clay-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
+              <label id="fusion-radius-field" class="field" hidden>Tamaño del pincel <input id="fusion-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
+            </div>
+          </div>
           <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div>
           <p id="sculpt-status" class="status" role="status"></p>
           <p id="camera-hint" class="camera-hint" hidden>Arrastra con el botón derecho para girar o pulsa Navegar. Usa la rueda para acercar y el botón central para desplazar.</p>
