@@ -30,9 +30,9 @@ npm run build
 
 ## Probar el taller
 
-- **Pintura**. Dibuja A y B y pulsa **Mezclar pinturas**. Puedes suavizar el contorno y abrir el relieve 3D. El navegador guarda los dos lienzos editables.
-- **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras, selecciónalas y usa los controles de transformación o el pincel de arcilla. Cada taller mantiene sus propias piezas.
-- **Fusionar esculturas**. Ajusta la separación hasta unir ambas obras. Puedes redondear los bordes y exportar la misma malla a STL cuando pase las comprobaciones.
+- **Pintura**. Dibuja A y B con pincel, borrador, líneas, rectángulos, elipses, triángulos, bote de pintura y cuentagotas. Pulsa **Mezclar pinturas** para obtener un solo lienzo. Puedes suavizar el contorno y abrir el relieve 3D. El navegador guarda los dos lienzos editables.
+- **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras, selecciónalas y usa los controles de transformación o el pincel de arcilla. Cada taller mantiene sus propias piezas. Une figuras que se tocan para moldearlas como una sola pieza. Acerca o aleja con la rueda o los botones mientras usas arcilla o tallas.
+- **Fusionar esculturas**. Ajusta la separación hasta unir ambas obras. Pulsa **Moldear unión** para añadir arcilla o tallar la fusión. Al terminar puedes redondearla y exportar la malla visible a STL si pasa las comprobaciones.
 - **Intercambiar**. Los talleres guardan borradores 3D en el navegador. También puedes enviar a otro participante el archivo editable descargado e importarlo en su taller A o B. La colaboración de este prototipo es por turnos o archivos.
 
 La [validación de la beta](docs/validation/beta.md) incluye el STL de prueba y evidencia del laminado.

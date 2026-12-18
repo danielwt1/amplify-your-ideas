@@ -1,6 +1,6 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
-import { Painting } from './painting.ts';
+import { Painting, type PaintTool } from './painting.ts';
 import { mixPaint, softenPaintEdges } from './composition.ts';
 import { decodePaintingDraft } from './painting-draft.ts';
 import type { createRelief } from './relief.ts';
@@ -15,8 +15,8 @@ const paint = element('paint');
 const sculpt = element('sculpt');
 const paintTab = element<HTMLButtonElement>('paint-tab');
 const sculptTab = element<HTMLButtonElement>('sculpt-tab');
-const brushButton = element<HTMLButtonElement>('brush');
-const eraserButton = element<HTMLButtonElement>('erase');
+const paintTools = [...document.querySelectorAll<HTMLButtonElement>('[data-paint-tool]')];
+const solidShapes = element<HTMLInputElement>('solid-shapes');
 const brushWidth = element<HTMLInputElement>('width');
 const color = element<HTMLInputElement>('color');
 const paintStatus = element('paint-status');
@@ -28,14 +28,21 @@ const paintDraftKey = 'shadowverse-painting-draft-v1';
 const reliefToggle = element<HTMLButtonElement>('show-relief');
 let reliefViewer: ReturnType<typeof createRelief> | undefined;
 let activePainting = 0;
-let eraser = false;
+let paintTool: PaintTool = 'brush';
 
 const chooseButtons = ['select-a', 'select-b'].map(id => element<HTMLButtonElement>(id));
 const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
   const canvas = element<HTMLCanvasElement>(id);
   canvas.addEventListener('pointerdown', () => selectPainting(index));
   chooseButtons[index].onclick = () => selectPainting(index);
-  return new Painting(canvas, () => ({ color: color.value, width: brushWidth.valueAsNumber, eraser }), onPaintingChange);
+  return new Painting(canvas, () => ({
+    color: color.value, width: brushWidth.valueAsNumber, eraser: paintTool === 'eraser',
+    tool: paintTool, solid: solidShapes.checked,
+  }), onPaintingChange, sampled => {
+    color.value = sampled;
+    selectTool('brush');
+    paintStatus.textContent = `Color seleccionado: ${sampled}.`;
+  });
 });
 
 function savePaintingDraft() {
@@ -59,13 +66,11 @@ function selectPainting(index: number) {
   });
 }
 
-function selectTool(useEraser: boolean) {
-  eraser = useEraser;
-  brushButton.setAttribute('aria-pressed', String(!eraser));
-  eraserButton.setAttribute('aria-pressed', String(eraser));
+function selectTool(tool: PaintTool) {
+  paintTool = tool;
+  for (const button of paintTools) button.setAttribute('aria-pressed', String(button.dataset.paintTool === tool));
 }
-brushButton.onclick = () => selectTool(false);
-eraserButton.onclick = () => selectTool(true);
+for (const button of paintTools) button.onclick = () => selectTool(button.dataset.paintTool as PaintTool);
 
 function showMode(sculpting: boolean) {
   paint.hidden = sculpting;
@@ -127,6 +132,10 @@ function missingPainting(masks: Mask[]): string | undefined {
 
 element('undo').onclick = () => {
   paintings[activePainting].undo();
+  onPaintingChange();
+};
+element('redo').onclick = () => {
+  paintings[activePainting].redo();
   onPaintingChange();
 };
 element('join').onclick = () => {

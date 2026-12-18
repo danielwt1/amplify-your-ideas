@@ -1,7 +1,8 @@
-import { decodePieces, encodePieces, newPiece, pieceLimit, shapes, type Participant, type Piece, type Shape } from './sculpture.ts';
+import { clayVolume, decodePieces, encodePieces, joinedPiece, newPiece, pieceLimit, shapes, workshopFileLimit, type Participant, type Piece, type Shape } from './sculpture.ts';
 import { mountViewer, type Tool } from './viewer.ts';
 import { assemble } from './assembly.ts';
-import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
+import { countComponents } from './geometry.ts';
+import { checkSurface, roundSurface, stlOf, surfaceOf, type Surface } from './mesh.ts';
 
 export function startWorkshop() {
   function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
@@ -19,6 +20,12 @@ export function startWorkshop() {
   const stlButton = get<HTMLButtonElement>('assembly-stl');
   const roundSculpture = get<HTMLInputElement>('round-sculpture');
   const settingsKey = 'shadowverse-assembly-settings-v1';
+  const fusionDraftKey = 'shadowverse-sculpted-fusion-v1';
+  const fusionRadius = get<HTMLInputElement>('fusion-radius');
+  const editFusion = get<HTMLButtonElement>('edit-fusion');
+  const fusionUndo = get<HTMLButtonElement>('fusion-undo');
+  const fusionTools = [...document.querySelectorAll<HTMLButtonElement>('[data-fusion-tool]')];
+  const joinWorkshop = get<HTMLButtonElement>('join-workshop');
   const poseInputs = ['pose-x', 'pose-y', 'pose-z'].map(id => get<HTMLInputElement>(id));
   const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
   const shapeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shape]')];
@@ -33,6 +40,11 @@ export function startWorkshop() {
   let isolated = false;
   let tool: Tool = 'orbit';
   let fusedSurface: Surface | undefined;
+  let assembly: ReturnType<typeof assemble> | undefined;
+  let editedFusion: Piece | undefined;
+  let editingFusion = false;
+  let fusionTool: Tool = 'add';
+  const fusionHistory: Array<() => void> = [];
 
   try {
     const raw = localStorage.getItem(settingsKey);
@@ -49,7 +61,12 @@ export function startWorkshop() {
       if (value) pieces[id] = decodePieces(value);
     } catch { status.textContent = 'No se pudo recuperar uno de los borradores locales.'; }
   }
+  try {
+    const raw = localStorage.getItem(fusionDraftKey);
+    if (raw) editedFusion = decodePieces(raw)[0];
+  } catch { status.textContent = 'No se pudo recuperar el borrador de la unión.'; }
   const viewer = mountViewer(host, id => {
+    if (editingFusion) return;
     selection[participant] = id;
     refresh();
   }, register);
@@ -59,7 +76,28 @@ export function startWorkshop() {
     catch { status.textContent = 'No se pudo guardar el borrador en este navegador. Puedes guardar un archivo.'; }
   }
 
+  function saveEditedFusion() {
+    try {
+      if (editedFusion) localStorage.setItem(fusionDraftKey, encodePieces([editedFusion]));
+      else localStorage.removeItem(fusionDraftKey);
+    } catch { status.textContent = 'No se pudo guardar la unión. Sigue disponible durante esta sesión.'; }
+  }
+
+  function invalidateFusion() {
+    if (!editedFusion) return;
+    editedFusion = undefined;
+    fusionHistory.length = 0;
+    saveEditedFusion();
+  }
+
   function register(restore: () => void) {
+    if (editingFusion) {
+      fusionHistory.push(restore);
+      if (fusionHistory.length > 30) fusionHistory.shift();
+      fusionUndo.disabled = false;
+      saveEditedFusion();
+      return;
+    }
     const history = undo[participant];
     history.push(restore);
     if (history.length > 30) history.shift();
@@ -77,20 +115,52 @@ export function startWorkshop() {
   function refreshFusion() {
     fusedSurface = undefined;
     stlButton.disabled = true;
+    assembly = undefined;
+    get('fusion-tools').hidden = !editingFusion;
+    get('reset-fusion').hidden = !editedFusion || editingFusion;
+    editFusion.hidden = editingFusion;
+    editFusion.disabled = true;
+    editFusion.textContent = editedFusion ? 'Seguir moldeando unión' : 'Moldear unión';
+    gap.disabled = Boolean(editedFusion);
+    roundSculpture.disabled = editingFusion;
+    if (editingFusion && editedFusion) {
+      fusionUndo.disabled = !fusionHistory.length;
+      for (const button of fusionTools) button.setAttribute('aria-pressed', String(button.dataset.fusionTool === fusionTool));
+      viewer.update({ entries: [{ participant: 'A', piece: editedFusion, offset: 0 }],
+        selected: editedFusion.id, combined: false, tool: fusionTool, radius: fusionRadius.valueAsNumber });
+      return;
+    }
+
     try {
-      const { surface: lattice, pitch, origin } = assemble(composedParts());
+      let lattice: Surface, pitch: number, origin: number[];
+      let connected = true;
+      if (editedFusion?.clay && editedFusion.grid) {
+        const volume = clayVolume(editedFusion.clay, editedFusion.grid);
+        connected = countComponents(volume) === 1;
+        lattice = surfaceOf(volume);
+        pitch = editedFusion.grid.pitch;
+        origin = editedFusion.position.map((value, i) => value + editedFusion!.grid!.origin[i]);
+      } else {
+        assembly = assemble(composedParts());
+        ({ surface: lattice, pitch, origin } = assembly);
+      }
+      editFusion.disabled = false;
       const surface = roundSculpture.checked ? roundSurface(lattice) : lattice;
       const display: Surface = {
         indices: surface.indices,
         positions: surface.positions.map((value, i) => value * pitch + origin[i % 3]),
       };
       viewer.showSurface(display, undefined, roundSculpture.checked);
-      if (checkSurface(surface)) {
+      if (connected && checkSurface(surface)) {
         fusedSurface = surface;
         stlButton.disabled = false;
-        status.textContent = 'Fusión lista. Estás viendo una sola malla.';
+        status.textContent = editedFusion
+          ? 'Fusión moldeada. Restablecer unión vuelve a usar las figuras actuales de A y B.'
+          : 'Fusión lista. Estás viendo una sola malla.';
       } else {
-        status.textContent = 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje.';
+        status.textContent = editedFusion
+          ? 'La unión tiene cortes o contactos estrechos. Añade arcilla para conectarla antes de exportar.'
+          : 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje o añade arcilla.';
       }
     } catch (error) {
       viewer.showSurface();
@@ -142,13 +212,14 @@ export function startWorkshop() {
     for (const owner of participants) get(`work-${owner.toLowerCase()}`).setAttribute('aria-pressed', String(!combined && !comparing && participant === owner));
     get('combine').setAttribute('aria-pressed', String(combined));
     chooser.replaceChildren(new Option('Selecciona una pieza', ''));
-    pieces[participant].forEach((piece, i) => chooser.add(new Option(`${shapes[piece.shape]} ${i + 1}`, piece.id)));
+    pieces[participant].forEach((piece, i) => chooser.add(new Option(`${piece.grid ? 'Unión' : shapes[piece.shape]} ${i + 1}`, piece.id)));
     chooser.value = id ?? '';
     syncPoseInputs();
     isolateToggle.setAttribute('aria-pressed', String(isolated));
     isolateToggle.disabled = removeButton.disabled = !id;
     undoButton.disabled = !undo[participant].length;
     saveButton.disabled = !pieces[participant].length;
+    joinWorkshop.disabled = pieces[participant].length < 2;
     for (const button of toolButtons) {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
       button.disabled = button.dataset.tool !== 'orbit' && !id;
@@ -164,7 +235,7 @@ export function startWorkshop() {
 
   function open(id: Participant) {
     participant = id;
-    combined = comparing = isolated = false;
+    combined = comparing = isolated = editingFusion = false;
     tool = 'orbit';
     status.textContent = pieces[id].length ? '' : 'Añade una figura para empezar tu escultura.';
     refresh();
@@ -173,7 +244,7 @@ export function startWorkshop() {
   for (const owner of participants) get(`work-${owner.toLowerCase()}`).onclick = () => open(owner);
 
   get('combine').onclick = () => {
-    if (!pieces.A.length || !pieces.B.length) {
+    if (!editedFusion && (!pieces.A.length || !pieces.B.length)) {
       status.textContent = 'Cada escultor necesita al menos una pieza para juntar las dos obras.';
       return;
     }
@@ -197,6 +268,50 @@ export function startWorkshop() {
     if (project.length === 1) viewer.frame();
   };
 
+  joinWorkshop.onclick = () => {
+    const project = pieces[participant];
+    const original = project.slice();
+    const previous = selection[participant];
+    try {
+      const { volume, origin, pitch } = assemble(original.map(piece => ({ piece, offset: 0 })));
+      const piece = joinedPiece(volume, origin, pitch);
+      project.splice(0, project.length, piece);
+      selection[participant] = piece.id;
+      isolated = false;
+      tool = 'add';
+      register(() => {
+        project.splice(0, project.length, ...original);
+        selection[participant] = previous;
+      });
+      refresh();
+      viewer.frame();
+      status.textContent = 'Las figuras unidas son una pieza de arcilla. Puedes moldearla o deshacer la unión.';
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : 'No se pudieron unir las figuras.';
+    }
+  };
+  editFusion.onclick = () => {
+    if (!editedFusion && assembly) editedFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch);
+    if (!editedFusion) return;
+    editingFusion = true;
+    fusionTool = 'add';
+    refreshFusion();
+    saveEditedFusion();
+    status.textContent = 'La unión está lista para esculpir. Usa la rueda o Acercar y Alejar para cambiar el zoom.';
+  };
+  get('finish-fusion').onclick = () => { editingFusion = false; refreshFusion(); };
+  get('reset-fusion').onclick = () => { invalidateFusion(); refreshFusion(); };
+  fusionUndo.onclick = () => {
+    fusionHistory.pop()?.();
+    saveEditedFusion();
+    refreshFusion();
+  };
+  for (const button of fusionTools) button.onclick = () => {
+    fusionTool = button.dataset.fusionTool as Tool;
+    refreshFusion();
+  };
+  fusionRadius.oninput = refreshFusion;
+
   chooser.onchange = () => {
     selection[participant] = chooser.value || null;
     if (!chooser.value) { isolated = false; tool = 'orbit'; }
@@ -216,6 +331,8 @@ export function startWorkshop() {
   }
   gap.oninput = refreshFusion;
   gap.onchange = roundSculpture.onchange = saveAssemblySettings;
+  get('zoom-in').onclick = () => viewer.zoom(.8);
+  get('zoom-out').onclick = () => viewer.zoom(1.25);
   get('frame').onclick = () => viewer.frame();
   get('front-view').onclick = () => viewer.frame('front');
   get('side-view').onclick = () => viewer.frame('side');
@@ -225,7 +342,7 @@ export function startWorkshop() {
       status.textContent = 'Añade una pieza a cada taller para comparar las dos obras.';
       return;
     }
-    combined = false;
+    combined = editingFusion = false;
     comparing = true;
     status.textContent = 'Comparación de las obras originales A y B.';
     refresh();
@@ -284,7 +401,7 @@ export function startWorkshop() {
     fileInput.value = '';
     if (!file) return;
     try {
-      if (file.size > 600_000) throw new Error('El archivo es demasiado grande.');
+      if (file.size > workshopFileLimit) throw new Error('El archivo es demasiado grande.');
       const imported = decodePieces(await file.text());
       if (!imported.length) throw new Error('El archivo no trae piezas.');
       if (project.length + imported.length > pieceLimit) throw new Error('El taller admite hasta 24 piezas.');
@@ -302,6 +419,7 @@ export function startWorkshop() {
       } else {
         undo[owner].push(restore);
         save(owner);
+        if (combined) refreshFusion();
       }
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'No se pudo leer la escultura.';

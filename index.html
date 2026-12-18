@@ -18,11 +18,19 @@
     <section id="paint">
       <div class="heading"><h1>Taller de pintura</h1><p>Dibuja dos obras y mezcla sus trazos en un solo lienzo.</p></div>
       <div class="tools" aria-label="Herramientas de pintura">
-        <button id="brush" aria-pressed="true">Pincel</button>
-        <button id="erase" aria-pressed="false">Borrador</button>
+        <button id="brush" data-paint-tool="brush" aria-pressed="true">Pincel</button>
+        <button id="erase" data-paint-tool="eraser" aria-pressed="false">Borrador</button>
+        <button data-paint-tool="line" aria-pressed="false">Línea</button>
+        <button data-paint-tool="rectangle" aria-pressed="false">Rectángulo</button>
+        <button data-paint-tool="ellipse" aria-pressed="false">Elipse</button>
+        <button data-paint-tool="triangle" aria-pressed="false">Triángulo</button>
+        <button data-paint-tool="fill" aria-pressed="false">Bote de pintura</button>
+        <button data-paint-tool="sample" aria-pressed="false">Cuentagotas</button>
         <label class="field">Color <input id="color" type="color" value="#3b4648"></label>
         <label class="field">Grosor <input id="width" type="range" min="12" max="100" value="60"></label>
+        <label class="field"><input id="solid-shapes" type="checkbox"> Figura rellena</label>
         <button id="undo">Deshacer</button>
+        <button id="redo">Rehacer</button>
         <button id="example">Usar ejemplo</button>
       </div>
       <div id="boards" class="boards">
@@ -62,6 +70,7 @@
                 <button data-shape="sphere">Esfera</button><button data-shape="cube">Cubo</button>
                 <button data-shape="cylinder">Cilindro</button><button data-shape="cone">Cono</button>
               </div>
+              <button id="join-workshop">Unir piezas del taller</button>
             </fieldset>
             <fieldset>
               <legend>Editar pieza</legend>
@@ -97,11 +106,25 @@
             <label class="field">Separación <input id="gap" type="range" min="0" max="6" step=".1" value=".6"></label>
             <label class="field">Altura (mm) <input id="assembly-height" type="number" min="1" max="300" value="80" required></label>
             <label class="field"><input id="round-sculpture" type="checkbox"> Redondear bordes</label>
+            <button id="edit-fusion">Moldear unión</button>
+            <button id="reset-fusion" hidden>Restablecer unión</button>
             <button id="assembly-stl">Descargar STL</button>
+            <div id="fusion-tools" hidden>
+              <div class="button-grid">
+                <button data-fusion-tool="orbit" aria-pressed="false">Orbitar unión</button>
+                <button data-fusion-tool="add" aria-pressed="true">Añadir arcilla a la unión</button>
+                <button data-fusion-tool="carve" aria-pressed="false">Tallar unión</button>
+              </div>
+              <label class="field">Tamaño del pincel <input id="fusion-radius" type="range" min=".15" max=".7" step=".05" value=".3"></label>
+              <button id="fusion-undo">Deshacer trazo</button>
+              <button id="finish-fusion">Terminar de moldear</button>
+            </div>
           </fieldset>
           <fieldset>
             <legend>Vista</legend>
             <div class="button-grid">
+              <button id="zoom-in">Acercar</button>
+              <button id="zoom-out">Alejar</button>
               <button id="frame">Centrar</button>
               <button id="front-view">Frontal</button>
               <button id="side-view">Lateral</button>

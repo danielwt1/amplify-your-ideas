@@ -9,10 +9,12 @@ export type PaintingDraft = {
 
 function validStroke(value: unknown): value is Stroke {
   if (!value || typeof value !== 'object') return false;
-  const { color, width, eraser, points } = value as Record<string, unknown>;
+  const { color, width, eraser, points, tool, solid } = value as Record<string, unknown>;
   return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&
     typeof width === 'number' && Number.isFinite(width) && width > 0 && width <= 512 &&
-    typeof eraser === 'boolean' && Array.isArray(points) && points.length > 0 &&
+    typeof eraser === 'boolean' && (solid === undefined || typeof solid === 'boolean') &&
+    (tool === undefined || ['brush', 'eraser', 'line', 'rectangle', 'ellipse', 'triangle', 'fill'].includes(String(tool))) &&
+    Array.isArray(points) && points.length > 0 &&
     points.every((point: unknown) => {
       if (!point || typeof point !== 'object') return false;
       const { x, y } = point as Record<string, unknown>;

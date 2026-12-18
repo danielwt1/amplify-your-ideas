@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { surfaceOf, type Surface } from './mesh.ts';
-import { brushClay, clayFrom, claySize, clayVolume, resolution, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import { brushClay, clayFrom, clayVolume, standardGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
 
 export type Tool = 'orbit' | 'translate' | 'rotate' | 'scale' | 'add' | 'carve';
 type Entry = { participant: Participant; piece: Piece; offset: number };
@@ -23,12 +23,13 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
       case 'cone': return new THREE.ConeGeometry(.65, 1.4, 32);
     }
   }
-  const surface = surfaceOf(clayVolume(piece.clay));
+  const grid = piece.grid ?? standardGrid;
+  const surface = surfaceOf(clayVolume(piece.clay, grid));
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);
-  geometry.scale(claySize / resolution, claySize / resolution, claySize / resolution);
-  geometry.translate(-claySize / 2, -claySize / 2, -claySize / 2);
+  geometry.scale(grid.pitch, grid.pitch, grid.pitch);
+  geometry.translate(...grid.origin);
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -79,7 +80,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
 
   function selected() { return view.entries.find(({ piece }) => piece.id === view.selected)?.piece; }
   function clayTool() { return view.tool === 'add' || view.tool === 'carve'; }
-  function setOrbit() { orbit.enabled = !transform.dragging && !clayTool(); }
+  function setOrbit() {
+    orbit.enabled = !transform.dragging;
+    orbit.enableRotate = orbit.enablePan = !clayTool();
+  }
 
   transform.addEventListener('dragging-changed', setOrbit);
   transform.addEventListener('mouseDown', () => {
@@ -132,7 +136,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     let changed = false;
     for (let i = 1; i <= steps; i++) {
       const center = last.clone().lerp(point, i / steps);
-      changed = brushClay(cells, center.toArray(), view.radius, view.tool === 'add') || changed;
+      changed = brushClay(cells, center.toArray(), view.radius, view.tool === 'add', stroke.piece.grid) || changed;
     }
     stroke.last = point;
     if (!changed) return;
@@ -145,6 +149,17 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
   }
 
   canvas.addEventListener('pointerdown', event => {
+    if (down && event.pointerType === 'touch' && event.pointerId !== down.pointer) {
+      if (stroke?.changed) {
+        const piece = stroke.piece;
+        piece.clay = stroke.before;
+        const mesh = meshes.get(piece.id);
+        if (mesh) { mesh.geometry.dispose(); mesh.geometry = geometryOf(piece); render(); }
+      }
+      stroke = undefined;
+      down = undefined;
+      return;
+    }
     if (event.button !== 0 || view.combined || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
     if (!clayTool()) return;
@@ -256,5 +271,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     render();
   }
 
-  return { update, frame, showSurface };
+  function zoom(factor: number) {
+    const distance = camera.position.distanceTo(orbit.target);
+    const target = THREE.MathUtils.clamp(distance * factor, orbit.minDistance, orbit.maxDistance);
+    if (distance === 0) return;
+    camera.position.sub(orbit.target).multiplyScalar(target / distance).add(orbit.target);
+    orbit.update();
+    render();
+  }
+
+  return { update, frame, showSurface, zoom };
 }
