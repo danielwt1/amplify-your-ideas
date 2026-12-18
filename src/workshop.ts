@@ -30,6 +30,7 @@ export function startWorkshop() {
   const editFusion = get<HTMLButtonElement>('edit-fusion');
   const joinWorkshop = get<HTMLButtonElement>('join-workshop');
   const poseInputs = ['pose-x', 'pose-y', 'pose-z'].map(id => get<HTMLInputElement>(id));
+  const emptyState = get('sculpt-empty');
   const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
   const shapeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shape]')];
   const participants = ['A', 'B'] as const;
@@ -241,6 +242,7 @@ export function startWorkshop() {
       .map(piece => ({ participant, piece, offset: 0 }));
 
     get('sculpt-edit').hidden = combined || comparing;
+    emptyState.hidden = combined || comparing || pieces[participant].length > 0;
     get('compare').setAttribute('aria-pressed', String(comparing));
     get('assembly').hidden = !combined;
     for (const owner of participants) get(`work-${owner.toLowerCase()}`).setAttribute('aria-pressed', String(!combined && !comparing && participant === owner));
@@ -290,6 +292,7 @@ export function startWorkshop() {
     viewer.frame();
   };
 
+  get('start-sphere').onclick = () => shapeButtons.find(button => button.dataset.shape === 'sphere')?.click();
   for (const button of shapeButtons) button.onclick = () => {
     const project = pieces[participant];
     if (project.length >= pieceLimit) { status.textContent = 'Alcanzaste el límite de 24 piezas.'; return; }

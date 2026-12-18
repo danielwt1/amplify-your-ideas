@@ -168,10 +168,16 @@ element('example').onclick = () => {
     paintStatus.textContent = 'El ejemplo se puede cargar cuando ambos lienzos están vacíos.';
     return;
   }
-  const ink = { color: '#3b4648', width: 82, eraser: false };
-  paintings[0].addStroke([{ x: .23, y: .78 }, { x: .5, y: .24 }, { x: .77, y: .78 }], ink);
-  paintings[0].addStroke([{ x: .35, y: .58 }, { x: .65, y: .58 }], ink);
-  paintings[1].addStroke([{ x: .31, y: .24 }, { x: .31, y: .78 }, { x: .72, y: .78 }], { ...ink, color: '#bc735b' });
+  const shape = (tool: 'ellipse' | 'rectangle' | 'triangle', color: string) => ({
+    tool, color, width: 18, eraser: false, solid: true,
+  });
+  const box = (x: number, y: number, right: number, bottom: number) => [{ x, y }, { x: right, y: bottom }];
+  paintings[0].addStroke(box(.18, .12, .76, .71), shape('ellipse', '#d47858'));
+  paintings[0].addStroke(box(.17, .52, .83, .82), shape('rectangle', '#2b645b'));
+  paintings[0].addStroke(box(.55, .27, .8, .52), shape('ellipse', '#f6bc68'));
+  paintings[1].addStroke(box(.18, .30, .86, .73), shape('triangle', '#303e72'));
+  paintings[1].addStroke(box(.37, .13, .69, .45), shape('ellipse', '#91ab83'));
+  paintings[1].addStroke(box(.22, .60, .77, .78), shape('ellipse', '#82515d'));
   onPaintingChange();
 };
 
