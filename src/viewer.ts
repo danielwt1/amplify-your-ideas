@@ -35,6 +35,20 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
   return geometry;
 }
 
+function meshOf({ participant, piece, offset }: Entry, selected = false) {
+  const mesh = new THREE.Mesh(geometryOf(piece), new THREE.MeshStandardMaterial({
+    color: participant === 'A' ? '#cc8969' : '#81a99b',
+    roughness: .86,
+    emissive: selected ? '#38251b' : '#000000',
+    emissiveIntensity: .34,
+  }));
+  mesh.position.set(piece.position[0] + offset, piece.position[1], piece.position[2]);
+  mesh.rotation.set(...piece.rotation);
+  mesh.scale.set(...piece.scale);
+  mesh.userData.pieceId = piece.id;
+  return mesh;
+}
+
 export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, onEdit: (undo: () => void) => void) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#222723');
@@ -312,17 +326,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     view = next;
     clearArea();
     for (const { participant, piece, offset } of view.entries) {
-      const mesh = new THREE.Mesh(geometryOf(piece), new THREE.MeshStandardMaterial({
-        color: participant === 'A' ? '#cc8969' : '#81a99b',
-        roughness: .86,
-        flatShading: Boolean(piece.clay),
-        emissive: piece.id === view.selected ? '#38251b' : '#000000',
-        emissiveIntensity: .34,
-      }));
-      mesh.position.set(piece.position[0] + offset, piece.position[1], piece.position[2]);
-      mesh.rotation.set(...piece.rotation);
-      mesh.scale.set(...piece.scale);
-      mesh.userData.pieceId = piece.id;
+      const mesh = meshOf({ participant, piece, offset }, piece.id === view.selected);
       area.add(mesh);
       meshes.set(view.combined ? `${participant}:${piece.id}` : piece.id, mesh);
     }
@@ -346,5 +350,43 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string) => void, o
     render();
   }
 
-  return { update, frame, showSurface, zoom, setNavigation };
+  function previewPieces(target: HTMLCanvasElement, pieces: Piece[], participant: Participant) {
+    const context = target.getContext('2d');
+    if (!context) return;
+    const backdrop = participant === 'A' ? '#332825' : '#223633';
+    target.width = 360;
+    target.height = 238;
+    context.fillStyle = backdrop;
+    context.fillRect(0, 0, target.width, target.height);
+    if (!pieces.length) return;
+
+    const preview = new THREE.Scene();
+    preview.background = new THREE.Color(backdrop);
+    const objects = pieces.map(piece => meshOf({ piece, participant, offset: 0 }));
+    const fill = new THREE.HemisphereLight('#fff0db', '#807990', 2.2);
+    const light = new THREE.DirectionalLight('#ffe1c0', 2.8);
+    light.position.set(4, 8, 5);
+    preview.add(fill, light, ...objects);
+    const bounds = new THREE.Box3().setFromObject(preview);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const radius = Math.max(.5, bounds.getBoundingSphere(new THREE.Sphere()).radius);
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    const halfY = radius * 1.15 * Math.max(1, aspect / (target.width / target.height));
+    const halfX = halfY * aspect;
+    const thumbnail = new THREE.OrthographicCamera(-halfX, halfX, halfY, -halfY, .01, radius * 12);
+    thumbnail.position.copy(center).addScaledVector(new THREE.Vector3(1, .74, 1.55).normalize(), radius * 4);
+    thumbnail.lookAt(center);
+    renderer.render(preview, thumbnail);
+    const cropWidth = Math.min(canvas.width, canvas.height * target.width / target.height);
+    const cropHeight = Math.min(canvas.height, canvas.width * target.height / target.width);
+    context.drawImage(canvas, (canvas.width - cropWidth) / 2, (canvas.height - cropHeight) / 2, cropWidth, cropHeight,
+      0, 0, target.width, target.height);
+    for (const mesh of objects) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    render();
+  }
+
+  return { update, frame, showSurface, zoom, setNavigation, previewPieces };
 }

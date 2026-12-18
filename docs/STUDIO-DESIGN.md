@@ -1,0 +1,125 @@
+# Shadowverse · Guía de diseño del taller
+
+Dirección para [#16](https://github.com/danielwt1/amplify-your-ideas/issues/16) y las rondas de #17–21. Esta guía propone la próxima interfaz. Los parámetros aún no están aplicados al CSS.
+
+**Primera acción deseada** — Abrir, elegir un color y dejar una marca. La segunda persona aporta su parte. La sorpresa llega al descubrir qué hicieron juntas. El editor debe quedarse quieto mientras la mano trabaja.
+
+## Qué cambiar y por qué
+
+Revisión del build de `86008c5` (PR #22), sin borrador, en Chromium. Medidas CSS del primer lienzo con `getBoundingClientRect()`, redondeadas.
+
+| Ventana | Situación observada | Decisión |
+| --- | --- | --- |
+| 1440 × 980 | A empieza en (293, 278) y mide 518 × 518. Hay una cabecera, un segundo título editorial y una columna de herramientas de unos 202 px con espacio vacío. | Una franja superior, una tira de iconos junto al papel y espacio para ampliar el dibujo. |
+| 390 × 844 | A empieza en (18, 453) y mide 354 × 354. El usuario atraviesa ocho botones con texto y ajustes antes de encontrar el papel. | Papel primero, herramientas bajo el pulgar. Mantener el tamaño útil y recuperar altura. |
+| Escultura vacía | La barra de cámara y los grupos de edición e intercambio compiten con «Añadir esfera». | Mostrar las figuras en el escenario vacío. Desplegar edición al seleccionar algo. |
+
+Conservar los SVG propios, los ajustes que ya filtra `selectTool`, el historial de cada participante y la comparación del resultado. La duplicación de títulos, marcos y botones del mismo peso visual es el primer problema a resolver. Cambiar solo la paleta lo dejaría intacto.
+
+## Dirección visual
+
+Tomar de [Illustrator](https://helpx.adobe.com/illustrator/desktop/get-started/learn-the-basics/select-and-use-tools-in-the-toolbar.html) la agrupación de herramientas por función y de [Photoshop web](https://helpx.adobe.com/photoshop/web/get-set-up/learn-the-basics/workspace-overview.html) las acciones contextuales junto a la obra. Dibujar iconos propios. Reservar la personalidad de Shadowverse para el papel, los colores de cada autor y el encuentro de sus marcas al revelar.
+
+- Una mesa continua de grafito, un papel cálido, una línea fina donde cambia la superficie. Sin tarjetas por sección, fondos decorativos, marcos anidados ni gradientes en botones.
+- Mantener el logotipo pequeño. Reservar la serif para la firma de la obra terminada. En edición usar la misma sans del sistema para menús, medidas y ayuda. Números tabulares para el grosor y el zoom.
+- En reposo los iconos quedan libres de borde. Al pasar el puntero aparece un fondo discreto. La herramienta activa conserva fondo, marca lateral y estado accesible. La acción de ronda es el único botón sólido de alto contraste.
+- Antes de agregar un control visible, identificar en qué momento se usa. Si depende de una selección, ubicarlo en las opciones de esa selección. Si se usa una vez por sesión, enviarlo al menú de proyecto.
+
+## Parámetros iniciales
+
+Centralizar en `src/style.css` bajo un contenedor común del taller. Aplicar a la interfaz, sin alterar tintas, materiales, luces, fondo exportado ni datos guardados. Estos nombres son la referencia para la implementación.
+
+```css
+.studio {
+  --desk: #202225;
+  --surface: #2c2f33;
+  --hover: #393d42;
+  --rule: #484c51;
+  --text: #f3f4f5;
+  --secondary: #bcc2c9;
+  --sheet: #fffdf8;
+  --action: #a2ecd4;
+  --on-action: #102d25;
+  --selected: #234c44;
+  --focus-ring: #ffd782;
+  --player-a: #80ddcc;
+  --player-b: #ffa586;
+  --player-c: #c9b5ff;
+  --player-d: #f6d775;
+  --unit: 4px;
+  --gap: 8px;
+  --inset: 16px;
+  --header: 48px;
+  --rail: 48px;
+  --control: 36px;
+  --glyph: 20px;
+  --radius: 5px;
+  --popup-radius: 10px;
+  --ui: 500 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  --feedback: 120ms;
+  --reveal: 420ms;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .studio { --control: 44px; --inset: 12px; --rail: 56px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio { --feedback: 0ms; --reveal: 0ms; }
+}
+```
+
+Usar los colores de jugador como marcas sobre grafito, acompañadas de letra o nombre. No teñir la obra. Texto normal con contraste mínimo 4,5 a 1 y estados gráficos esenciales 3 a 1. Foco de 2 px con separación de 2 px. SVG de 24 unidades, trazo de 1,5 y extremos redondeados. Solo las superficies flotantes llevan sombra.
+
+## Pintura · La mesa es el editor
+
+1. **Entrar.** Una sola barra de 48 px reúne proyecto, modo, participante activo y «Mezclar pinturas». Quitar el bloque visible «Taller de pintura» y mantener un encabezado accesible. «Usar ejemplo» vive en Proyecto. El pincel está listo desde el primer contacto.
+2. **Elegir.** Dentro de `.paint-workspace`, anclar una tira vertical al margen izquierdo del área de dibujo, centrada en altura. En orden, pincel, borrador, bote, cuentagotas, figuras y muestra de color. Una sola tira para A y B. Figuras abre línea, rectángulo, elipse y triángulo con un clic y recuerda la última elección. Mostrar su icono y un indicador de desplegable.
+3. **Ajustar.** Una barra compacta pegada al borde superior del papel enseña solo los ajustes aplicables. Mantener su altura al cambiar de herramienta. Deshacer y rehacer conservan posición y actúan sobre el autor activo. Mostrar el diámetro real bajo el cursor escalado al zoom. El cursor desaparece al salir del papel.
+4. **Dibujar.** En escritorio local, conservar A y B juntos al entrar. «Enfocar A» o «Enfocar B» amplía ese papel y deja el otro como miniatura con nombre. «Comparar» restaura el reparto. Durante un trazo, fijar el autor y la herramienta hasta soltar o cancelar. Cambiar de vista conserva las dos historias.
+5. **Descubrir.** Al enfocar un icono o dejar el puntero 400 ms, mostrar nombre y atajo implementado. Al abrir un grupo, permitir elegir con teclado y cerrar con Escape, devolviendo el foco. Ninguna función depende de mantener pulsado.
+
+| Herramienta | Opciones visibles | Respuesta inmediata |
+| --- | --- | --- |
+| Pincel | Muestra de color, grosor en px | Vista del trazo en el selector de grosor |
+| Borrador | Diámetro | Aro del tamaño de borrado |
+| Bote | Muestra de color | Rellena la región tocada |
+| Cuentagotas | Muestra bajo el puntero | Al tomar color vuelve al pincel |
+| Línea | Color y grosor | Previsualización hasta soltar |
+| Figura cerrada | Color, sólido o contorno, grosor solo en contorno | Silueta durante el arrastre |
+
+**En pantallas estrechas** — Hasta 760 px mostrar un papel por vez y selector A/B. Poner la tira horizontal debajo del papel dentro de la misma mesa, con espacio para el área segura del dispositivo. Seis objetivos de 44 px y cinco huecos de 4 px caben en 284 px. Mover historial y ajustes a una fila independiente. Abrir color o figuras hacia la zona libre, cerrar al elegir. En horizontal baja, pasar la tira al lateral. Si falta espacio, compactar primero las etiquetas y luego las acciones de proyecto. Mantener el papel cuadrado y las herramientas alcanzables.
+
+**Límite técnico** — La tira y los menús son HTML hermano de `#boards` dentro del mismo espacio visual. Reservar margen para la tira. Nunca rasterizar controles en los canvas de 512 × 512. Un contenedor superpuesto transparente deja pasar eventos y solo sus controles los capturan. Un toque para cerrar un menú no deja un punto. Mantener coordenadas relativas al rectángulo visible, incluidas sus cuatro esquinas. Evitar duplicar nodos o reconstruir `Painting` al redimensionar.
+
+## Escultura · Misma mesa, otras herramientas
+
+- Mantener modo, participante, historial y acción de ronda en los mismos lugares. Cambiar el papel por el visor Three.js. Escultura se inicia directamente con una pieza 3D. El relieve de Pintura sigue siendo opcional.
+- Al entrar, ofrecer esfera, cubo, cilindro y cono en un selector sobre el margen del visor. Al añadir una pieza, seleccionarla y mostrar mover, girar, escalar y aislar. Mantener las operaciones de archivo en Proyecto.
+- En arcilla, mostrar añadir, tallar, radio y los demás ajustes disponibles. Previsualizar el área de contacto sobre la superficie. Si unir piezas cambia la editabilidad, explicarlo antes de confirmar. Mantener la forma al cambiar de herramienta.
+- Separar cámara y modelado con cursor y estado visible. Mantener zoom y centrar disponibles al tallar. Un gesto de cámara jamás modifica la malla. Los controles flotantes tampoco inician órbita. En móvil conservar un botón explícito para navegar.
+
+## El juego aparece al reunir las obras
+
+| Momento | Experiencia local A/B | Sala futura de 2 a 4 |
+| --- | --- | --- |
+| Crear | Alternar autor o comparar. | Cada persona edita su aporte. Mostrar nombre y estado de los demás sin adelantar sus dibujos en una ronda a ciegas. |
+| Terminar | «Mezclar pinturas» o «Fusionar esculturas». | «Estoy listo» confirma la versión enviada. Mostrar «2 de 3 listos» con datos reales de sala. |
+| Revelar | Mostrar originales y resultado, con acceso a Editar A/B. | Esperar confirmación de todos. Mostrar el mismo resultado y créditos en cada dispositivo. |
+| Continuar | Volver a editar sin perder originales ni exportación. | Ofrecer otra ronda conservando el resultado anterior hasta confirmar. |
+
+Gesto propio de Shadowverse — Al revelar, dos pequeñas marcas del color de los autores se acercan por el borde y forman el símbolo del proyecto. Al mismo tiempo aparece la obra conjunta al centro. Animar solo la interfaz durante 420 ms una vez que exista el resultado. Con movimiento reducido, mostrarlo directamente. Si la fusión falla, conservar los aportes y ofrecer corregirlos. La animación nunca sustituye a la mezcla de píxeles o a la unión geométrica.
+
+En escritorio conservar las vistas de origen de #17. En móvil usar las pestañas de aporte y obra conjunta. Mantener el resultado 3D interactivo. No mostrar salas ficticias, puntuaciones ni cuentas regresivas durante la edición local.
+
+## Cómo aplicar y revisar
+
+1. **Primera entrega de #16** — En `index.html` y `src/style.css`, compactar `.masthead`, `.heading`, `.paint-toolbar` y `.paint-options`. Sustituir estilos globales de botón por variantes de herramienta, acción y menú. Revisar las reglas actuales de 960, 760 y 650 px para que la tira no vuelva encima del papel.
+2. **Interacción** — En `src/main.ts`, reutilizar `selectTool` y `selectPainting` como fuente de estado. En `src/painting.ts`, verificar captura, cancelación y escala. Separar preferencias visuales del borrador. En `src/workshop.ts` y `src/viewer.ts` comprobar selección y navegación antes de trasladar la barra al 3D.
+3. **Revelación** — Reutilizar `src/reveal.ts` y verificar originales, mezcla, relieve y STL. Reservar identidad remota, sincronización, mezcla de más de dos aportes y rondas para #18–21.
+
+### Evidencia para el PR de interfaz
+
+- [ ] Con borrador limpio, medir el lienzo visible. A 1440 × 980, ambos papeles de al menos 560 px de lado en comparación y uno de 740 px en enfoque. A 390 × 844, inicio a 160 px o menos del borde superior y lado de al menos 350 px. Son objetivos para validar el prototipo.
+- [ ] Capturar escritorio y móvil al entrar, con figuras abiertas, al pintar, al tallar y al revelar. Revisar también 1366 × 768, 320 × 568 y 844 × 390. Sin scroll horizontal ni controles permanentes sobre píxeles editables.
+- [ ] Dibujar en las cuatro esquinas, cambiar de autor, deshacer, rehacer, mezclar, recargar y volver a editar. Comprobar que abrir y cerrar controles mantiene intactos los píxeles.
+- [ ] Añadir un cilindro, moldear, navegar, acercar, tallar, fusionar y exportar. Confirmar que el STL coincide con la obra y que navegar no añade operaciones de arcilla.
+- [ ] Recorrer herramientas por teclado y tacto. Verificar nombre accesible, foco, estado activo, movimiento reducido y cierre de menús. Ejecutar `npm test` y `npm run build`.
