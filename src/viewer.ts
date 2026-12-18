@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Surface } from './mesh.ts';
 import { claySurface } from './clay-surface.ts';
-import { applyClayBrush, brushFootprintRadius, clayVolume, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import { applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPosition } from './sculpt-operations.ts';
 
@@ -49,16 +49,19 @@ function restorePose(state: PoseState) {
 }
 
 function geometryOf(piece: Piece): THREE.BufferGeometry {
-  if (!piece.clay) {
-    switch (piece.shape) {
-      case 'sphere': return new THREE.SphereGeometry(.75, 32, 24);
-      case 'cube': return new THREE.BoxGeometry(1.4, 1.4, 1.4);
-      case 'cylinder': return new THREE.CylinderGeometry(.64, .64, 1.4, 32);
-      case 'cone': return new THREE.ConeGeometry(.65, 1.4, 32);
+  const exact=pristineSize(piece);
+  if(exact) {
+    let shape:THREE.BufferGeometry;
+    switch(piece.shape) {
+      case 'sphere': shape=new THREE.SphereGeometry(.5,64,40);break;
+      case 'cube': shape=new THREE.BoxGeometry(1,1,1);break;
+      case 'cylinder': shape=new THREE.CylinderGeometry(.5,.5,1,64);break;
+      case 'cone': shape=new THREE.ConeGeometry(.5,1,64);break;
     }
+    return shape.scale(...exact);
   }
   const grid = piece.grid ?? standardGrid;
-  const surface = claySurface(clayVolume(piece.clay, grid));
+  const surface = claySurface(clayVolume(piece.clay!, grid));
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);

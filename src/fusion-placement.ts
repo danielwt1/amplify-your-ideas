@@ -78,7 +78,7 @@ export function placeContact(a: Volume,b: Volume,placement: Placement,pad: numbe
   });
   const size=max.map((n,i)=>n-min[i]+1+2*pad) as XYZ;
   const grid={width:size[0],height:size[1],depth:size[2]};
-  return sources.map((cells,index)=>{
+  const volumes=sources.map((cells,index)=>{
     const result:Volume={...grid,cells:new Uint8Array(size[0]*size[1]*size[2])};
     for(const c of cells) {
       const [x,y,z]=c.map((n,i)=>n-min[i]+pad+(index?shift[i]:0));
@@ -86,4 +86,5 @@ export function placeContact(a: Volume,b: Volume,placement: Placement,pad: numbe
     }
     return result;
   });
+  return {volumes, offset:min.map(n=>n-pad) as XYZ};
 }

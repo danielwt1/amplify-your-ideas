@@ -14,6 +14,7 @@ export type Piece = {
   group?: string;
   clay?: Uint8Array;
   grid?: ClayGrid;
+  baseSize?: XYZ;
 };
 
 export const shapes: Record<Shape, string> = { sphere: 'Esfera', cube: 'Cubo', cylinder: 'Cilindro', cone: 'Cono' };
@@ -156,7 +157,25 @@ function baseField(shape: Shape, size: XYZ): Field {
 export function makeClayBase(shape: Shape, existing: number, dimensions: XYZ = defaultSize[shape]): Piece {
   const piece = newPiece(shape, existing);
   piece.position[1] = dimensions[1] / 2;
-  return Object.assign(piece, baseField(shape, dimensions));
+  return Object.assign(piece, baseField(shape, dimensions), {baseSize:[...dimensions] as XYZ});
+}
+
+/** Recover analytic geometry only when every stored cell matches its base.
+ * This also recognizes old unmodified parameterized drafts. Never undo a brush. */
+export function pristineSize(piece: Piece): XYZ | undefined {
+  if(!piece.clay) return defaultSize[piece.shape].slice() as XYZ;
+  if(!piece.grid) return undefined;
+  const g=piece.grid;
+  const inferred=g.dimensions.map(n=>(n-16)*g.pitch) as XYZ;
+  const candidates=piece.baseSize?[piece.baseSize]:[inferred,inferred.map(n=>Math.round(n*10)/10) as XYZ];
+  for(const size of candidates) {
+    if(!size.every(n=>n>=.1&&n<=16)) continue;
+    const expected=baseField(piece.shape,size);
+    if(expected.grid.pitch!==g.pitch||expected.grid.dimensions.some((n,i)=>n!==g.dimensions[i])||
+      expected.grid.origin.some((n,i)=>Math.abs(n-g.origin[i])>1e-8)) continue;
+    if(expected.clay.length===piece.clay.length&&expected.clay.every((n,i)=>n===piece.clay![i])) return [...size] as XYZ;
+  }
+  return undefined;
 }
 
 /** Convert old v1 brush data without resampling away occupied regions.
@@ -378,7 +397,7 @@ function decodeGrid(value: unknown): ClayGrid {
   if (!value || typeof value !== 'object') throw new Error('Unión inválida.');
   const { dimensions, origin, pitch } = value as Record<string, unknown>;
   if (!triple(dimensions, maxGridAxis, 1) || !dimensions.every(Number.isInteger) || !triple(origin, 160) ||
-      typeof pitch !== 'number' || !Number.isFinite(pitch) || pitch < .05 || pitch > 8) throw new Error('Unión inválida.');
+      typeof pitch !== 'number' || !Number.isFinite(pitch) || pitch < .02 || pitch > 8) throw new Error('Unión inválida.');
   return { dimensions, origin, pitch };
 }
 
@@ -392,19 +411,20 @@ export function decodePieces(json: string): Piece[] {
   const identifiers = new Set<string>();
   return value.pieces.map((data: unknown) => {
     if (!data || typeof data !== 'object') throw new Error('Una pieza del archivo no es válida.');
-    const { id, shape, position, rotation, scale, clay, grid, name, group } = data as Record<string, unknown>;
+    const { id, shape, position, rotation, scale, clay, grid, name, group, baseSize } = data as Record<string, unknown>;
     if (typeof id !== 'string' || !id || id.length > 80 || identifiers.has(id) ||
         typeof shape !== 'string' || !Object.hasOwn(shapes, shape) ||
         !triple(position, 40) || !triple(rotation, Math.PI * 8) || !triple(scale, 8, .1) ||
         (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 80)) ||
         (group !== undefined && (typeof group !== 'string' || !group.trim() || group.length > 80)) ||
+        (baseSize !== undefined && !triple(baseSize,16,.1)) ||
         (grid !== undefined && typeof clay !== 'string') ||
         (grid === undefined && clay !== undefined && (typeof clay !== 'string' || clay.length !== cellCount ||
           /[^01]/.test(clay) || !clay.includes('1')))) {
       throw new Error('Una pieza del archivo no es válida.');
     }
     identifiers.add(id);
-    const metadata = { ...(typeof name === 'string' ? { name } : {}), ...(typeof group === 'string' ? { group } : {}) };
+    const metadata = { ...(triple(baseSize,16,.1)?{baseSize}:{}), ...(typeof name === 'string' ? { name } : {}), ...(typeof group === 'string' ? { group } : {}) };
     if (grid !== undefined && typeof clay === 'string') {
       const decodedGrid = decodeGrid(grid);
       return { id, shape: shape as Shape, position, rotation, scale, ...metadata, grid: decodedGrid,

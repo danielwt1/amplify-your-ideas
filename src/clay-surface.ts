@@ -31,17 +31,26 @@ const cellTriangles: CellTriangle[][] = Array.from({ length: 256 }, (_, mask) =>
   return triangles;
 });
 
-export function claySurface(volume: Volume): Surface {
+export function claySurface(volume: Volume, signed?: Float32Array): Surface {
   const { width, height, depth, cells } = volume;
   const row = width + 2, layer = row * (depth + 2);
-  const field = new Uint8Array(layer * (height + 2));
+  const field = new Float32Array(layer * (height + 2));
+  const threshold = signed ? 0 : isovalue;
+  if(signed) {
+    if(signed.length!==cells.length) throw new Error('Campo de superficie incompatible.');
+    field.fill(-1);
+  }
   let minX = width, minY = height, minZ = depth, maxX = 0, maxY = 0, maxZ = 0;
   let found = false;
   for (let y = 0; y < height; y++) for (let z = 0; z < depth; z++) for (let x = 0; x < width; x++) {
-    if (!cells[(y * depth + z) * width + x]) continue;
+    const src=(y*depth+z)*width+x;
     const id = (y + 1) * layer + (z + 1) * row + x + 1;
-    field[id] += 9;
-    for (const [dx, dy, dz] of faceNeighbors) field[id + dy * layer + dz * row + dx]++;
+    if(signed) field[id]=cells[src]?Math.max(1e-5,-signed[src]):Math.min(-1e-5,-signed[src]);
+    if(!cells[src]) continue;
+    if(!signed) {
+      field[id] += 9;
+      for (const [dx, dy, dz] of faceNeighbors) field[id + dy * layer + dz * row + dx]++;
+    }
     minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
     maxX = Math.max(maxX, x + 1); maxY = Math.max(maxY, y + 1); maxZ = Math.max(maxZ, z + 1);
     found = true;
@@ -52,7 +61,7 @@ export function claySurface(volume: Volume): Surface {
   const offsets = corners.map(([x,y,z]) => y * layer + z * row + x);
   const edges = new Map<number, number>();
   const ids = new Uint32Array(8);
-  const weights = new Uint8Array(8);
+  const weights = new Float32Array(8);
 
   for (let y = minY; y <= maxY; y++) for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) {
     const cell = y * layer + z * row + x;
@@ -60,7 +69,7 @@ export function claySurface(volume: Volume): Surface {
     for (let i = 0; i < 8; i++) {
       ids[i] = cell + offsets[i];
       weights[i] = field[ids[i]];
-      if (weights[i] > isovalue) mask |= 1 << i;
+      if (weights[i] > threshold) mask |= 1 << i;
     }
     if (mask === 0 || mask === 255) continue;
 
@@ -70,7 +79,7 @@ export function claySurface(volume: Volume): Surface {
       const old = edges.get(key);
       if (old !== undefined) return old;
       const index = positions.length / 3;
-      const t = (isovalue - weights[a]) / (weights[b] - weights[a]);
+      const t = (threshold - weights[a]) / (weights[b] - weights[a]);
       const p = corners[a], q = corners[b];
       positions.push(x - .5 + p[0] + t * (q[0] - p[0]), y - .5 + p[1] + t * (q[1] - p[1]),
         z - .5 + p[2] + t * (q[2] - p[2]));
@@ -93,7 +102,7 @@ export function claySurface(volume: Volume): Surface {
       triangle(edgeVertex(a[0],a[1]), edgeVertex(b[0],b[1]), edgeVertex(c[0],c[1]), inner, outer);
     }
   }
-  return relaxClaySurface(surface);
+  return signed ? surface : relaxClaySurface(surface);
 }
 
 /** Bounded Laplacian relaxation of the extracted surface, not of the editable
