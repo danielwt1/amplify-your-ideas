@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Surface } from './mesh.ts';
-import { claySurface } from './clay-surface.ts';
+import { ClaySurfaceCache, claySurface } from './clay-surface.ts';
 import { applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPosition } from './sculpt-operations.ts';
@@ -50,7 +50,7 @@ function restorePose(state: PoseState) {
   Object.assign(state.piece, { position: [...state.position], rotation: [...state.rotation], scale: [...state.scale] });
 }
 
-function geometryOf(piece: Piece): THREE.BufferGeometry {
+function geometryOf(piece: Piece, cache?: ClaySurfaceCache): THREE.BufferGeometry {
   const exact=pristineSize(piece);
   if(exact) {
     let shape:THREE.BufferGeometry;
@@ -64,7 +64,8 @@ function geometryOf(piece: Piece): THREE.BufferGeometry {
     return shape.scale(...exact);
   }
   const grid = piece.grid ?? standardGrid;
-  const surface = claySurface(clayVolume(piece.clay!, grid));
+  const volume=clayVolume(piece.clay!, grid);
+  const surface = cache ? cache.patchSurface(volume) : claySurface(volume);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);
@@ -174,6 +175,12 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   window.addEventListener('blur', () => { activeTouches.clear(); cancelStroke(); });
   let updateFrame = 0;
   let dirtyPiece: Piece | undefined;
+  // One bounded cache for the active sculpture only; small pieces are faster
+  // with the canonical extractor. The final surface, thumbnails and export
+  // continue to use the canonical path.
+  const brushSurfaceCache=new ClaySurfaceCache();
+  let cachedPiece: string | undefined;
+  function releaseBrushCache(){brushSurfaceCache.reset();cachedPiece=undefined;}
   let stroke: {
     piece: Piece;
     before: ClayState;
@@ -353,8 +360,12 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const mesh = meshes.get(piece.id);
     if (!mesh) return;
     const preview = restorePreview ? view.editPreview : undefined;
+    const usePatches=!restorePreview&&!view.editPreview&&!!piece.baseSize&&(piece.clay?.length??0)>=400_000;
+    if(!usePatches||cachedPiece!==piece.id)releaseBrushCache();
+    if(usePatches)cachedPiece=piece.id;
+    const next=preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece,usePatches?brushSurfaceCache:undefined);
     mesh.geometry.dispose();
-    mesh.geometry = preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece);
+    mesh.geometry=next;
     if (view.editPreview) {
       mesh.material.vertexColors = Boolean(preview?.colors);
       mesh.material.color.set(preview?.colors ? '#ffffff' : '#cf9776');
@@ -593,6 +604,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
 
   function showSurface(surface?: Surface, colors?: number[], rounded = false) {
     clearArea();
+    releaseBrushCache();
     view = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: true };
     if (surface) {
       const geometry = surfaceGeometry(surface, colors);
@@ -658,6 +670,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
 
   function update(next: WorkshopView) {
     clearArea();
+    if(next.combined||next.selected!==cachedPiece||!isBrushTool(next.tool))releaseBrushCache();
     view = next;
     const selectedIds = new Set(view.selectedIds ?? (view.selected ? [view.selected] : []));
     for (const { participant, piece, offset } of view.entries) {

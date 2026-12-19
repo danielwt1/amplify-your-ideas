@@ -64,7 +64,7 @@ export function claySurface(volume: Volume, signed?: Float32Array): Surface {
 type FieldValues = Float32Array | Uint8Array;
 type EmitCell = (x:number,y:number,z:number)=>void;
 function extractSurface(field:FieldValues, row:number, layer:number, threshold:number,
-    visit:(emit:EmitCell)=>void, relax:boolean):Surface {
+    visit:(emit:EmitCell)=>void, relax:boolean, capture?: {keys:number[]; indices:number[]; core:(x:number,y:number,z:number)=>boolean; relaxationRejected?:boolean}):Surface {
   const surface: Surface = { positions: [], indices: [] };
   const { positions, indices } = surface;
   const offsets = corners.map(([x,y,z]) => y * layer + z * row + x);
@@ -93,6 +93,7 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
       positions.push(x - .5 + p[0] + t * (q[0] - p[0]), y - .5 + p[1] + t * (q[1] - p[1]),
         z - .5 + p[2] + t * (q[2] - p[2]));
       edges.set(key, index);
+      capture?.keys.push(key);
       return index;
     };
 
@@ -107,11 +108,16 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
       else indices.push(a, b, c);
     };
 
+    const start=indices.length;
     for (const { edges: [a,b,c], inner, outer } of cellTriangles[mask]) {
       triangle(edgeVertex(a[0],a[1]), edgeVertex(b[0],b[1]), edgeVertex(c[0],c[1]), inner, outer);
     }
+    if(capture?.core(x,y,z)) for(let i=start;i<indices.length;i++)capture.indices.push(indices[i]);
   });
-  return relax ? relaxClaySurface(surface) : surface;
+  if(!relax)return surface;
+  const result=relaxClaySurface(surface);
+  if(capture)capture.relaxationRejected=result===surface;
+  return result;
 }
 
 /**
@@ -143,7 +149,7 @@ export class ClaySurfaceCache {
   get stats() { return {changedVoxels:this.changed, checkedCells:this.visited, boundaryCells:this.active.size}; }
 
   reset() {
-    this.snapshot=undefined; this.field=new Uint8Array(0); this.active.clear();
+    this.patchDirty=true;this.patches.clear();this.patchCount=0;this.patchCells=0;this.patchFallback=false;this.snapshot=undefined; this.field=new Uint8Array(0); this.active.clear();
     this.sorted=[]; this.offsets=[]; this.orderDirty=false; this.changed=0; this.visited=0;
   }
 
@@ -166,7 +172,7 @@ export class ClaySurfaceCache {
     this.visited++;
   }
 
-  surface(volume:Volume):Surface {
+  private update(volume:Volume, onDirty?:(cell:number)=>void):void {
     const {width,height,depth,cells}=volume;
     if(!Number.isInteger(width)||!Number.isInteger(height)||!Number.isInteger(depth)||width<1||height<1||depth<1||
       cells.length!==width*height*depth) throw new Error('Volumen de superficie incompatible.');
@@ -187,7 +193,7 @@ export class ClaySurfaceCache {
         maxX=Math.max(maxX,x+1);maxY=Math.max(maxY,y+1);maxZ=Math.max(maxZ,z+1);
         this.changed++;
       }
-      if(this.changed)for(let y=minY;y<=maxY;y++)for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++)this.mark(y*this.layer+z*this.row+x);
+      if(this.changed)for(let y=minY;y<=maxY;y++)for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++){const cell=y*this.layer+z*this.row+x;this.mark(cell);if(this.active.has(cell))onDirty?.(cell);}
     } else {
       // Find differences across the immutable snapshots. Preserve compatibility
       // with callers that mutate buffers in place and with batch brush stamps.
@@ -203,8 +209,12 @@ export class ClaySurfaceCache {
         for(const offset of this.offsets)affected.add(id-offset);
       }
       // All sample deltas must be applied before refreshing masks.
-      for(const cell of affected)this.mark(cell);
+      for(const cell of affected){this.mark(cell);onDirty?.(cell);}
     }
+  }
+
+  surface(volume:Volume):Surface {
+    this.patchDirty=true;this.update(volume);
     if(this.orderDirty) {this.sorted=Array.from(this.active).sort((a,b)=>a-b);this.orderDirty=false;}
     return extractSurface(this.field,this.row,this.layer,isovalue,emit=>{
       for(const cell of this.sorted) {
@@ -212,6 +222,87 @@ export class ClaySurfaceCache {
         emit(x,y,z);
       }
     },true);
+  }
+
+  private patches=new Map<number,{surface:Surface;keys:number[];requiresFull:boolean}>();
+  private patchGrid='';
+  private patchDirty=false;
+  private patchCount=0;
+  private patchCells=0;
+  private patchFallback=false;
+  get patchStats(){return {rebuiltPatches:this.patchCount, retainedPatches:this.patches.size, visitedCells:this.patchCells, fallback:this.patchFallback};}
+
+  /** Rebuild only blocks touched by occupancy changes. Each block includes
+   * three cells of halo: two relaxation passes plus an incident-face ring.
+   * Export/reconstruction welds by lattice-edge identity, never by proximity. */
+  patchSurface(volume:Volume):Surface {
+    const block=16,halo=3;
+    const dimensions=[volume.width,volume.height,volume.depth];
+    const gridKey=dimensions.join(',');
+    const bx=Math.ceil((volume.width+1)/block),bz=Math.ceil((volume.depth+1)/block),by=Math.ceil((volume.height+1)/block);
+    const dirty=new Set<number>();
+    const invalidate=(cell:number)=>{
+      const x=cell%this.row,y=Math.floor(cell/this.layer),z=Math.floor(cell/this.row)%(this.depth+2);
+      // Density changes reach one sample beyond the topology change;
+      // add that ring to the smoothing halo when invalidating blocks.
+      const margin=halo+1;
+      for(let j=Math.max(0,Math.floor((y-margin)/block));j<=Math.min(by-1,Math.floor((y+margin)/block));j++)
+        for(let k=Math.max(0,Math.floor((z-margin)/block));k<=Math.min(bz-1,Math.floor((z+margin)/block));k++)
+          for(let i=Math.max(0,Math.floor((x-margin)/block));i<=Math.min(bx-1,Math.floor((x+margin)/block));i++)dirty.add((j*bz+k)*bx+i);
+    };
+    // A call to the legacy extractor or reset may have advanced the snapshot
+    // without updating patch data, so start clean on any such transition.
+    if(this.patchGrid!==gridKey||this.patchDirty||!this.snapshot){
+      this.reset();this.patches.clear();this.patchGrid=gridKey;
+    }
+    this.update(volume,invalidate);
+    this.patchDirty=false;this.patchCount=dirty.size;this.patchCells=0;this.patchFallback=false;
+    for(const id of dirty){
+      const x=(id%bx)*block,y=Math.floor(id/(bx*bz))*block,z=(Math.floor(id/bx)%bz)*block;
+      const maxX=Math.min(volume.width+1,x+block),maxY=Math.min(volume.height+1,y+block),maxZ=Math.min(volume.depth+1,z+block);
+      const keys:number[]=[],indices:number[]=[];
+      const core=(i:number,j:number,k:number)=>i>=x&&i<maxX&&j>=y&&j<maxY&&k>=z&&k<maxZ;
+      const capture={keys,indices,core,relaxationRejected:false};
+      const surface=extractSurface(this.field,this.row,this.layer,isovalue,emit=>{
+        for(let j=Math.max(0,y-halo);j<Math.min(volume.height+1,maxY+halo);j++)
+          for(let k=Math.max(0,z-halo);k<Math.min(volume.depth+1,maxZ+halo);k++)
+            for(let i=Math.max(0,x-halo);i<Math.min(volume.width+1,maxX+halo);i++){
+              const cell=j*this.layer+k*this.row+i;
+              this.patchCells++;
+              if(this.active.has(cell))emit(i,j,k);
+            }
+      },true,capture);
+      if(indices.length)this.patches.set(id,{surface:{positions:surface.positions,indices},keys,requiresFull:capture.relaxationRejected});
+      else this.patches.delete(id);
+    }
+    const positions:number[]=[],indices:number[]=[], welded=new Map<number,number>();
+    for(const {surface,keys,requiresFull} of this.patches.values()){
+      if(requiresFull){this.patchFallback=true;return claySurface(volume);}
+      const remap=new Int32Array(keys.length).fill(-1);
+      for(const vertex of surface.indices){
+        let index=remap[vertex];
+        if(index<0){
+          const key=keys[vertex],p=vertex*3;
+          const known=welded.get(key);
+          if(known!==undefined){
+            // A relaxation fallback at one block must not create a crack.
+            const q=known*3;
+            if(Math.max(Math.abs(positions[q]-surface.positions[p]),Math.abs(positions[q+1]-surface.positions[p+1]),Math.abs(positions[q+2]-surface.positions[p+2]))>1e-9)
+              {this.patchFallback=true;return claySurface(volume);}
+            index=known;
+          } else {
+            index=positions.length/3;welded.set(key,index);
+            positions.push(surface.positions[p],surface.positions[p+1],surface.positions[p+2]);
+          }
+          remap[vertex]=index;
+        }
+        indices.push(index);
+      }
+    }
+    // Match the legacy small-surface rule rather than relaxing a tiny island
+    // differently depending on which side of a block boundary it occupies.
+    if(positions.length<60){this.patchFallback=true;return claySurface(volume);}
+    return {positions,indices};
   }
 }
 

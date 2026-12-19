@@ -52,3 +52,53 @@ node --test tests/geometry.test.mjs tests/mesh.test.mjs tests/painting-draft.tes
 ```
 
 18 pruebas del motor/superficie y 14 regresiones independientes (32 en total). No se ejecutó el build, la suite completa ni el navegador: el checkout anterior y dependencias fueron eliminados por mantenimiento, y npm ci offline no pudo recuperar Vite. La opción visual se debe probar en desktop, móvil, modo de unión, cambio de herramienta y ajuste con teclado antes de fusionar. Tampoco se midieron FPS/GPU ni se cambió el formato v1. #26, #27 y #31 permanecen abiertas.
+
+## 19 de diciembre — Remallado por regiones
+
+Continuación de #47 y #31. El caché conserva bloques de 16³ celdas, y cada
+bloque se extrae con tres celdas de halo para las dos pasadas de relajación.
+Un cambio de ocupación invalida los bloques dentro del halo más una celda por
+la densidad vecina. Se retienen los triángulos centrales y se sueldan los
+bordes por identidad de arista de la rejilla, sin tolerancia posicional para
+decidir qué vértices conectar. Si una relajación se rechaza, una costura
+discrepa o la superficie es muy pequeña, se vuelve a la extracción completa.
+El orden de los índices puede cambiar; no se promete identidad binaria del
+STL de la previsualización. La exportación sigue por su ruta canónica
+anterior. Las pruebas comparan triángulos orientados con precisión de 1e-8
+celdas y verifican mallas cerradas y la conservación de una región distante.
+
+### Medición CPU
+
+```sh
+node scripts/benchmark-clay-patches.mjs
+node --test tests/clay-patches.test.mjs
+```
+
+AMD EPYC 9V74, Node 24.24.0; 72 gestos repetidos por escenario, omitiendo
+ocho de calentamiento y los que no modifican ocupación. No mide WebGL,
+subida de buffers, raycasting ni eventos. La extracción completa y la
+incremental por bloques reciben el mismo volumen.
+
+| Cilindro | Ediciones medidas | Bloques frío / promedio | Completa p50 / p95 ms | Bloques p50 / p95 ms | Inicio frío ms | Fallbacks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,28 × 1,4 × 1,28 | 64 | 27 / 5 | 15,93 / 31,99 | 17,13 / 25,50 | 96,67 | 0 |
+| 3 × 4 × 3 | 24 | 132 / 6,67 | 105,36 / 157,49 | 52,94 / 69,51 | 252,82 | 0 |
+
+En la pieza grande p95 de CPU cae aproximadamente 56%; el inicio frío
+es más costoso que la extracción completa. La reconstrucción de bloques
+es local, pero ensamblar la malla y cargarla en el visor siguen siendo
+operaciones globales. No se afirma 60 FPS. El visor utiliza esta ruta
+solamente durante el pincel en figuras individuales con base paramétrica
+y al menos 400.000 celdas (umbral provisional según estas dos muestras).
+Conserva un caché por pieza activa y lo libera al abandonar la pieza, la
+herramienta o el modo. Las piezas pequeñas, miniaturas y la unión
+permanecen en la ruta previa. El formato v1 no cambia.
+
+36 pruebas puras pasan (la selección anterior de 32 más cuatro nuevas
+pruebas por regiones). Pendiente build TypeScript/Vite y prueba visual
+real: npm ci offline sigue sin disponer de Vite. Revisar el primer trazo,
+fluidez sostenida, deshacer/rehacer y memoria en móvil, así como umbral
+y tiempo de carga del GPU. No actualizar demo hasta validarlo. #31 sigue
+abierta. Este cambio conserva la superficie de arcilla existente, no
+corrige todavía la pérdida de la superficie analítica al primer trazo
+sobre una primitiva lisa (#26/#27).
