@@ -164,3 +164,75 @@ acabado visual en torno al trazo y prueba física de STL.
 y fuente artística que requiere Three.js, no ejecutada aquí. El build
 y navegador continúan bloqueados por dependencias npm no disponibles
 offline. No se cierra ninguna issue ni se actualiza la demo todavía.
+
+## 19 de diciembre — Raíces analíticas en aristas y perforación
+
+Continuación de #49. El objetivo del 99% distingue tres métricas:
+ocupación no editada, error de los vértices frente a la primitiva y error
+de los interiores de los triángulos. No se interpreta una reducción del
+error radial como porcentaje de volumen conservado. El campo mantiene
+el signo de cada muestra guardada; una prueba además compara todas las
+celdas fuera de la esfera de un tallado y confirma que no cambian.
+
+En aristas cuyos dos valores coinciden con la referencia original se
+resuelve la intersección analítica: cuadrática estable en esfera,
+cilindro y cono, secante acotada en toroide. Se respeta la interpolación
+previa en cubos, cerca de extremos agudos y en las transiciones del
+pincel. El vértice permanece en su arista, evitando proyectar una malla
+terminada y cambiar sus conectividades. El orden canónico de extremos
+mantiene las costuras de los bloques; dos plantillas con hasta 150.000
+raíces memoizadas cada una limitan la caché. La superficie individual
+y el STL de selección individual comparten el refinamiento. El campo
+para fusión artística sigue siendo el híbrido interpolado anterior:
+la unión no tiene aún esta precisión de aristas.
+
+| Error radial medio en lado opuesto al tallado | Volumétrico previo | Refinado | Reducción |
+| --- | ---: | ---: | ---: |
+| Cono, vértices | 0,006220565 | 6,39e-17 | >99% |
+| Cilindro, vértices | 0,007579216 | 5,47e-17 | >99% |
+| Cono, centroides de triángulos | 0,005388252 | 0,000225527 | 95,81% |
+| Cilindro, centroides de triángulos | 0,006854151 | 0,000096010 | 98,60% |
+
+El error de vértices del ejemplo se acerca a la precisión numérica de
+doble precisión; las facetas planas conservan error entre vértices. No
+se afirma conservación geométrica global del 99%. Para reducir el error
+de facetas sin penalizar la manipulación interactiva, evaluar
+teselación adaptativa por curvatura para presentación/exportación de
+alta calidad.
+
+### Perforar (atajo 7)
+
+Nuevo pincel de perforación recta en la dirección de la normal local,
+desde el punto escogido hasta atravesar el cuerpo seleccionado. El
+diámetro sigue el radio, intensidad y suavidad. No añade material ni
+amplía la rejilla; admite simetría. Se ejecuta una vez por gesto de
+puntero para no perforar accidentalmente toda una trayectoria. Taller y
+menú rápido reutilizan los mismos comandos y estado de selección;
+la barra de herramientas existente sigue desplazándose horizontalmente
+en móvil. Botones SVG propios. El tallado ordinario conserva su ajuste de
+profundidad para cavidades sin atravesar la pieza. No se altera el
+historial ni el formato v1. Las pruebas verifican un agujero de lado a
+lado y dos perforaciones simétricas, signos de ocupación y malla cerrada.
+
+### Rendimiento y validación
+
+```sh
+node scripts/benchmark-refined-clay.mjs
+node --test tests/preserved-clay.test.mjs tests/clay-engine.test.mjs
+```
+
+AMD EPYC 9V74, Node 24.24.0; 64 cambios efectivos en cilindro corto y
+24 en grande. Tiempo CPU incluyendo campo híbrido; no WebGL.
+
+| Cilindro | Híbrido anterior p50 / p95 ms | Refinado p50 / p95 ms |
+| --- | ---: | ---: |
+| Corto (completo) | 9,04 / 13,02 | 11,07 / 16,06 |
+| Grande (bloques) | 34,28 / 70,14 | 35,27 / 81,02 |
+
+El refinamiento tiene coste, especialmente p95, y se debe evaluar
+visualmente antes de integrar. Cero fallback en esa medición. 45 pruebas
+puras superadas, con comprobaciones de formas asimétricas, STL finito,
+ocupación fuera del trazo, remallado, perforación y persistencia. La
+prueba de Three.js, build y revisión visual en desktop/móvil siguen
+pendientes por falta de dependencias npm offline. No se ha actualizado
+la demo ni se cierran las issues. Sin multiplayer.

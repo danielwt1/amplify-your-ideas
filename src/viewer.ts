@@ -3,15 +3,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Surface } from './mesh.ts';
 import { ClaySurfaceCache, claySurface } from './clay-surface.ts';
-import {preservedClayField} from './preserved-clay.ts';
-import { applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import {preservedClayData} from './preserved-clay.ts';
+import { applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPosition } from './sculpt-operations.ts';
 
-export type BrushTool = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
+export type BrushTool = ClayBrush;
 export type Tool = 'select' | 'orbit' | 'translate' | 'rotate' | 'scale' | 'place' | BrushTool;
 export function isBrushTool(tool: Tool): tool is BrushTool {
-  return ['add', 'carve', 'smooth', 'pull', 'pinch', 'flatten'].includes(tool);
+  return ['add', 'carve', 'smooth', 'pull', 'pinch', 'flatten', 'drill'].includes(tool);
 }
 type Entry = { participant: Participant; piece: Piece; offset: number };
 export type WorkshopView = {
@@ -66,8 +66,8 @@ function geometryOf(piece: Piece, cache?: ClaySurfaceCache): THREE.BufferGeometr
   }
   const grid = piece.grid ?? standardGrid;
   const volume=clayVolume(piece.clay!, grid);
-  const signed=preservedClayField(piece);
-  const surface = cache ? cache.patchSurface(volume,signed) : claySurface(volume,signed);
+  const data=preservedClayData(piece);
+  const surface = cache ? cache.patchSurface(volume,data?.signed,data?.refinement) : claySurface(volume,data?.signed,data?.refinement);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);
@@ -436,7 +436,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
 
   function sculpt(event: PointerEvent) {
-    if (!stroke || stroke.failed) return;
+    if (!stroke || stroke.failed || (stroke.tool==='drill'&&stroke.last)) return;
     const active = stroke;
     const mesh = meshes.get(active.piece.id);
     if (!mesh) return;

@@ -37,12 +37,13 @@ test('model, reuse, separate and combine editable clay without changing the sour
 
 
 test('single edited parametric selection exports the preserved surface and crop clears provenance', async () => {
-  const { preservedClayField } = await import('../src/preserved-clay.ts');
+  const { preservedClayData } = await import('../src/preserved-clay.ts');
   const { claySurface } = await import('../src/clay-surface.ts');
   const { fieldSource } = await import('../src/source-field.ts');
   const piece=makeClayBase('cylinder',0,[1.6,2,1.6]);
   assert.ok(applyClayBrush(piece,[.8,0,0],{tool:'carve',radius:.2,strength:1,falloff:0,normal:[1,0,0]}));
-  const local=claySurface(clayVolume(piece.clay,piece.grid),preservedClayField(piece));
+  const data=preservedClayData(piece);
+  const local=claySurface(clayVolume(piece.clay,piece.grid),data.signed,data.refinement);
   const exported=selectionSurface([piece]);
   assert.deepEqual(exported.indices,local.indices);
   assert.ok(checkSurface(exported));

@@ -103,7 +103,7 @@ export function brushClay(cells: Uint8Array, center: XYZ, radius: number, add: b
  */
 export const detailPitch = .05;
 const maxGridAxis = 128;
-export type ClayBrush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
+export type ClayBrush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten' | 'drill';
 export type ClaySymmetry = 'none' | 'x' | 'y' | 'z';
 export type ClayBrushOptions = {
   tool: ClayBrush;
@@ -273,6 +273,7 @@ function sampled(volume: Volume, grid: ClayGrid, x: number, y: number, z: number
  * than the actual spherical cap. The voxel surface may deviate by one cell.
  */
 export function brushFootprintRadius(tool: ClayBrush, radius: number, strength: number, falloff: number): number {
+  if (tool === 'drill') return radius*(1-clamp(falloff,0,1)*.18)*Math.sqrt(clamp(strength,0,1));
   if (tool !== 'add' && tool !== 'carve') return radius;
   const s = clamp(strength, 0, 1);
   const stampRadius = radius * (1 - clamp(falloff, 0, 1) * .18);
@@ -298,12 +299,14 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
   const normal = normalized(options.normal, [0, 0, 1]);
   const direction = normalized(options.direction, normal);
   const hasNormal = Boolean(options.normal);
+  const drill=tool==='drill';
+  if(drill&&(!options.normal||!options.normal.every(Number.isFinite)||Math.hypot(...options.normal)<1e-8))throw new Error('Perfora desde una superficie de la pieza.');
   const addOrCarve = tool === 'add' || tool === 'carve';
   const depth = addOrCarve && hasNormal ? (options.depth ?? 1) : 1;
   // A low intensity stamp penetrates a shallow cap; a hard full-intensity
   // stamp uses its full spherical footprint. For a deposit on a work plane,
   // no normal is required and intensity changes the deposit's radius.
-  const stampRadius = addOrCarve ? radius * (1 - falloff * .18) * (hasNormal ? 1 : .25 + strength * .75) : radius;
+  const stampRadius = drill?brushFootprintRadius(tool,radius,strength,falloff):addOrCarve ? radius * (1 - falloff * .18) * (hasNormal ? 1 : .25 + strength * .75) : radius;
   const offset = addOrCarve && hasNormal ? (tool === 'add' ? -1 : 1) * stampRadius * depth * (1 - strength) : 0;
   const point = center.map((value, axis) => value + normal[axis] * offset) as XYZ;
   const stamps: Stamp[] = [{ point, normal, direction }];
@@ -313,9 +316,14 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     stamps.push({ point: reflect(point), normal: reflect(normal), direction: reflect(direction) });
   }
   const margin = stampRadius * Math.max(1,depth) + field.grid.pitch;
-  const lower = [0, 1, 2].map(axis => Math.min(...stamps.map(stamp => stamp.point[axis])) - margin) as XYZ;
-  const upper = [0, 1, 2].map(axis => Math.max(...stamps.map(stamp => stamp.point[axis])) + margin) as XYZ;
-  if (tool !== 'carve') field = extendField(field, lower, upper);
+  // The straight bore follows the inward normal through the selected piece.
+  // Its length spans the grid diagonal; it never extends the editable grid.
+  const boreLength=drill?Math.hypot(...field.grid.dimensions)*field.grid.pitch:0;
+  const bounds=stamps.flatMap(stamp=>drill?[stamp.point,
+    stamp.point.map((n,i)=>n-stamp.normal[i]*boreLength) as XYZ]:[stamp.point]);
+  const lower = [0, 1, 2].map(axis => Math.min(...bounds.map(point => point[axis])) - margin) as XYZ;
+  const upper = [0, 1, 2].map(axis => Math.max(...bounds.map(point => point[axis])) + margin) as XYZ;
+  if (tool !== 'carve'&&!drill) field = extendField(field, lower, upper);
   const { grid, clay } = field;
   const result = clay.slice();
   const volume = clayVolume(clay, grid);
@@ -331,7 +339,11 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     for (const candidate of stamps) {
       const dx=px-candidate.point[0],dy=py-candidate.point[1],dz=pz-candidate.point[2];
       let squared=dx*dx+dy*dy+dz*dz;
-      if(depth!==1) {
+      if(drill){
+        const axial=dx*candidate.normal[0]+dy*candidate.normal[1]+dz*candidate.normal[2];
+        if(axial>grid.pitch*1.5||axial< -boreLength)continue;
+        squared=Math.max(0,squared-axial*axial);
+      }else if(depth!==1) {
         const normalDistance=dx*candidate.normal[0]+dy*candidate.normal[1]+dz*candidate.normal[2];
         // Ellipsoidal stamp: preserve the tangent-plane footprint, but scale
         // penetration independently of radius. Clamp floating-point roundoff.
@@ -343,7 +355,7 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     const weight = influence(Math.sqrt(distance), stampRadius, falloff) * strength;
     if (weight <= 0) continue;
     let value = clay[index];
-    if (addOrCarve) {
+    if (addOrCarve||drill) {
       value = Number(tool === 'add');
     } else if (tool === 'smooth') {
       // A weighted 3x3x3 neighborhood neutralizes peaks and cavities; exposure

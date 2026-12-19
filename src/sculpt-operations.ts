@@ -2,7 +2,7 @@ import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { assemble, occupiedBounds, type BooleanMode } from './assembly.ts';
 import { countComponents, faceNeighbors, occupied, voxelIndex, type Volume } from './geometry.ts';
 import {claySurface} from './clay-surface.ts';
-import {preservedClayField} from './preserved-clay.ts';
+import {preservedClayData} from './preserved-clay.ts';
 import type {Surface} from './mesh.ts';
 import { clayFrom, clayVolume, joinedPiece, pieceLimit, pristineSize, standardGrid, type ClayGrid, type Piece, type XYZ } from './sculpture.ts';
 
@@ -183,11 +183,11 @@ export function booleanPieces(pieces: Piece[], mode: BooleanMode): Piece {
  * the editor, without voxelizing it again into a world-space union grid. */
 export function selectionSurface(pieces:Piece[]):Surface {
   const piece=pieces.length===1?pieces[0]:undefined;
-  const signed=piece&&preservedClayField(piece);
-  if(piece&&signed&&piece.grid&&piece.clay){
+  const data=piece&&preservedClayData(piece);
+  if(piece&&data&&piece.grid&&piece.clay){
     const grid=piece.grid,volume=clayVolume(piece.clay,grid);
     if(countComponents(volume)!==1)throw new Error('La selección debe formar un solo cuerpo.');
-    const surface=claySurface(volume,signed);
+    const surface=claySurface(volume,data.signed,data.refinement);
     const matrix=new Matrix4().compose(new Vector3(...piece.position),new Quaternion().setFromEuler(new Euler(...piece.rotation)),new Vector3(...piece.scale));
     const v=new Vector3(),origin=new Vector3(...grid.origin);
     for(let i=0;i<surface.positions.length;i+=3){

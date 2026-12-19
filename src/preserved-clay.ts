@@ -1,8 +1,9 @@
 import {primitiveDistance} from './primitive-field.ts';
 import {parameterGrid,type Piece,type Shape,type XYZ} from './sculpture.ts';
 import {occupied, type Volume} from './geometry.ts';
+import type {EdgeRefinement} from './clay-surface.ts';
 
-type Template={values:Float32Array; occupancy:Uint8Array};
+type Template={values:Float32Array; occupancy:Uint8Array; roots:Map<number,number>};
 const templates=new Map<string,Template>();
 const radius=3;
 const eps=1e-5;
@@ -34,7 +35,7 @@ function reference(piece:Piece,size:XYZ):Template {
     const dist=primitiveDistance(piece.shape,size,px,py,pz)/grid.pitch;
     values[i]=material?Math.min(-eps,dist):Math.max(eps,dist);
   }
-  const result={values,occupancy};
+  const result={values,occupancy,roots:new Map<number,number>()};
   templates.set(key,result);if(templates.size>2)templates.delete(templates.keys().next().value!);
   return result;
 }
@@ -90,7 +91,7 @@ function localDistance(v:Volume,index:number):number{
  * Near edits blend into the edited material field; sign is always constrained
  * to the saved occupancy, so edits cannot be erased or invented by blending.
  * Joined/free voxel pieces have no parametric provenance and retain their path. */
-export function preservedClayField(piece:Piece):Float32Array|undefined {
+export function preservedClayData(piece:Piece):{signed:Float32Array;refinement:EdgeRefinement}|undefined {
   const size=piece.baseSize,grid=piece.grid,cells=piece.clay;
   if(!size||!grid||!cells)return undefined;
   // The reference must still be in the original local coordinates. Older
@@ -114,5 +115,77 @@ export function preservedClayField(piece:Piece):Float32Array|undefined {
     const value=base.values[i]*(1-mix)+localDistance(v,i)*mix;
     result[i]=cells[i]?Math.min(-eps,value):Math.max(eps,value);
   }
-  return result;
+  const key=JSON.stringify([piece.shape,size,grid]);
+  const prefix=initial.origin.map((n,i)=>Math.round((n-grid.origin[i])/grid.pitch));
+  const shape=piece.shape;
+  // Solve the implicit primitive on an original crossing edge, not by
+  // moving a finished vertex off its edge. This keeps topology and material
+  // signs unchanged. Never refine an edge whose blended field differs from
+  // the untouched reference (including edit transitions).
+  const solve:EdgeRefinement['root']=(ax,ay,az,bx,by,bz,t)=>{
+    // Cube faces are already planar. At sharp caps/edges and the cone tip,
+    // retain the regular interpolation to avoid collapsing tiny facets.
+    if(shape==='cube')return t;
+    const x0=(initial.origin[0]+(ax-prefix[0]+.5)*grid.pitch)*2/size[0];
+    const y0=(initial.origin[1]+(ay-prefix[1]+.5)*grid.pitch)*2/size[1];
+    const z0=(initial.origin[2]+(az-prefix[2]+.5)*grid.pitch)*2/size[2];
+    const dx=(bx-ax)*grid.pitch*2/size[0],dy=(by-ay)*grid.pitch*2/size[1],dz=(bz-az)*grid.pitch*2/size[2];
+    const yAt=y0+t*dy;
+    if((shape==='cone'||shape==='cylinder')&&Math.abs(yAt)>1-2*grid.pitch/size[1])return t;
+    const clampRoot=(u:number)=>Math.max(1e-4,Math.min(1-1e-4,u));
+    // Sphere, cylinder and conical side reduce to a quadratic along the
+    // edge. Stable roots avoid dozens of distance evaluations per vertex.
+    if(shape!=='torus'){
+      let a=dx*dx+dz*dz,b=2*(x0*dx+z0*dz),c=x0*x0+z0*z0-1;
+      if(shape==='sphere'){a+=dy*dy;b+=2*y0*dy;c+=y0*y0;}
+      else if(shape==='cone'){
+        const r=(1-y0)/2,dr=-dy/2;
+        a-=dr*dr;b-=2*r*dr;c+=1-r*r;
+      }
+      const valid=(u:number)=>Number.isFinite(u)&&u>=0&&u<=1&&
+        (shape==='sphere'||Math.abs(y0+u*dy)<=1);
+      if(Math.abs(a)<1e-12){
+        const u=-c/b;return valid(u)?clampRoot(u):t;
+      }
+      const discriminant=b*b-4*a*c;
+      if(discriminant<0)return t;
+      const q=-.5*(b+(b>=0?1:-1)*Math.sqrt(discriminant));
+      const u=q/a,v=c/q;
+      if(valid(u)&&(!valid(v)||Math.abs(u-t)<=Math.abs(v-t)))return clampRoot(u);
+      return valid(v)?clampRoot(v):t;
+    }
+    const value=(u:number)=>{
+      const x=x0+u*dx,y=y0+u*dy,z=z0+u*dz,radial=x*x+z*z;
+      return (Math.sqrt(radial)-.68)**2+(y*.32)**2-.32**2;
+    };
+    let lo=0,hi=1,fl=value(lo),fh=value(hi);
+    if(fl===0||fh===0||(fl<0)===(fh<0))return t;
+    let u=t;
+    for(let step=0;step<12;step++){
+      const f=value(u);
+      if(Math.abs(f)<1e-10)break;
+      if((f<0)===(fl<0)){lo=u;fl=f;}else{hi=u;fh=f;}
+      // Secant for typical smooth crossings; a bisection every third step
+      // prevents stagnation close to tangencies.
+      u=step%3===2?(lo+hi)/2:(lo*fh-hi*fl)/(fh-fl);
+    }
+    return clampRoot(u);
+  };
+  const root:EdgeRefinement['root']=(ax,ay,az,bx,by,bz,t)=>{
+    if(ax<0||ay<0||az<0||bx<0||by<0||bz<0||
+       ax>=width||bx>=width||ay>=height||by>=height||az>=depth||bz>=depth)return t;
+    const a=(ay*depth+az)*width+ax,b=(by*depth+bz)*width+bx;
+    if(result[a]!==base.values[a]||result[b]!==base.values[b])return t;
+    const id=a*result.length+b,cached=base.roots.get(id);
+    if(cached!==undefined)return cached;
+    const refined=solve(ax,ay,az,bx,by,bz,t);
+    // At most two templates, each bounded to 150k immutable edge roots.
+    if(base.roots.size<150_000)base.roots.set(id,refined);
+    return refined;
+  };
+  return {signed:result,refinement:{key,root}};
+}
+
+export function preservedClayField(piece:Piece):Float32Array|undefined {
+  return preservedClayData(piece)?.signed;
 }

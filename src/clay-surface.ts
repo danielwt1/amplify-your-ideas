@@ -31,7 +31,12 @@ const cellTriangles: CellTriangle[][] = Array.from({ length: 256 }, (_, mask) =>
   return triangles;
 });
 
-export function claySurface(volume: Volume, signed?: Float32Array): Surface {
+export type EdgeRefinement = {
+  key:string;
+  root:(ax:number,ay:number,az:number,bx:number,by:number,bz:number,t:number)=>number;
+};
+
+export function claySurface(volume: Volume, signed?: Float32Array, refinement?:EdgeRefinement): Surface {
   const { width, height, depth, cells } = volume;
   const row = width + 2, layer = row * (depth + 2);
   const field = new Float32Array(layer * (height + 2));
@@ -58,13 +63,13 @@ export function claySurface(volume: Volume, signed?: Float32Array): Surface {
   if (!found) return { positions: [], indices: [] };
   return extractSurface(field, row, layer, threshold, (emit) => {
     for (let y = minY; y <= maxY; y++) for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) emit(x,y,z);
-  }, !signed);
+  }, !signed,undefined,refinement);
 }
 
 type FieldValues = Float32Array | Uint8Array;
 type EmitCell = (x:number,y:number,z:number)=>void;
 function extractSurface(field:FieldValues, row:number, layer:number, threshold:number,
-    visit:(emit:EmitCell)=>void, relax:boolean, capture?: {keys:number[]; indices:number[]; core:(x:number,y:number,z:number)=>boolean; relaxationRejected?:boolean}):Surface {
+    visit:(emit:EmitCell)=>void, relax:boolean, capture?: {keys:number[]; indices:number[]; core:(x:number,y:number,z:number)=>boolean; relaxationRejected?:boolean}, refinement?:EdgeRefinement):Surface {
   const surface: Surface = { positions: [], indices: [] };
   const { positions, indices } = surface;
   const offsets = corners.map(([x,y,z]) => y * layer + z * row + x);
@@ -88,8 +93,14 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
       const old = edges.get(key);
       if (old !== undefined) return old;
       const index = positions.length / 3;
-      const t = (threshold - weights[a]) / (weights[b] - weights[a]);
+      let t = (threshold - weights[a]) / (weights[b] - weights[a]);
       const p = corners[a], q = corners[b];
+      // Canonical endpoint order also makes refined vertices identical where
+      // different blocks encounter the same edge from opposite directions.
+      if(refinement){
+        if(ids[a]<ids[b])t=refinement.root(x+p[0]-1,y+p[1]-1,z+p[2]-1,x+q[0]-1,y+q[1]-1,z+q[2]-1,t);
+        else t=1-refinement.root(x+q[0]-1,y+q[1]-1,z+q[2]-1,x+p[0]-1,y+p[1]-1,z+p[2]-1,1-t);
+      }
       positions.push(x - .5 + p[0] + t * (q[0] - p[0]), y - .5 + p[1] + t * (q[1] - p[1]),
         z - .5 + p[2] + t * (q[2] - p[2]));
       edges.set(key, index);
@@ -278,10 +289,10 @@ export class ClaySurfaceCache {
   /** Rebuild only blocks touched by occupancy changes. Each block includes
    * three cells of halo: two relaxation passes plus an incident-face ring.
    * Export/reconstruction welds by lattice-edge identity, never by proximity. */
-  patchSurface(volume:Volume,signed?:Float32Array):Surface {
+  patchSurface(volume:Volume,signed?:Float32Array,refinement?:EdgeRefinement):Surface {
     const block=16,halo=signed?0:3;
     const dimensions=[volume.width,volume.height,volume.depth];
-    const gridKey=dimensions.join(',')+(signed?':signed':':density');
+    const gridKey=dimensions.join(',')+(signed?':signed':':density')+(refinement?.key??'');
     const bx=Math.ceil((volume.width+1)/block),bz=Math.ceil((volume.depth+1)/block),by=Math.ceil((volume.height+1)/block);
     const dirty=new Set<number>();
     const invalidate=(cell:number)=>{
@@ -315,13 +326,13 @@ export class ClaySurfaceCache {
               this.patchCells++;
               if(this.active.has(cell))emit(i,j,k);
             }
-      },!signed,capture);
+      },!signed,capture,refinement);
       if(indices.length)this.patches.set(id,{surface:{positions:surface.positions,indices},keys,requiresFull:capture.relaxationRejected});
       else this.patches.delete(id);
     }
     const positions:number[]=[],indices:number[]=[], welded=new Map<number,number>();
     for(const {surface,keys,requiresFull} of this.patches.values()){
-      if(requiresFull){this.patchFallback=true;return claySurface(volume,signed);}
+      if(requiresFull){this.patchFallback=true;return claySurface(volume,signed,refinement);}
       const remap=new Int32Array(keys.length).fill(-1);
       for(const vertex of surface.indices){
         let index=remap[vertex];
@@ -332,7 +343,7 @@ export class ClaySurfaceCache {
             // A relaxation fallback at one block must not create a crack.
             const q=known*3;
             if(Math.max(Math.abs(positions[q]-surface.positions[p]),Math.abs(positions[q+1]-surface.positions[p+1]),Math.abs(positions[q+2]-surface.positions[p+2]))>1e-9)
-              {this.patchFallback=true;return claySurface(volume,signed);}
+              {this.patchFallback=true;return claySurface(volume,signed,refinement);}
             index=known;
           } else {
             index=positions.length/3;welded.set(key,index);
@@ -345,7 +356,7 @@ export class ClaySurfaceCache {
     }
     // Match the legacy small-surface rule rather than relaxing a tiny island
     // differently depending on which side of a block boundary it occupies.
-    if(positions.length<60){this.patchFallback=true;return claySurface(volume,signed);}
+    if(positions.length<60){this.patchFallback=true;return claySurface(volume,signed,refinement);}
     return {positions,indices};
   }
 }

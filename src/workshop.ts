@@ -1,4 +1,4 @@
-import { clayVolume, decodePieces, encodePieces, joinedPiece, makeClayBase, pieceLimit, shapes, workshopFileLimit, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
+import { clayVolume, decodePieces, encodePieces, joinedPiece, makeClayBase, pieceLimit, shapes, workshopFileLimit, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { bindReveal } from './reveal.ts';
 import { mountViewer, type Tool } from './viewer.ts';
 import { surfaceProvenance } from './provenance.ts';
@@ -11,12 +11,12 @@ import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 import { WorkshopHistory, type WorkshopSnapshot } from './workshop-history.ts';
 import { mountQuickTools } from './quick-tools.ts';
 
-type Brush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
+type Brush = ClayBrush;
 type Axis = 'x' | 'y' | 'z';
 type BooleanMode = 'union' | 'difference' | 'intersection';
 const brushIds: Record<Brush, string> = {
   add: 'sculpt-add', carve: 'sculpt-carve', smooth: 'sculpt-smooth',
-  pull: 'sculpt-pull', pinch: 'sculpt-pinch', flatten: 'sculpt-flatten',
+  pull: 'sculpt-pull', pinch: 'sculpt-pinch', flatten: 'sculpt-flatten', drill: 'sculpt-drill',
 };
 const isBrush = (tool: Tool): tool is Brush => Object.hasOwn(brushIds, tool);
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
@@ -244,7 +244,7 @@ export function startWorkshop() {
     get('camera-hint').hidden = !(editable || editingFusion);
     const labels: Record<Tool, string> = { select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
       rotate: 'Girando pieza', scale: 'Escalando pieza', add: 'Editando arcilla', carve: 'Tallando',
-      smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', place: 'Colocando figura' };
+      smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', drill: 'Perforando de lado a lado', place: 'Colocando figura' };
     get('interaction-mode').textContent = cutActive ? 'Vista previa del corte' : booleanActive ? 'Vista previa de la operación' :
       navigating || (!canSculpt && currentTool !== 'place' && currentTool !== 'select') ? labels.orbit : labels[currentTool];
   }
