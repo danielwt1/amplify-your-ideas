@@ -347,6 +347,7 @@ export function startWorkshop() {
     assembly = undefined;
     sculptSources.disabled = true;
     sourceLegend.hidden = true;
+    get('fusion-retention').hidden=true;
     sourceHint.textContent = editedFusion
       ? 'La unión fue remodelada. Restablece la unión para recuperar el mapa de aportes.'
       : 'Disponible cuando las dos obras forman una unión.';
@@ -373,7 +374,7 @@ export function startWorkshop() {
       if (editedFusion?.clay && editedFusion.grid) {
         const volume = clayVolume(editedFusion.clay, editedFusion.grid);
         connected = countComponents(volume) === 1;
-        lattice = claySurface(volume,preservedClayData(editedFusion)?.signed);
+        const data=preservedClayData(editedFusion);lattice = claySurface(volume,data?.signed,data?.refinement);
         pitch = editedFusion.grid.pitch;
         origin = editedFusion.position.map((value, i) => value + editedFusion!.grid!.origin[i]);
       } else {
@@ -401,12 +402,19 @@ export function startWorkshop() {
         ? 'A y B conservan material remuestreado. Morado: solapamiento; amarillo: costura nueva. No es autoría exacta de la superficie interpolada.'
         : 'Ocupación de los aportes en la rejilla de unión; los colores se interpolan en la superficie.';
       const colors = available && sculptSources.checked && tagVolume && tags ? surfaceProvenance(surface, tagVolume, tags) : undefined;
+      if(assembly&&'sourceCounts' in assembly&&'contributionA' in assembly&&'contributionB' in assembly&&'shared' in assembly&&'added' in assembly){
+        const f=assembly as ReturnType<typeof artisticFusion>;
+        const measure=get('fusion-retention');measure.hidden=false;
+        const percent=(n:number,d:number)=>(100*n/d).toFixed(2)+'%';
+        measure.textContent='Material remuestreado: A '+percent(f.contributionA+f.shared,f.sourceCounts[0])+' · B '+percent(f.contributionB+f.shared,f.sourceCounts[1])+' · transición '+(f.added*f.pitch**3).toFixed(4)+' u³. No es volumen exacto de la superficie.';
+      }
       const rounded = Boolean(editedFusion) || mode !== 'manual' || roundSculpture.checked;
       if (editingFusion && !editedFusion && assembly) {
         if (!pendingFusion) {
           pendingFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch,
             'reference' in assembly&&typeof assembly.reference==='string'?assembly.reference:undefined,
-            'referenceTags' in assembly&&typeof assembly.referenceTags==='string'?assembly.referenceTags:undefined);
+            'referenceTags' in assembly&&typeof assembly.referenceTags==='string'?assembly.referenceTags:undefined,
+            'referenceRoots' in assembly&&typeof assembly.referenceRoots==='string'?assembly.referenceRoots:undefined);
           pendingBaseline = encodePieces([pendingFusion]);
           if (pendingBaseline.length > workshopFileLimit) throw new Error('El volumen editable supera el límite de memoria.');
         }

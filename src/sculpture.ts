@@ -1,4 +1,4 @@
-import {decodeSurfaceField,decodeReferenceTags,referenceOffset,type SurfaceReference} from './surface-reference.ts';
+import {decodeSurfaceField,decodeReferenceTags,decodeEdgeRoots,referenceOffset,type SurfaceReference} from './surface-reference.ts';
 import { occupied, voxelIndex, type Volume } from './geometry.ts';
 
 export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone' | 'torus';
@@ -62,7 +62,7 @@ export function clayVolume(cells: Uint8Array, grid = standardGrid): Volume {
   return { width, height, depth, cells };
 }
 
-export function joinedPiece(volume: Volume, origin: XYZ, pitch: number, encodedReference?:string, referenceTags?:string): Piece {
+export function joinedPiece(volume: Volume, origin: XYZ, pitch: number, encodedReference?:string, referenceTags?:string,referenceRoots?:string): Piece {
   const sourceDimensions: XYZ = [volume.width, volume.height, volume.depth];
   if (sourceDimensions.some(value => value > maxGridAxis)) throw new Error('La unión supera el límite de detalle de arcilla.');
   const padding = sourceDimensions.map(value => Math.min(Math.ceil(.75 / pitch), Math.floor((maxGridAxis - value) / 2))) as XYZ;
@@ -75,7 +75,7 @@ export function joinedPiece(volume: Volume, origin: XYZ, pitch: number, encodedR
     const start = voxelIndex(volume, 0, y, z);
     clay.set(volume.cells.subarray(start, start + volume.width), voxelIndex(padded, padding[0], y + padding[1], z + padding[2]));
   }
-  const surfaceReference=encodedReference?{grid:{dimensions:sourceDimensions,origin:origin.map((n,i)=>n-center[i]) as XYZ,pitch},encoded:encodedReference,...(referenceTags?{tags:referenceTags}:{})}:undefined;
+  const surfaceReference=encodedReference?{grid:{dimensions:sourceDimensions,origin:origin.map((n,i)=>n-center[i]) as XYZ,pitch},encoded:encodedReference,...(referenceTags?{tags:referenceTags}:{}),...(referenceRoots?{roots:referenceRoots}:{})}:undefined;
   return { ...newPiece('cube', 0), position: center, clay, grid, ...(surfaceReference?{surfaceReference}:{}) };
 }
 
@@ -485,7 +485,8 @@ export function decodePieces(json: string): Piece[] {
           const tags=decodeReferenceTags(raw.tags,count);
           if(tags.some((n,i)=>Boolean(n)!==(band[i]<0)))throw Error('Mapa de unión inválido.');
         }
-        reference={grid:refGrid,encoded:raw.encoded,...(typeof raw.tags==='string'?{tags:raw.tags}:{})};
+        if(raw.roots!==undefined){if(typeof raw.roots!=='string')throw Error('Raíces de unión inválidas.');decodeEdgeRoots(raw.roots,count);}
+        reference={grid:refGrid,encoded:raw.encoded,...(typeof raw.roots==='string'?{roots:raw.roots}:{}),...(typeof raw.tags==='string'?{tags:raw.tags}:{})};
       }
       return { id, shape: shape as Shape, position, rotation, scale, ...metadata, grid: decodedGrid,
         clay: decodeGridCells(clay, decodedGrid.dimensions.reduce((product, value) => product * value, 1)),...(reference?{surfaceReference:reference}:{}) };

@@ -3,7 +3,7 @@ import {parameterGrid,type Piece,type Shape,type XYZ} from './sculpture.ts';
 import {occupied, type Volume} from './geometry.ts';
 import type {EdgeRefinement} from './clay-surface.ts';
 import type {SurfaceProjector} from './curved-tessellation.ts';
-import {decodeSurfaceField,referenceOffset} from './surface-reference.ts';
+import {decodeSurfaceField,referenceOffset,edgeRootKey,decodeEdgeRoots} from './surface-reference.ts';
 
 type Template={values:Float32Array; occupancy:Uint8Array; roots:Map<number,number>};
 const templates=new Map<string,Template>();
@@ -110,7 +110,15 @@ export function preservedClayData(piece:Piece):{signed:Float32Array;refinement?:
       const mix=1-dist[i]/radius,value=signed[i]*(1-mix)+localDistance(v,i)*mix;
       signed[i]=cells[i]?Math.min(-eps,value):Math.max(eps,value);
     }
-    return {signed};
+    const roots=ref.roots?decodeEdgeRoots(ref.roots,w*h*d):undefined;
+    const refinement:EdgeRefinement|undefined=roots?{key:ref.roots!,root(ax,ay,az,bx,by,bz,t){
+      const inside=(x:number,y:number,z:number)=>x>=0&&y>=0&&z>=0&&x<width&&y<height&&z<depth;
+      if(!inside(ax,ay,az)||!inside(bx,by,bz)||dist[(ay*depth+az)*width+ax]<radius||dist[(by*depth+bz)*width+bx]<radius)return t;
+      const [x,y,z]=[ax,ay,az].map((n,i)=>n-offset[i]),[xx,yy,zz]=[bx,by,bz].map((n,i)=>n-offset[i]);
+      if([x,xx].some(n=>n<0||n>=w)||[y,yy].some(n=>n<0||n>=h)||[z,zz].some(n=>n<0||n>=d))return t;
+      const q=roots.get(edgeRootKey(w,d,x,y,z,xx,yy,zz));return q===undefined?t:q/65535;
+    }}:undefined;
+    return {signed,refinement};
   }
   const size=piece.baseSize,grid=piece.grid,cells=piece.clay;
   if(!size||!grid||!cells)return undefined;

@@ -1,7 +1,7 @@
 import type {Volume} from './geometry.ts';
 import type {ClayGrid,Piece} from './sculpture.ts';
 
-export type SurfaceReference={grid:ClayGrid;encoded:string;tags?:string};
+export type SurfaceReference={grid:ClayGrid;encoded:string;tags?:string;roots?:string};
 const unit=4096,limit=2*unit;
 const cache=new Map<string,Int16Array>();
 const bytesToBase64=(bytes:Uint8Array)=>{
@@ -112,4 +112,24 @@ export function editedReferenceTags(piece:Piece):Uint8Array|undefined {
     for(let x=0;x<w;x++)if(cells[j+x]&&old[i+x])tags[j+x]=old[i+x];
   }
   return tags;
+}
+
+/** Sparse canonical edge roots, 4-byte lattice edge key + 2-byte fraction.
+ * Fractions avoid exact endpoints; the same root is reused after padding. */
+export function edgeRootKey(w:number,d:number,ax:number,ay:number,az:number,bx:number,by:number,bz:number){
+  return ((ay*d+az)*w+ax)*27+(bx-ax+1)+3*(by-ay+1)+9*(bz-az+1);
+}
+export function encodeEdgeRoots(roots:Map<number,number>){
+  const bytes=new Uint8Array(roots.size*6),view=new DataView(bytes.buffer);
+  let i=0;for(const [key,fraction] of roots){view.setUint32(i,key,true);view.setUint16(i+4,fraction,true);i+=6;}
+  return bytesToBase64(bytes);
+}
+const rootCache=new Map<string,Map<number,number>>();
+export function decodeEdgeRoots(encoded:string,count:number){
+ if(typeof encoded!=='string'||encoded.length>6_000_000)throw Error('Raíces de unión inválidas.');
+ const previous=rootCache.get(encoded);if(previous&&[...previous.keys()].every(k=>k<count*27))return previous;
+ const raw=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),view=new DataView(raw.buffer),roots=new Map<number,number>();
+ if(raw.length%6||raw.length/6>count*7)throw Error('Raíces de unión inválidas.');
+ for(let i=0;i<raw.length;i+=6){const k=view.getUint32(i,true),v=view.getUint16(i+4,true);if(k>=count*27||!v||v===65535||roots.has(k))throw Error('Raíces de unión inválidas.');roots.set(k,v);}
+ rootCache.set(encoded,roots);if(rootCache.size>2)rootCache.delete(rootCache.keys().next().value!);return roots;
 }

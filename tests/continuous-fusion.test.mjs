@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {makeClayBase,pristineSize,encodePieces,decodePieces,joinedPiece} from '../src/sculpture.ts';
+import {makeClayBase,pristineSize,applyClayBrush,encodePieces,decodePieces,joinedPiece} from '../src/sculpture.ts';
 import {fieldSource,primitiveDistance} from '../src/source-field.ts';
 import {artisticFusion} from '../src/artistic-fusion.ts';
 import {claySurface} from '../src/clay-surface.ts';
@@ -54,9 +54,12 @@ test('flattened cylinder and two cones: narrow seam, exact primitive detection a
   assert.equal(f.components,1);assert.ok(checkSurface(f.surface));
   const stl=new DataView(stlOf(f.surface,80));
   for(let offset=84;offset<stl.byteLength;offset+=50) for(let j=0;j<12;j++) assert.ok(Number.isFinite(stl.getFloat32(offset+4*j,true)));
-  const editable=joinedPiece(f.volume,f.origin,f.pitch,f.reference,f.referenceTags);
+  const editable=joinedPiece(f.volume,f.origin,f.pitch,f.reference,f.referenceTags,f.referenceRoots);
   const restored=decodePieces(encodePieces([editable]))[0];
-  const mesh=claySurface(clayVolume(restored.clay,restored.grid),preservedClayData(restored).signed);
+  const data=preservedClayData(restored);const mesh=claySurface(clayVolume(restored.clay,restored.grid),data.signed,data.refinement);
+  assert.ok(f.refinedEdges>100);
+  assert.ok(f.rootResidual.after<f.rootResidual.before*.2,JSON.stringify(f.rootResidual));
+  console.log("fusion root error",f.rootResidual,"edges",f.refinedEdges);
   const shift=referenceOffset(restored.surfaceReference.grid,restored.grid);
   assert.deepEqual(mesh.indices,f.surface.indices);
   assert.equal(mesh.positions.length,f.surface.positions.length);
@@ -67,6 +70,17 @@ test('flattened cylinder and two cones: narrow seam, exact primitive detection a
     assert.deepEqual(tags.subarray(j,j+f.volume.width),f.provenance.subarray(i,i+f.volume.width));
   }
   assert.ok(inspectPrint(mesh,80).ok);
+  // A real local cut must not invalidate roots on the opposite side.
+  const remote=m=>{const result=[];for(let i=0;i<m.positions.length;i+=3)if(m.positions[i]<restored.grid.dimensions[0]*.4)result.push(m.positions.slice(i,i+3).map(n=>Math.round(n*1e8)).join(','));return result.sort().join('|');};
+  const originalRemote=remote(mesh);
+  const right=mesh.positions.reduce((a,n,i)=>i%3===0&&n>mesh.positions[a]?i:a,0);
+  const hit=mesh.positions.slice(right,right+3).map((n,i)=>restored.grid.origin[i]+restored.grid.pitch*n);
+  assert.ok(applyClayBrush(restored,hit,{tool:'carve',radius:.2,strength:1,falloff:0,normal:[1,0,0]}));
+  const changed=preservedClayData(restored),cut=claySurface(clayVolume(restored.clay,restored.grid),changed.signed,changed.refinement);
+  assert.equal(remote(cut),originalRemote);
+  const reloaded=decodePieces(encodePieces([restored]))[0],rd=preservedClayData(reloaded);
+  const reloadedMesh=claySurface(clayVolume(reloaded.clay,reloaded.grid),rd.signed,rd.refinement);
+  assert.equal(JSON.stringify(cut)===JSON.stringify(reloadedMesh),true);
   assert.deepEqual(decodePieces(encodePieces([editable]))[0].clay,editable.clay);
   assert.equal(encodePieces([a,b,c]),original);
 });

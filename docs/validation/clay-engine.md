@@ -287,3 +287,29 @@ visualización en las capturas: aproximadamente 892×805 px en escritorio,
 340×432 px en móvil. El detalle de la costura y los bordes de las bases
 todavía muestra discretización; no es geometría CAD exacta.
 La demo pública no se modifica en este PR, ni se incorpora multiplayer.
+
+### Refinamiento de la unión continua y preparación física
+
+Se evalúa el campo original de cada aporte colocado, incluyendo su
+mínimo suave, en las aristas que cruzan cero. Una bisección de 14 pasos
+refina la raíz y se guarda una fracción de 16 bits por arista canónica.
+Se omiten puentes artificiales y cruces incompatibles con la ocupación;
+se separan las raíces del campo de referencia existente y se reutilizan
+lejos de trazos, al recargar y al ampliar la rejilla. Si la malla no
+supera la validación, se conserva el campo interpolado. No se modifica
+la conectividad de la rejilla. Los extremos se acotan a 0,005–0,995 para
+evitar colapsar triángulos.
+
+En el caso cilindro y dos conos: 44.367 aristas refinadas, residuo
+absoluto medio de campo de 0,000194966 a 0,000000794 (99,59% de reducción
+en las aristas elegibles). El caso de prueba vérifica que una talla
+local conserva los vértices remotos y que la recarga reconstruye
+exactamente la malla. Esto mide distancia al cero del campo, no volumen
+exacto ni error de toda la superficie. La costura de los puentes sigue
+interpolada; las facetas pueden conservar error.
+
+El visor informa A/B de las muestras preservadas respecto a cada
+aporte ya remuestreado. La muestra de impresión de cilindro y cono
+alcanza 100% de muestras A y B, 47.157 raíces refinadas y preflight
+positivo. Consulte [prueba física](print-sample.md) para reproducir
+el STL, laminado y evidencia de impresión. No se ha impreso aún.
