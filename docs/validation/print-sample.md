@@ -57,3 +57,10 @@ paredes, adherencia, soportes ni parámetros de una máquina concreta.
    pieza física y las condiciones de fabricación.
 
 Estado: STL y preflight reproducibles, laminador e impresión pendientes.
+
+Comprobación de interfaz: servir `npm run preview -- --port 4196` y
+ejecutar `SCULPT_BROWSER=/ruta/chromium python scripts/verify-print-sample.py /tmp/shadowverse-print`.
+En Chromium, cargando los dos borradores, seleccionando fusión orgánica
+y altura 65 mm, «Comprobar STL» y «Descargar STL» produjeron exactamente
+el SHA-256 del fixture CLI. Aprobado en escritorio. Las regresiones de
+fusión reconocible y aportes pasan también en escritorio y móvil.
