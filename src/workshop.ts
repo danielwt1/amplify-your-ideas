@@ -12,6 +12,7 @@ import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 import { WorkshopHistory, type WorkshopSnapshot } from './workshop-history.ts';
+import type {mountLightStudio} from './light-studio.ts';
 import { mountQuickTools } from './quick-tools.ts';
 
 type Brush = ClayBrush;
@@ -353,7 +354,29 @@ export function startWorkshop() {
       viewer.frame();
     } else viewer.showSeparated(composedParts());
   }
+  const lightOpen=button('light-open'),lightPanel=get('light-studio');
+  let lighting:ReturnType<typeof mountLightStudio>|undefined,lightData:(()=>{surface:Surface;colors?:number[]})|undefined,openingLight=false;
+  function closeLighting(){
+    lightPanel.hidden=true;lightOpen.setAttribute('aria-expanded','false');
+    lighting?.dispose();lighting=undefined;
+  }
+  button('light-close').onclick=closeLighting;
+  lightOpen.onclick=async()=>{
+    if(!lightData||openingLight)return;
+    if(!lightPanel.hidden){closeLighting();return;}
+    openingLight=true;
+    try{
+      const {mountLightStudio}=await import('./light-studio.ts');
+      if(!lightData||!combined||editingFusion)return;
+      lightPanel.hidden=false;lightOpen.setAttribute('aria-expanded','true');
+      lighting=mountLightStudio(get('light-viewer'),lightPanel);
+      const data=lightData();lighting.update(data.surface,data.colors);
+      lightPanel.scrollIntoView({block:'nearest'});
+    }catch(error){closeLighting();status.textContent=errorText(error,'No se pudo abrir el estudio de iluminación.');}
+    finally{openingLight=false;}
+  };
   function refreshFusion() {
+    closeLighting();lightData=undefined;lightOpen.disabled=true;
     fusedSurface = undefined;
     syncViewerTools();
     stlButton.disabled = true;
@@ -448,6 +471,8 @@ export function startWorkshop() {
       previousFusionInvalid = false;
       if (connected && checkSurface(surface)) {
         fusedSurface = surface;
+        lightData=()=>({surface:displaySurface(surface,pitch,origin),colors:available&&tagVolume&&tags?colors??surfaceProvenance(surface,tagVolume,tags):undefined});
+        lightOpen.disabled=false;
         stlButton.disabled = false;
         printButton.disabled=false;
         status.textContent = editedFusion
@@ -593,7 +618,7 @@ export function startWorkshop() {
     syncSelectionControls();
     syncPoseInputs();
     syncViewerTools();
-    if (!combined) get('fusion-recovery').hidden=true;
+    if (!combined) {get('fusion-recovery').hidden=true;closeLighting();lightData=undefined;lightOpen.disabled=true;}
     if (combined) refreshFusion();
     else if (comparing) {
       const comparison = participants.flatMap(owner => pieces[owner].map(piece => ({participant: owner, piece, offset: owner === 'A' ? -2 : 2})));

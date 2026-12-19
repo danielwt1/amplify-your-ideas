@@ -239,7 +239,7 @@
             <button id="edit-fusion">Moldear unión</button>
             <button id="reset-fusion" hidden>Restablecer unión</button>
             <button id="check-print" type="button" disabled>Comprobar STL</button>
-            <button id="assembly-stl">Descargar STL</button>
+            <button id="light-open" type="button" disabled aria-expanded="false" aria-controls="light-studio">Iluminación y sombras</button><button id="assembly-stl">Descargar STL</button>
             <p id="print-report" class="provenance-hint" role="status" hidden></p>
           </fieldset>
         </aside>
@@ -365,6 +365,22 @@
               </div>
             </div>
           </div>
+<section id="light-studio" class="light-studio" hidden aria-label="Estudio de iluminación">
+            <div class="light-heading"><h3>Estudio de iluminación</h3><button id="light-close" type="button">Volver a la obra</button></div>
+            <div id="light-viewer" class="light-viewer" aria-label="Vista de presentación"></div>
+            <div class="light-settings"><fieldset class="light-controls"><legend>Luz principal</legend><label class="field"><input id="light-enabled-1" type="checkbox" checked> Encendida</label>
+ <label class="field">Dirección <input id="light-azimuth-1" aria-label="Dirección luz 1" type="range" min="0" max="360" value="35"><output id="light-azimuth-value-1">35°</output></label>
+ <label class="field">Elevación <input id="light-elevation-1" aria-label="Elevación luz 1" type="range" min="15" max="85" value="45"><output id="light-elevation-value-1">45°</output></label>
+ <label class="field">Intensidad <input id="light-intensity-1" aria-label="Intensidad luz 1" type="range" min="0" max="5" step=".1" value="3"><output id="light-intensity-value-1">3</output></label></fieldset><fieldset class="light-controls"><legend>Luz secundaria</legend><label class="field"><input id="light-enabled-2" type="checkbox" > Encendida</label>
+ <label class="field">Dirección <input id="light-azimuth-2" aria-label="Dirección luz 2" type="range" min="0" max="360" value="225"><output id="light-azimuth-value-2">225°</output></label>
+ <label class="field">Elevación <input id="light-elevation-2" aria-label="Elevación luz 2" type="range" min="15" max="85" value="35"><output id="light-elevation-value-2">35°</output></label>
+ <label class="field">Intensidad <input id="light-intensity-2" aria-label="Intensidad luz 2" type="range" min="0" max="5" step=".1" value="2"><output id="light-intensity-value-2">2</output></label></fieldset><fieldset class="light-controls"><legend>Presentación</legend>
+            <label class="field">Material <select id="light-material"><option value="neutral">Neutro</option><option value="sources">Aportes</option></select></label>
+            <label class="field">Superficie <select id="light-receiver"><option value="floor">Suelo</option><option value="wall">Pared</option></select></label>
+            <label class="field">Cámara <select id="light-view"><option value="orbit">Perspectiva</option><option value="shadow">Vista de sombra</option></select></label>
+            <div class="tool-group"><button id="light-frame" type="button">Centrar</button><button id="light-reset" type="button">Restablecer luces</button></div></fieldset>
+            </div><p id="light-status" class="provenance-hint" role="status">Simulación visual. La iluminación no cambia la obra ni el archivo STL.</p>
+            </section>
           <p id="sculpt-status" class="status" role="status"></p>
           <p id="camera-hint" class="camera-hint" hidden>Clic derecho: herramientas. Arrastra con el derecho para girar, rueda para acercar y botón central para desplazar. Mantén Espacio para navegar.</p>
             </div>
