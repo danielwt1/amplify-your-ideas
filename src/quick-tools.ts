@@ -1,7 +1,7 @@
 /** A viewport-local palette, sharing the canonical commands rather than reimplementing editing. */
 type Command = { source: string; label?: string; key?: string };
 const groups: Command[][] = [
-  [{source: '#sculpt-add', label: 'Añadir arcilla', key: '1'}, {source: '#sculpt-carve', key: '2'},
+  [{source: '#sculpt-hands',key:'M'}, {source: '#sculpt-add', label: 'Añadir arcilla', key: '1'}, {source: '#sculpt-carve', key: '2'},
    {source: '#sculpt-smooth', key: '3'}, {source: '#sculpt-pull', key: '4'},
    {source: '#sculpt-pinch', key: '5'}, {source: '#sculpt-flatten', key: '6'}, {source: '#sculpt-drill', key: '7'}],
   [{source: '#sculpt-select', key: 'V'}, {source: '#sculpt-multi'}, {source: '#sculpt-select-all'}, {source: '#group-pieces'}, {source: '#ungroup-pieces'}],

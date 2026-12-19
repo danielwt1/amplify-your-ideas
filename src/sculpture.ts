@@ -1,4 +1,8 @@
-import {decodeSurfaceField,decodeReferenceTags,decodeEdgeRoots,referenceOffset,type SurfaceReference} from './surface-reference.ts';
+import {primitiveDistance} from './primitive-field.ts';
+import {preservedClayData} from './preserved-clay.ts';
+import {squaredDistances} from './distance-field.ts';
+import {handWarp,reflectHandGesture,type HandGesture} from './hand-deformation.ts';
+import {encodeSurfaceField,quantizeSurfaceField,editedReferenceTags,encodeReferenceTags,decodeSurfaceField,decodeReferenceTags,decodeEdgeRoots,referenceOffset,type SurfaceReference} from './surface-reference.ts';
 import { occupied, voxelIndex, type Volume } from './geometry.ts';
 
 export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone' | 'torus';
@@ -270,6 +274,85 @@ function sampled(volume: Volume, grid: ClayGrid, x: number, y: number, z: number
       result += (i ? dx : 1 - dx) * (j ? dy : 1 - dy) * (k ? dz : 1 - dz);
   }
   return result >= .5 ? 1 : 0;
+}
+
+/** Immutable starting field and continuous source, reused during the gesture. */
+export function prepareHandSource(piece:Piece){
+  const field=editableField(piece),{grid,clay}=field,volume=clayVolume(clay,grid);
+  const exact=pristineSize(piece);
+  let signed:Float32Array|undefined;
+  if(!exact){
+    const preserved=preservedClayData({...piece,grid,clay});
+    if(preserved)signed=Float32Array.from(preserved.signed,v=>v*grid.pitch);
+    else {
+      const inside=squaredDistances(volume,1),outside=squaredDistances(volume,0);
+      signed=Float32Array.from(clay,(v,i)=>(v?-1:1)*Math.max(.5,Math.sqrt(v?outside[i]:inside[i])-.5)*grid.pitch);
+    }
+  }
+  const tags=editedReferenceTags({...piece,grid,clay});
+  function sampleDistance(p:XYZ){
+    if(exact)return primitiveDistance(piece.shape,exact,...p);
+    const [x,y,z]=p.map((n,i)=>(n-grid.origin[i])/grid.pitch-.5);
+    const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z),dx=x-ix,dy=y-iy,dz=z-iz;
+    let result=0;
+    for(let k=0;k<=1;k++)for(let j=0;j<=1;j++)for(let i=0;i<=1;i++){
+      const xx=ix+i,yy=iy+j,zz=iz+k;
+      const value=xx<0||yy<0||zz<0||xx>=volume.width||yy>=volume.height||zz>=volume.depth?2*grid.pitch:signed![voxelIndex(volume,xx,yy,zz)];
+      result+=value*(i?dx:1-dx)*(j?dy:1-dy)*(k?dz:1-dz);
+    }
+    return result;
+  }
+  function tagAt(p:XYZ){
+    if(!tags)return 128;
+    const [x,y,z]=p.map((n,i)=>Math.floor((n-grid.origin[i])/grid.pitch));
+    return x<0||y<0||z<0||x>=volume.width||y>=volume.height||z>=volume.depth?128:tags[voxelIndex(volume,x,y,z)]||128;
+  }
+  return {field,sampleDistance,tagAt,hasTags:Boolean(tags)};
+}
+export type HandSource=ReturnType<typeof prepareHandSource>;
+
+/** Deform the continuous implicit surface with an inverse warp and derive
+ * occupancy and reference from that same field. No separate decorative mesh.
+ * The encoded reference is saved in native files and consumed by STL export.
+ */
+export function deformClayByHand(piece:Piece,gesture:HandGesture,symmetry:ClaySymmetry='none',prepared?:HandSource):boolean{
+  const {radius,strength,falloff}=gesture;
+  if(!['grab','press','stretch','bend','squeeze','twist'].includes(gesture.mode)||
+     ![...gesture.anchor,...gesture.normal,...gesture.tangent,...gesture.delta,gesture.horizontal,gesture.vertical,radius,strength,falloff].every(Number.isFinite)||
+     radius<.05||radius>4||strength<0||strength>1||falloff<0||falloff>1)throw Error('Los parámetros de las manos no son válidos.');
+  const axis=['x','y','z'].indexOf(symmetry);
+  const gestures=[gesture];
+  if(axis>=0&&Math.abs(gesture.anchor[axis])>1e-8)gestures.push(reflectHandGesture(gesture,axis));
+  const warps=gestures.map(handWarp);
+  if(!warps[0].active)return false;
+  const baseline=prepared??prepareHandSource(piece);
+  const reach=warps[0].reach+baseline.field.grid.pitch;
+  const min=gesture.anchor.map((_,i)=>Math.min(...gestures.map(g=>g.anchor[i]))-reach) as XYZ;
+  const max=gesture.anchor.map((_,i)=>Math.max(...gestures.map(g=>g.anchor[i]))+reach) as XYZ;
+  const {grid,clay}=extendField(baseline.field,min,max),volume=clayVolume(clay,grid);
+  const result=clay.slice(),signed=new Float32Array(clay.length);
+  const tags=baseline.hasTags?new Uint8Array(clay.length):undefined;
+  const [w,h,d]=grid.dimensions;
+  let changed=false;
+  for(let y=0;y<h;y++)for(let z=0;z<d;z++)for(let x=0;x<w;x++){
+    const target:XYZ=[grid.origin[0]+(x+.5)*grid.pitch,grid.origin[1]+(y+.5)*grid.pitch,grid.origin[2]+(z+.5)*grid.pitch];
+    let warp=warps[0],weight=warp.weight(target);
+    for(let i=1;i<warps.length;i++){const v=warps[i].weight(target);if(v>weight){warp=warps[i];weight=v;}}
+    const source=weight?warp.inverse(target):target;
+    const i=voxelIndex(volume,x,y,z),distance=baseline.sampleDistance(source);
+    // Outside the support preserve exact existing occupancy, including old
+    // binary drafts whose sampled field is only an approximation.
+    const value=weight?Number(distance<=0):clay[i];
+    result[i]=value;signed[i]=value?Math.min(-1e-7,distance):Math.max(1e-7,distance);
+    if(tags&&value)tags[i]=baseline.tagAt(source);
+    if(value!==clay[i])changed=true;
+  }
+  if(!changed)return false;
+  if(!result.includes(1))throw Error('La deformación eliminaría la pieza. Reduce la intensidad.');
+  const encoded=encodeSurfaceField(quantizeSurfaceField(clayVolume(result,grid),signed,grid.pitch));
+  const reference:SurfaceReference={grid,encoded,...(tags?{tags:encodeReferenceTags(tags)}:{})};
+  piece.grid=grid;piece.clay=result;piece.surfaceReference=reference;delete piece.baseSize;
+  return true;
 }
 
 /** Radius of the intersection of the brush stamp with its tangent plane.
