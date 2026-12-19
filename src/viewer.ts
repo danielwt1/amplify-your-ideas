@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Surface } from './mesh.ts';
 import { ClaySurfaceCache, claySurface } from './clay-surface.ts';
+import {preservedClayField} from './preserved-clay.ts';
 import { applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPosition } from './sculpt-operations.ts';
@@ -65,7 +66,8 @@ function geometryOf(piece: Piece, cache?: ClaySurfaceCache): THREE.BufferGeometr
   }
   const grid = piece.grid ?? standardGrid;
   const volume=clayVolume(piece.clay!, grid);
-  const surface = cache ? cache.patchSurface(volume) : claySurface(volume);
+  const signed=preservedClayField(piece);
+  const surface = cache ? cache.patchSurface(volume,signed) : claySurface(volume,signed);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);

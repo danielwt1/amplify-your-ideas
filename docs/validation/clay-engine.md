@@ -102,3 +102,65 @@ y tiempo de carga del GPU. No actualizar demo hasta validarlo. #31 sigue
 abierta. Este cambio conserva la superficie de arcilla existente, no
 corrige todavía la pérdida de la superficie analítica al primer trazo
 sobre una primitiva lisa (#26/#27).
+
+## 19 de diciembre — Preservación de primitivas después de moldear
+
+Refs #26, #27 y #31. Se conserva la ocupación editable v1 y se deriva un
+campo de superficie híbrido: distancia analítica de la primitiva original
+fuera de la región modificada; distancia local del material actual dentro
+de la región; transición acotada a tres pasos Manhattan de la rejilla.
+Cada muestra conserva el signo de la ocupación guardada. El origen de la
+referencia sigue la rejilla paramétrica original, incluso al ampliar el
+volumen. Los fragmentos recortados y las piezas sin base paramétrica
+conservan la ruta de arcilla normal. Dos plantillas de referencia como
+máximo se conservan en memoria.
+
+El visor usa el nuevo campo después del primer cambio de ocupación, también
+en las miniaturas. El remallador de bloques admite campos con signo sin
+relajación global. La fuente de distancia de la unión artística usa el
+mismo campo interpolado; la unión manual y las operaciones booleanas
+continúan en su ruta volumétrica. Para exportar una única pieza
+paramétrica se usa la superficie derivada en sus coordenadas del mundo,
+sin volver a voxelizarla; se mantiene la comprobación de cuerpo conectado.
+No cambia el formato persistido. No se garantiza una superficie analítica
+exacta: se interpola en la resolución de arcilla vigente.
+
+### Precisión y rendimiento medidos
+
+Prueba de un cono y un cilindro de 1,6 × 2 × 1,6 tras tallar un lado.
+Error radial medio absoluto en el lado opuesto (unidades del modelo):
+
+| Figura | Volumétrica anterior | Campo híbrido | Reducción |
+| --- | ---: | ---: | ---: |
+| Cono | 0,006220565 | 0,000218608 | 96,49% |
+| Cilindro | 0,007579216 | 0,000126423 | 98,33% |
+
+Las pruebas verifican los signos en todas las celdas, malla cerrada,
+STL finito y determinista tras recarga, tipos paramétricos, rejilla
+ampliada y coincidencia de triángulos del remallado por bloques.
+
+```sh
+node --test tests/preserved-clay.test.mjs
+node scripts/benchmark-preserved-clay.mjs
+```
+
+AMD EPYC 9V74, Node 24.24.0, mismo conjunto de gestos de la medición
+anterior. Tiempos CPU incluyen derivación del campo, no GPU.
+
+| Cilindro | Gestos efectivos | Ruta previa p50/p95 ms | Híbrida completa p50/p95 ms | Híbrida bloques p50/p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Corto | 64 | 13,68 / 35,75 | 9,84 / 16,87 | 8,24 / 16,78 |
+| Grande | 24 | 50,00 / 86,42 | 68,29 / 99,80 | 50,61 / 92,23 |
+
+Inicio frío híbrido por bloques 63,49 / 177,41 ms; sin fallbacks en la
+medición. En pieza grande se conserva el beneficio de remallado por
+bloques frente a extraer el campo híbrido completo, pero p95 empeora
+un 6,7% frente al motor binario acelerado: compromiso de precisión,
+no una mejora de FPS. La ruta de piezas pequeñas permanece completa.
+El ejemplo permite reproducir estas cifras, no generalizarlas a todas
+las esculturas. Faltan pruebas de WebGL, tiempo de raycast, memoria,
+acabado visual en torno al trazo y prueba física de STL.
+40 pruebas puras pasan; se añade también una integración de exportación
+y fuente artística que requiere Three.js, no ejecutada aquí. El build
+y navegador continúan bloqueados por dependencias npm no disponibles
+offline. No se cierra ninguna issue ni se actualiza la demo todavía.

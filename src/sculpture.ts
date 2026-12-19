@@ -129,14 +129,18 @@ const defaultSize: Record<Shape, XYZ> = {
   cylinder: [1.28, 1.4, 1.28], cone: [1.3, 1.4, 1.3], torus:[1.4,1,1.4],
 };
 
-function baseField(shape: Shape, size: XYZ): Field {
+export function parameterGrid(size:XYZ):ClayGrid {
   if (!size.every(value => Number.isFinite(value) && value >= .1 && value <= 16)) {
     throw new Error('Las dimensiones de la arcilla deben estar entre 0,1 y 16.');
   }
   const pitch = Math.max(detailPitch, Math.max(...size) / (maxGridAxis - 18));
   // Slight padding avoids a reallocation on the first brush stroke.
   const dimensions = size.map(value => Math.min(maxGridAxis, Math.ceil(value / pitch) + 16)) as XYZ;
-  const grid = { dimensions, origin: dimensions.map(value => -value * pitch / 2) as XYZ, pitch };
+  return { dimensions, origin: dimensions.map(value => -value * pitch / 2) as XYZ, pitch };
+}
+
+function baseField(shape: Shape, size: XYZ): Field {
+  const grid=parameterGrid(size),{dimensions,pitch}=grid;
   const clay = new Uint8Array(product(dimensions));
   let index = 0;
   for (let y = 0; y < dimensions[1]; y++) {

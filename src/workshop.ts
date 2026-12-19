@@ -4,7 +4,7 @@ import { mountViewer, type Tool } from './viewer.ts';
 import { surfaceProvenance } from './provenance.ts';
 import { assemble } from './assembly.ts';
 import { artisticFusion } from './artistic-fusion.ts';
-import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece } from './sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece, selectionSurface } from './sculpt-operations.ts';
 import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
@@ -976,7 +976,7 @@ export function startWorkshop() {
     const height = input('selection-height');
     if (!selected.length || !height.reportValidity()) return;
     try {
-      const { surface } = assemble(selected.map(piece => ({ piece, offset: 0 })), { smooth: true });
+      const surface = selectionSurface(selected);
       if (!checkSurface(surface)) throw new Error('La selección no forma una malla cerrada válida.');
       download(new Blob([stlOf(surface, height.valueAsNumber)], {type: 'model/stl'}), 'shadowverse-seleccion.stl');
       status.textContent = 'STL descargado. Revisa el espesor y la geometría en el laminador.';
