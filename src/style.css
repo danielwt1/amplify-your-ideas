@@ -677,3 +677,16 @@ summary:hover { color: var(--text); }
 .paint-result-board{position:relative}#composition .board #retouch-canvas{position:absolute;inset:0;width:100%;height:100%;background:transparent;touch-action:none;cursor:crosshair}
 
 .fusion-recovery{display:grid;gap:8px;border-left:3px solid var(--player-d,#f6d775);padding:12px;background:var(--surface,#2c2f33);color:var(--text,#f3f4f5);font-size:13px}.fusion-recovery[hidden]{display:none}.fusion-recovery .tool-group{flex-wrap:wrap}
+
+.light-studio{background:var(--surface,#2c2f33);border:1px solid var(--rule,#484c51);border-radius:5px;padding:12px;display:grid;gap:12px;margin-top:8px}
+.light-studio[hidden]{display:none}
+.light-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.light-heading h3{font-size:16px;margin:0}
+.light-viewer{height:clamp(300px,48vh,580px);min-width:0;background:#282b2e;overflow:hidden}
+.light-viewer canvas{display:block;width:100%;height:100%;touch-action:none}
+.light-settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.light-controls{min-width:0;display:grid;gap:6px;border:1px solid var(--rule,#484c51);padding:8px}
+.light-controls .field{justify-content:space-between;flex-wrap:wrap}
+.light-controls input[type=range]{width:min(100%,110px)}
+.light-controls output{font-variant-numeric:tabular-nums}
+@media(max-width:760px){.light-settings{grid-template-columns:1fr}.light-viewer{height:360px}.light-heading{flex-wrap:wrap}}
