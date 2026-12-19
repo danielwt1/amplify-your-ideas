@@ -219,6 +219,12 @@ export function startWorkshop() {
     syncViewerTools();
   }
 
+  const mountToggle=button('sculpt-assembly-toggle');
+  let showMounting=false;
+  let lastMountTool:Tool|undefined;
+  const finishSelect=select('sculpt-finish');
+  finishSelect.onchange=()=>viewer.setFinish(finishSelect.value as 'authors'|'clay'|'plaster'|'ceramic');
+  mountToggle.onclick=()=>{showMounting=!showMounting;syncViewerTools();};
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
     quickTools.update();
@@ -232,6 +238,14 @@ export function startWorkshop() {
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
     const hasBrush = canSculpt && isBrush(currentTool);
     const activeBrush = hasBrush && !navigating;
+    if(tool!==lastMountTool){showMounting=['translate','rotate','scale','select'].includes(tool);lastMountTool=tool;}
+    const mounting=individual()&&showMounting;
+    get('sculpt-finish-field').hidden=!individual();
+    get('sculpt-toolbar').dataset.mounting=String(mounting);
+    mountToggle.hidden=!individual();
+    mountToggle.setAttribute('aria-expanded',String(mounting));
+    mountToggle.textContent=mounting?'Ocultar montaje':'Montaje';
+
     navigation.setAttribute('aria-pressed', String(navigating));
     for (const item of brushButtons) {
       item.button.disabled = !canSculpt;

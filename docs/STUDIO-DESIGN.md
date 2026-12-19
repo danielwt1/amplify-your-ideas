@@ -74,7 +74,7 @@ Usar los colores de jugador como marcas sobre grafito, acompañadas de letra o n
 1. **Entrar.** Una sola barra de 48 px reúne proyecto, modo, participante activo y «Mezclar pinturas». Quitar el bloque visible «Taller de pintura» y mantener un encabezado accesible. «Usar ejemplo» vive en Proyecto. El pincel está listo desde el primer contacto.
 2. **Elegir.** Dentro de `.paint-workspace`, anclar una tira vertical al margen izquierdo del área de dibujo, centrada en altura. En orden, pincel, borrador, bote, cuentagotas, figuras y muestra de color. Una sola tira para A y B. Figuras abre línea, rectángulo, elipse y triángulo con un clic y recuerda la última elección. Mostrar su icono y un indicador de desplegable.
 3. **Ajustar.** Una barra compacta pegada al borde superior del papel enseña solo los ajustes aplicables. Mantener su altura al cambiar de herramienta. Deshacer y rehacer conservan posición y actúan sobre el autor activo. Mostrar el diámetro real bajo el cursor escalado al zoom. El cursor desaparece al salir del papel.
-4. **Dibujar.** En escritorio local, conservar A y B juntos al entrar. «Enfocar A» o «Enfocar B» amplía ese papel y deja el otro como miniatura con nombre. «Comparar» restaura el reparto. Durante un trazo, fijar el autor y la herramienta hasta soltar o cancelar. Cambiar de vista conserva las dos historias.
+4. **Dibujar.** En escritorio local, abrir el papel activo en enfoque y dejar el otro como miniatura con nombre. «Comparar A/B» alterna el reparto y el enfoque; los selectores A/B y los botones de enfoque siguen disponibles. Durante un trazo, fijar el autor y la herramienta hasta soltar o cancelar. Cambiar de vista conserva las dos historias.
 5. **Descubrir.** Al enfocar un icono o dejar el puntero 400 ms, mostrar nombre y atajo implementado. Al abrir un grupo, permitir elegir con teclado y cerrar con Escape, devolviendo el foco. Ninguna función depende de mantener pulsado.
 
 | Herramienta | Opciones visibles | Respuesta inmediata |
@@ -123,3 +123,12 @@ En escritorio conservar las vistas de origen de #17. En móvil usar las pestaña
 - [ ] Dibujar en las cuatro esquinas, cambiar de autor, deshacer, rehacer, mezclar, recargar y volver a editar. Comprobar que abrir y cerrar controles mantiene intactos los píxeles.
 - [ ] Añadir un cilindro, moldear, navegar, acercar, tallar, fusionar y exportar. Confirmar que el STL coincide con la obra y que navegar no añade operaciones de arcilla.
 - [ ] Recorrer herramientas por teclado y tacto. Verificar nombre accesible, foco, estado activo, movimiento reducido y cierre de menús. Ejecutar `npm test` y `npm run build`.
+
+## Inmersión del taller
+
+- El pincel flotante muestra la herramienta elegida y su huella con la misma función de estampado del motor. El cursor de precisión puede ocultar la representación. Las superficies de papel y lienzo son fondos CSS, independientes de la obra y del PNG.
+- Clic derecho abre una paleta de colores recientes y grosor junto al puntero. Espacio permite desplazamiento temporal mientras no hay un trazo activo; la rueda acerca hacia el puntero. F alterna vista limpia sin interferir con Tab. Los gestos táctiles de dos dedos cancelan el trazo activo antes de ampliar.
+- Después de dibujar, la composición y el guardado se difieren. Un Worker calcula el encuadre, la mezcla y el suavizado; el identificador de versión descarta resultados antiguos. La exportación fuerza una actualización síncrona cuando hay trabajo pendiente.
+- Escultura agrupa montaje y transformaciones según la herramienta. Los pinceles se distinguen por color del contorno y añadir/tallar muestran una guía de profundidad estimada. Arcilla, yeso y cerámica son acabados visuales del visor individual, independientes de las piezas, la procedencia y el STL. El estudio de luces de la obra final mantiene sus controles propios.
+
+Validar manualmente las unidades de prueba y las exportaciones, y repetir en tableta con lápiz físico antes de afirmar compatibilidad de presión y gestos en dispositivos reales.

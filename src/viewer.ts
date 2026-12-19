@@ -130,6 +130,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   const cursorGeometry = new THREE.BufferGeometry().setFromPoints(circle);
   const cursorMaterial = new THREE.LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: .95 });
   const brushCursor = new THREE.LineLoop(cursorGeometry, cursorMaterial);
+  const depthGeometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,1)]);
+  const depthGuide=new THREE.Line(depthGeometry,new THREE.LineBasicMaterial({color:'#ffffff',depthTest:false,transparent:true,opacity:.9}));
+  depthGuide.visible=false;depthGuide.renderOrder=21;scene.add(depthGuide);
   const mirroredCursor = new THREE.LineLoop(cursorGeometry, new THREE.LineBasicMaterial({ color: '#a5d6fc', depthTest: false }));
   for (const cursor of [brushCursor, mirroredCursor]) {
     cursor.matrixAutoUpdate = false;
@@ -220,7 +223,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function placementActive() { return view.tool === 'place' && !navigating; }
   function hideCursors() {
     const visible = brushCursor.visible || mirroredCursor.visible;
-    brushCursor.visible = false;
+    brushCursor.visible = false;depthGuide.visible=false;
     mirroredCursor.visible = false;
     if (visible) render();
   }
@@ -423,8 +426,17 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const normal = localNormal(intersection);
     const tool = stroke?.tool ?? (isBrushTool(view.tool) ? view.tool : 'add');
     const pressure = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : 1;
+    const brushColors:Record<BrushTool,string>={add:'#8cf5be',carve:'#ffa68e',smooth:'#9bd8ff',pull:'#f7d997',pinch:'#d8b3ff',flatten:'#a5e8df',drill:'#ffbd85'};
+    cursorMaterial.color.set(brushColors[tool]);
     const radius = brushFootprintRadius(tool, stroke?.radius ?? view.radius, (stroke?.strength ?? view.strength ?? .75) * pressure, stroke?.falloff ?? view.falloff ?? .5);
     placeCursor(brushCursor, object, point, normal, radius);
+    depthGuide.visible=tool==='add'||tool==='carve';
+    if(depthGuide.visible){
+      const extent=(stroke?.radius??view.radius)*(1-(stroke?.falloff??view.falloff??.5)*.18)*Math.min(1,(stroke?.strength??view.strength??.75)*pressure)*(stroke?.depth??view.depth??1);
+      const start=object.localToWorld(point.clone()),end=object.localToWorld(point.clone().addScaledVector(normal,extent*(tool==='add'?1:-1)));
+      const pos=depthGeometry.getAttribute('position');pos.setXYZ(0,start.x,start.y,start.z);pos.setXYZ(1,end.x,end.y,end.z);pos.needsUpdate=true;depthGeometry.computeBoundingSphere();
+      depthGuide.material.color.set(brushColors[tool]);
+    }
     const symmetry = stroke?.symmetry ?? view.symmetry ?? 'none';
     if (symmetry !== 'none') {
       const axis = { x: 0, y: 1, z: 2 }[symmetry];
@@ -680,6 +692,17 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     previewPlane = group;
   }
 
+  let materialFinish:'authors'|'clay'|'plaster'|'ceramic'='authors';
+  function applyFinish(){
+    for(const entry of view.entries){
+      const mesh=meshes.get(view.combined?`${entry.participant}:${entry.piece.id}`:entry.piece.id);
+      if(!mesh||view.combined||view.editPreview)continue;
+      const mat=mesh.material;
+      if(materialFinish==='authors'){mat.color.setRGB(...sourceColors[source[entry.participant]].map(c=>c/255) as XYZ,THREE.SRGBColorSpace);mat.roughness=.86;}
+      else {mat.color.set(materialFinish==='clay'?'#bb8062':materialFinish==='plaster'?'#e5dfd5':'#c1d6d5');mat.roughness=materialFinish==='ceramic'?.23:materialFinish==='plaster'?.95:.82;}
+    }
+  }
+  function setFinish(value:typeof materialFinish){materialFinish=value;applyFinish();render();}
   function update(next: WorkshopView) {
     clearArea();
     if(next.combined||next.selected!==cachedPiece||!isBrushTool(next.tool))releaseBrushCache();
@@ -706,6 +729,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       mesh.updateMatrixWorld(true);
       meshes.set(view.combined ? `${participant}:${piece.id}` : piece.id, mesh);
     }
+    applyFinish();
     configureTransform();
     showCutPreview();
     setOrbit();
@@ -778,5 +802,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, frame, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setFinish, frame, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
 }

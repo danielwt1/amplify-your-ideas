@@ -52,7 +52,7 @@
         </div>
       </aside>
         <div class="paint-options">
-          <button id="compare-paint" hidden>Comparar</button>
+          <button id="paint-clean" type="button" aria-pressed="false" title="Ocultar herramientas (F)">Vista limpia</button><button id="compare-paint" aria-pressed="false">Comparar A/B</button>
           <div class="paint-adjustments tool-group" role="group" aria-label="Ajustes de la herramienta">
             <label id="paint-color-field" class="field">Color <input id="color" type="color" value="#3b4648"></label>
             <label id="paint-width-field" class="field">Grosor <input id="width" type="range" min="1" max="100" value="60"><output id="brush-size" for="width">60 px</output></label>
@@ -60,6 +60,8 @@
             <details id="paint-advanced" class="paint-popover">
               <summary>Ajustes</summary>
               <div class="paint-popover-panel">
+                <label class="field">Cursor <select id="paint-cursor-style"><option value="art">Herramienta</option><option value="precision">Precisión</option></select></label>
+                <label class="field">Superficie <select id="paint-paper"><option value="plain">Lisa</option><option value="paper">Papel</option><option value="linen">Lienzo</option></select></label>
                 <label id="paint-opacity-field" class="field">Opacidad <input id="paint-opacity" type="range" min="5" max="100" value="100"><output id="paint-opacity-value">100%</output></label>
                 <label id="paint-smoothing-field" class="field">Suavizado <input id="paint-smoothing" type="range" min="0" max="85" value="0"><output id="paint-smoothing-value">0%</output></label>
                 <label id="paint-tolerance-field" class="field" hidden>Tolerancia <input id="paint-tolerance" type="range" min="0" max="100" value="32"><output id="paint-tolerance-value">32</output></label>
@@ -103,7 +105,7 @@
             <button id="redo">Rehacer</button>
           </div>
         </div>
-      <div id="boards" class="boards">
+      <div id="boards" class="boards" data-focus="0">
         <figure class="board selected"><figcaption><span class="board-index" aria-hidden="true">A</span> Lienzo A <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></div></figure>
         <figure class="board"><figcaption><span class="board-index" aria-hidden="true">B</span> Lienzo B <button class="board-focus" data-focus="1" aria-label="Enfocar B" title="Enfocar B">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></div></figure>
       </div>
@@ -287,7 +289,9 @@
               <button id="join-workshop">Unir piezas del taller</button>
           </div>
           <div id="sculpt-toolbar" class="viewer-toolbar">
+
             <div id="sculpt-selection-bar" role="group" aria-label="Selección y montaje">
+              <label class="field" id="sculpt-finish-field">Material <select id="sculpt-finish"><option value="authors">Autores</option><option value="clay">Arcilla</option><option value="plaster">Yeso</option><option value="ceramic">Cerámica</option></select></label><button id="sculpt-assembly-toggle" aria-expanded="false" type="button">Montaje</button>
               <div class="tool-group sculpt-select-tools">
                 <button id="sculpt-select" type="button" aria-pressed="false" title="Seleccionar (V)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 7z"/></svg>Seleccionar</button>
                 <button id="sculpt-multi" type="button" aria-pressed="false" title="Activar selección múltiple"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="m5 7 2 2 3-4m5 12 2 2 3-4"/></svg>Varias</button>

@@ -125,6 +125,22 @@ export class Painting {
     canvas.addEventListener('lostpointercapture', finish);
   }
 
+  get drawing() { return this.active !== null; }
+  cancelStroke() {
+    if (!this.active) return;
+    const {before}=this.active; this.active=null;
+    this.context.putImageData(before,0,0); this.compositeLayers();
+  }
+  previewBrush(ctx:CanvasRenderingContext2D,event:PointerEvent,settings:PaintControls) {
+    const brush=this.active?.stroke??settings;
+    const point=this.toCanvas(event);
+    if(brush.tool!=='brush') return;
+    ctx.save();
+    this.stamp(ctx,{...brush,flow:(brush.flow??1)*(brush.opacity??1),tool:'brush'},point);
+    ctx.restore();
+  }
+  get cloneSource() { return this.cloneAnchor; }
+
   addStroke(points: Point[], brush: Brush): void {
     if (this.layer.locked || !this.layer.visible) return;
     const stroke = { ...brush, points: points.map(({ x, y }) => ({ x: x * CANVAS_SIZE, y: y * CANVAS_SIZE })) };
