@@ -55,15 +55,24 @@ export function claySurface(volume: Volume, signed?: Float32Array): Surface {
     maxX = Math.max(maxX, x + 1); maxY = Math.max(maxY, y + 1); maxZ = Math.max(maxZ, z + 1);
     found = true;
   }
+  if (!found) return { positions: [], indices: [] };
+  return extractSurface(field, row, layer, threshold, (emit) => {
+    for (let y = minY; y <= maxY; y++) for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) emit(x,y,z);
+  }, !signed);
+}
+
+type FieldValues = Float32Array | Uint8Array;
+type EmitCell = (x:number,y:number,z:number)=>void;
+function extractSurface(field:FieldValues, row:number, layer:number, threshold:number,
+    visit:(emit:EmitCell)=>void, relax:boolean):Surface {
   const surface: Surface = { positions: [], indices: [] };
-  if (!found) return surface;
   const { positions, indices } = surface;
   const offsets = corners.map(([x,y,z]) => y * layer + z * row + x);
   const edges = new Map<number, number>();
   const ids = new Uint32Array(8);
   const weights = new Float32Array(8);
 
-  for (let y = minY; y <= maxY; y++) for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) {
+  visit((x,y,z)=>{
     const cell = y * layer + z * row + x;
     let mask = 0;
     for (let i = 0; i < 8; i++) {
@@ -71,7 +80,7 @@ export function claySurface(volume: Volume, signed?: Float32Array): Surface {
       weights[i] = field[ids[i]];
       if (weights[i] > threshold) mask |= 1 << i;
     }
-    if (mask === 0 || mask === 255) continue;
+    if (mask === 0 || mask === 255) return;
 
     const edgeVertex = (a: number, b: number) => {
       const low = Math.min(ids[a], ids[b]), high = Math.max(ids[a], ids[b]);
@@ -101,8 +110,109 @@ export function claySurface(volume: Volume, signed?: Float32Array): Surface {
     for (const { edges: [a,b,c], inner, outer } of cellTriangles[mask]) {
       triangle(edgeVertex(a[0],a[1]), edgeVertex(b[0],b[1]), edgeVertex(c[0],c[1]), inner, outer);
     }
+  });
+  return relax ? relaxClaySurface(surface) : surface;
+}
+
+/**
+ * Incremental binary-density surface extraction. A changed occupied voxel
+ * changes its own lattice sample and six neighbors, but changes the crossing
+ * topology only in its eight adjacent tetrahedral cells. Keep the crossing
+ * set and density field between gestures, then weld and relax the whole
+ * boundary in canonical order. This avoids remarching the interior, while
+ * retaining the exact same geometry as the stateless extractor.
+ *
+ * A single instance is intended for one active editor; it owns its snapshot
+ * so mutable buffers, undo/redo and grid growth cannot silently stale the cache.
+ */
+export class ClaySurfaceCache {
+  private snapshot?: Uint8Array;
+  private width=0;
+  private height=0;
+  private depth=0;
+  private row=0;
+  private layer=0;
+  private field=new Uint8Array(0);
+  private active=new Set<number>();
+  private sorted:number[]=[];
+  private orderDirty=false;
+  private offsets:number[]=[];
+  private changed=0;
+  private visited=0;
+
+  get stats() { return {changedVoxels:this.changed, checkedCells:this.visited, boundaryCells:this.active.size}; }
+
+  reset() {
+    this.snapshot=undefined; this.field=new Uint8Array(0); this.active.clear();
+    this.sorted=[]; this.offsets=[]; this.orderDirty=false; this.changed=0; this.visited=0;
   }
-  return signed ? surface : relaxClaySurface(surface);
+
+  private locate(index:number) {
+    const x=index%this.width, y=Math.floor(index/(this.width*this.depth)), z=Math.floor(index/this.width)%this.depth;
+    return (y+1)*this.layer+(z+1)*this.row+x+1;
+  }
+
+  private density(id:number, delta:number) {
+    this.field[id]+=9*delta;
+    for(const [dx,dy,dz] of faceNeighbors) this.field[id+dy*this.layer+dz*this.row+dx]+=delta;
+  }
+
+  private mark(cell:number) {
+    let mask=0;
+    for(let i=0;i<8;i++) if(this.field[cell+this.offsets[i]]>isovalue) mask|=1<<i;
+    const crossing=mask!==0&&mask!==255;
+    if(crossing&&!this.active.has(cell)){this.active.add(cell);this.orderDirty=true;}
+    else if(!crossing&&this.active.delete(cell))this.orderDirty=true;
+    this.visited++;
+  }
+
+  surface(volume:Volume):Surface {
+    const {width,height,depth,cells}=volume;
+    if(!Number.isInteger(width)||!Number.isInteger(height)||!Number.isInteger(depth)||width<1||height<1||depth<1||
+      cells.length!==width*height*depth) throw new Error('Volumen de superficie incompatible.');
+    this.changed=0;this.visited=0;
+    if(!this.snapshot||width!==this.width||height!==this.height||depth!==this.depth) {
+      this.reset();
+      this.width=width;this.height=height;this.depth=depth;
+      this.row=width+2;this.layer=this.row*(depth+2);
+      this.field=new Uint8Array(this.layer*(height+2));
+      this.offsets=corners.map(([x,y,z])=>y*this.layer+z*this.row+x);
+      this.snapshot=cells.slice();
+      let minX=width,minY=height,minZ=depth,maxX=0,maxY=0,maxZ=0;
+      for(let i=0;i<cells.length;i++) {
+        if(!cells[i])continue;
+        this.density(this.locate(i),1);
+        const x=i%width,y=Math.floor(i/(width*depth)),z=Math.floor(i/width)%depth;
+        minX=Math.min(minX,x);minY=Math.min(minY,y);minZ=Math.min(minZ,z);
+        maxX=Math.max(maxX,x+1);maxY=Math.max(maxY,y+1);maxZ=Math.max(maxZ,z+1);
+        this.changed++;
+      }
+      if(this.changed)for(let y=minY;y<=maxY;y++)for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++)this.mark(y*this.layer+z*this.row+x);
+    } else {
+      // Find differences across the immutable snapshots. Preserve compatibility
+      // with callers that mutate buffers in place and with batch brush stamps.
+      const affected=new Set<number>();
+      const previous=this.snapshot;
+      for(let i=0;i<cells.length;i++) {
+        const before=previous[i],after=cells[i];
+        if(before===after)continue;
+        const id=this.locate(i);
+        this.density(id,after-before);
+        previous[i]=after;
+        this.changed++;
+        for(const offset of this.offsets)affected.add(id-offset);
+      }
+      // All sample deltas must be applied before refreshing masks.
+      for(const cell of affected)this.mark(cell);
+    }
+    if(this.orderDirty) {this.sorted=Array.from(this.active).sort((a,b)=>a-b);this.orderDirty=false;}
+    return extractSurface(this.field,this.row,this.layer,isovalue,emit=>{
+      for(const cell of this.sorted) {
+        const y=Math.floor(cell/this.layer), z=Math.floor(cell/this.row)%(this.depth+2),x=cell%this.row;
+        emit(x,y,z);
+      }
+    },true);
+  }
 }
 
 /** Bounded Laplacian relaxation of the extracted surface, not of the editable

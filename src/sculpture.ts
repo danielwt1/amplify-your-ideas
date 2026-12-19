@@ -110,6 +110,8 @@ export type ClayBrushOptions = {
   radius: number;
   strength: number;
   falloff: number;
+  /** Ratio of brush extent along the surface normal; 1 preserves original behavior. */
+  depth?: number;
   normal?: XYZ;
   direction?: XYZ;
   symmetry?: ClaySymmetry;
@@ -162,6 +164,19 @@ export function makeClayBase(shape: Shape, existing: number, dimensions: XYZ = d
   return Object.assign(piece, baseField(shape, dimensions), {baseSize:[...dimensions] as XYZ});
 }
 
+// Keep only a few private immutable reference templates. Rebuilding a whole
+// parametric volume every frame just to detect a changed cell is unnecessary.
+const referenceBases = new Map<string, Field>();
+function referenceBase(shape: Shape, size: XYZ): Field {
+  const key=JSON.stringify([shape,size]);
+  const previous=referenceBases.get(key);
+  if(previous) { referenceBases.delete(key); referenceBases.set(key,previous); return previous; }
+  const template=baseField(shape,size);
+  referenceBases.set(key,template);
+  if(referenceBases.size>4)referenceBases.delete(referenceBases.keys().next().value!);
+  return template;
+}
+
 /** Recover analytic geometry only when every stored cell matches its base.
  * This also recognizes old unmodified parameterized drafts. Never undo a brush. */
 export function pristineSize(piece: Piece): XYZ | undefined {
@@ -172,7 +187,7 @@ export function pristineSize(piece: Piece): XYZ | undefined {
   const candidates=piece.baseSize?[piece.baseSize]:[inferred,inferred.map(n=>Math.round(n*10)/10) as XYZ];
   for(const size of candidates) {
     if(!size.every(n=>n>=.1&&n<=16)) continue;
-    const expected=baseField(piece.shape,size);
+    const expected=referenceBase(piece.shape,size);
     if(expected.grid.pitch!==g.pitch||expected.grid.dimensions.some((n,i)=>n!==g.dimensions[i])||
       expected.grid.origin.some((n,i)=>Math.abs(n-g.origin[i])>1e-8)) continue;
     if(expected.clay.length===piece.clay.length&&expected.clay.every((n,i)=>n===piece.clay![i])) return [...size] as XYZ;
@@ -268,7 +283,8 @@ export function brushFootprintRadius(tool: ClayBrush, radius: number, strength: 
 export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOptions): boolean {
   const { tool, radius } = options;
   if (!center.every(Number.isFinite) || !Number.isFinite(radius) || radius <= 0 || radius > 16 ||
-      !Number.isFinite(options.strength) || !Number.isFinite(options.falloff)) {
+      !Number.isFinite(options.strength) || !Number.isFinite(options.falloff) ||
+      (options.depth !== undefined && (!Number.isFinite(options.depth) || options.depth < .2 || options.depth > 2))) {
     throw new Error('Los parámetros del pincel no son válidos.');
   }
   const strength = clamp(options.strength, 0, 1);
@@ -279,11 +295,12 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
   const direction = normalized(options.direction, normal);
   const hasNormal = Boolean(options.normal);
   const addOrCarve = tool === 'add' || tool === 'carve';
+  const depth = addOrCarve && hasNormal ? (options.depth ?? 1) : 1;
   // A low intensity stamp penetrates a shallow cap; a hard full-intensity
   // stamp uses its full spherical footprint. For a deposit on a work plane,
   // no normal is required and intensity changes the deposit's radius.
   const stampRadius = addOrCarve ? radius * (1 - falloff * .18) * (hasNormal ? 1 : .25 + strength * .75) : radius;
-  const offset = addOrCarve && hasNormal ? (tool === 'add' ? -1 : 1) * stampRadius * (1 - strength) : 0;
+  const offset = addOrCarve && hasNormal ? (tool === 'add' ? -1 : 1) * stampRadius * depth * (1 - strength) : 0;
   const point = center.map((value, axis) => value + normal[axis] * offset) as XYZ;
   const stamps: Stamp[] = [{ point, normal, direction }];
   const mirror = ['x', 'y', 'z'].indexOf(options.symmetry ?? 'none');
@@ -291,7 +308,7 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     const reflect = (v: XYZ) => v.map((value, axis) => axis === mirror ? -value : value) as XYZ;
     stamps.push({ point: reflect(point), normal: reflect(normal), direction: reflect(direction) });
   }
-  const margin = stampRadius + field.grid.pitch;
+  const margin = stampRadius * Math.max(1,depth) + field.grid.pitch;
   const lower = [0, 1, 2].map(axis => Math.min(...stamps.map(stamp => stamp.point[axis])) - margin) as XYZ;
   const upper = [0, 1, 2].map(axis => Math.max(...stamps.map(stamp => stamp.point[axis])) + margin) as XYZ;
   if (tool !== 'carve') field = extendField(field, lower, upper);
@@ -308,7 +325,14 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     const index = voxelIndex(volume, x, y, z);
     let stamp = stamps[0], distance = Infinity;
     for (const candidate of stamps) {
-      const squared = (px - candidate.point[0]) ** 2 + (py - candidate.point[1]) ** 2 + (pz - candidate.point[2]) ** 2;
+      const dx=px-candidate.point[0],dy=py-candidate.point[1],dz=pz-candidate.point[2];
+      let squared=dx*dx+dy*dy+dz*dz;
+      if(depth!==1) {
+        const normalDistance=dx*candidate.normal[0]+dy*candidate.normal[1]+dz*candidate.normal[2];
+        // Ellipsoidal stamp: preserve the tangent-plane footprint, but scale
+        // penetration independently of radius. Clamp floating-point roundoff.
+        squared=Math.max(0,squared+normalDistance*normalDistance*(1/(depth*depth)-1));
+      }
       if (squared < distance) { stamp = candidate; distance = squared; }
     }
     if (distance > stampRadius ** 2) continue;

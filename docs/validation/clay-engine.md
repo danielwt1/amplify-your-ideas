@@ -18,3 +18,37 @@ Se conserva el volumen binario editable (no es un campo SDF). El modelo, histori
 | Unión | 622 | 15,23 / 22,20 | 62,2 | 258 / 319 |
 
 La memoria RSS mide el proceso completo y no un pico ni memoria GPU. Las actualizaciones/s **no son FPS**: falta medir render, raycasting y gestos con hardware real. El mayor detalle tiene un costo evidente; no se justifica aún migrar a SDF, octree o workers sin medir escenas representativas. El remallado completo sigue siendo una limitación. La cuantización puede crear pequeñas islas al deformar: el corte conserva todos los componentes en vez de descartarlos sin permiso. Falta validar el flujo artístico completo del jarrón, medir error de superficie con una referencia continua, FPS y uso de memoria en navegador, y probar el laminado/impresión real de una pieza de este taller.
+
+## Iteración: profundidad del pincel y extracción incremental (18-dic-2026)
+
+El pincel añadir/tallar usa ahora una huella elipsoidal cuando existe normal de contacto: la profundidad (20–200% del radio nominal) modifica el eje normal sin alterar el radio tangencial. Intensidad sigue regulando la penetración efectiva y caída conserva el comportamiento existente. El valor 100% conserva el algoritmo anterior. La opción aparece en Ajustes del pincel solo para añadir/tallar, también en el editor de unión. Los otros cuatro pinceles no cambian. No se promete detalle por debajo de un voxel.
+
+La prueba de recipiente crea un cilindro de 1,4 unidades de diámetro y altura, perfora desde arriba con profundidad 180% sin atravesar la base, talla un detalle lateral al 35%, conserva el resto del material comprobado y verifica malla cerrada y STL idéntico tras guardar/recargar. Es una prueba de dominio, no un jarrón terminado manualmente con asa ni una impresión física.
+
+### Extracción incremental experimental
+
+`ClaySurfaceCache` mantiene una copia de la ocupación, densidad acolchada y celdas de cruce. Una modificación actualiza siete muestras y hasta ocho celdas candidatas de topología por voxel. La salida se suelda y relaja en el mismo orden que la referencia. Se prueban crecimiento, restauración, cambios in situ, simetría/múltiples pinceles y volúmenes aleatorios; la malla y el STL son exactamente iguales a la extracción completa.
+
+```sh
+node scripts/benchmark-clay-cache.mjs
+```
+
+Node 24.24.0, AMD EPYC 9V74, 64 actualizaciones medidas por caso, después de ocho de calentamiento, extracción CPU sin WebGL. Los mismos estados de ocupación se pasan a ambas funciones.
+
+| Modelo | Celdas del volumen | Celdas de topología comprobadas inicial / promedio tras retoque | p50 completa / incremental (ms) | p95 completa / incremental (ms) |
+|---|---:|---:|---:|---:|
+| Cilindro 1,28 × 1,4 × 1,28 | 77.616 | 21.141 / 153 | 15,73 / 14,63 | 28,99 / 28,26 |
+| Cilindro 3 × 4 × 3 | 554.496 | 301.401 / 40 | 127,78 / 103,68 | 163,86 / 190,58 |
+
+La comparación revela que identificar cruces localmente no basta: la reconstrucción global, unión de aristas y relajación dominan todavía el costo de mallas grandes. Los recuentos de topología no incluyen la comparación lineal de buffers ni el recorrido de la frontera. La estrategia incremental **no se activa en el visor** porque p95 empeoró en la pieza grande y no hay validación de navegador. Queda como referencia medida para un remallado realmente por parches.
+
+Se activa únicamente una caché acotada a cuatro plantillas paramétricas de referencia para no regenerar el volumen base al comprobar si una figura es prístina. En 50 comprobaciones de un cilindro editado de 554.496 celdas, comparando con el código anterior después de cinco calentamientos, p50 pasó de 6,479 a 2,250 ms y p95 de 18,250 a 3,184 ms. No comparte material mutable entre piezas; el volumen se sigue comparando íntegramente. El costo evitado no es el tiempo total de render.
+
+### Reproducción y límites
+
+```sh
+node --test tests/clay-engine.test.mjs tests/clay-surface.test.mjs tests/clay-cache.test.mjs
+node --test tests/geometry.test.mjs tests/mesh.test.mjs tests/painting-draft.test.mjs tests/paint-layers.test.mjs tests/paint-region.test.mjs tests/paint-fill.test.mjs
+```
+
+18 pruebas del motor/superficie y 14 regresiones independientes (32 en total). No se ejecutó el build, la suite completa ni el navegador: el checkout anterior y dependencias fueron eliminados por mantenimiento, y npm ci offline no pudo recuperar Vite. La opción visual se debe probar en desktop, móvil, modo de unión, cambio de herramienta y ajuste con teclado antes de fusionar. Tampoco se midieron FPS/GPU ni se cambió el formato v1. #26, #27 y #31 permanecen abiertas.
