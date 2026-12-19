@@ -102,3 +102,214 @@ y tiempo de carga del GPU. No actualizar demo hasta validarlo. #31 sigue
 abierta. Este cambio conserva la superficie de arcilla existente, no
 corrige todavía la pérdida de la superficie analítica al primer trazo
 sobre una primitiva lisa (#26/#27).
+
+## 19 de diciembre — Preservación de primitivas después de moldear
+
+Refs #26, #27 y #31. Se conserva la ocupación editable v1 y se deriva un
+campo de superficie híbrido: distancia analítica de la primitiva original
+fuera de la región modificada; distancia local del material actual dentro
+de la región; transición acotada a tres pasos Manhattan de la rejilla.
+Cada muestra conserva el signo de la ocupación guardada. El origen de la
+referencia sigue la rejilla paramétrica original, incluso al ampliar el
+volumen. Los fragmentos recortados y las piezas sin base paramétrica
+conservan la ruta de arcilla normal. Dos plantillas de referencia como
+máximo se conservan en memoria.
+
+El visor usa el nuevo campo después del primer cambio de ocupación, también
+en las miniaturas. El remallador de bloques admite campos con signo sin
+relajación global. La fuente de distancia de la unión artística usa el
+mismo campo interpolado; la unión manual y las operaciones booleanas
+continúan en su ruta volumétrica. Para exportar una única pieza
+paramétrica se usa la superficie derivada en sus coordenadas del mundo,
+sin volver a voxelizarla; se mantiene la comprobación de cuerpo conectado.
+No cambia el formato persistido. No se garantiza una superficie analítica
+exacta: se interpola en la resolución de arcilla vigente.
+
+### Precisión y rendimiento medidos
+
+Prueba de un cono y un cilindro de 1,6 × 2 × 1,6 tras tallar un lado.
+Error radial medio absoluto en el lado opuesto (unidades del modelo):
+
+| Figura | Volumétrica anterior | Campo híbrido | Reducción |
+| --- | ---: | ---: | ---: |
+| Cono | 0,006220565 | 0,000218608 | 96,49% |
+| Cilindro | 0,007579216 | 0,000126423 | 98,33% |
+
+Las pruebas verifican los signos en todas las celdas, malla cerrada,
+STL finito y determinista tras recarga, tipos paramétricos, rejilla
+ampliada y coincidencia de triángulos del remallado por bloques.
+
+```sh
+node --test tests/preserved-clay.test.mjs
+node scripts/benchmark-preserved-clay.mjs
+```
+
+AMD EPYC 9V74, Node 24.24.0, mismo conjunto de gestos de la medición
+anterior. Tiempos CPU incluyen derivación del campo, no GPU.
+
+| Cilindro | Gestos efectivos | Ruta previa p50/p95 ms | Híbrida completa p50/p95 ms | Híbrida bloques p50/p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Corto | 64 | 13,68 / 35,75 | 9,84 / 16,87 | 8,24 / 16,78 |
+| Grande | 24 | 50,00 / 86,42 | 68,29 / 99,80 | 50,61 / 92,23 |
+
+Inicio frío híbrido por bloques 63,49 / 177,41 ms; sin fallbacks en la
+medición. En pieza grande se conserva el beneficio de remallado por
+bloques frente a extraer el campo híbrido completo, pero p95 empeora
+un 6,7% frente al motor binario acelerado: compromiso de precisión,
+no una mejora de FPS. La ruta de piezas pequeñas permanece completa.
+El ejemplo permite reproducir estas cifras, no generalizarlas a todas
+las esculturas. Faltan pruebas de WebGL, tiempo de raycast, memoria,
+acabado visual en torno al trazo y prueba física de STL.
+40 pruebas puras pasan; se añade también una integración de exportación
+y fuente artística que requiere Three.js, no ejecutada aquí. El build
+y navegador continúan bloqueados por dependencias npm no disponibles
+offline. No se cierra ninguna issue ni se actualiza la demo todavía.
+
+## 19 de diciembre — Raíces analíticas en aristas y perforación
+
+Continuación de #49. El objetivo del 99% distingue tres métricas:
+ocupación no editada, error de los vértices frente a la primitiva y error
+de los interiores de los triángulos. No se interpreta una reducción del
+error radial como porcentaje de volumen conservado. El campo mantiene
+el signo de cada muestra guardada; una prueba además compara todas las
+celdas fuera de la esfera de un tallado y confirma que no cambian.
+
+En aristas cuyos dos valores coinciden con la referencia original se
+resuelve la intersección analítica: cuadrática estable en esfera,
+cilindro y cono, secante acotada en toroide. Se respeta la interpolación
+previa en cubos, cerca de extremos agudos y en las transiciones del
+pincel. El vértice permanece en su arista, evitando proyectar una malla
+terminada y cambiar sus conectividades. El orden canónico de extremos
+mantiene las costuras de los bloques; dos plantillas con hasta 150.000
+raíces memoizadas cada una limitan la caché. La superficie individual
+y el STL de selección individual comparten el refinamiento. El campo
+para fusión artística sigue siendo el híbrido interpolado anterior:
+la unión no tiene aún esta precisión de aristas.
+
+| Error radial medio en lado opuesto al tallado | Volumétrico previo | Refinado | Reducción |
+| --- | ---: | ---: | ---: |
+| Cono, vértices | 0,006220565 | 6,39e-17 | >99% |
+| Cilindro, vértices | 0,007579216 | 5,47e-17 | >99% |
+| Cono, centroides de triángulos | 0,005388252 | 0,000225527 | 95,81% |
+| Cilindro, centroides de triángulos | 0,006854151 | 0,000096010 | 98,60% |
+
+El error de vértices del ejemplo se acerca a la precisión numérica de
+doble precisión; las facetas planas conservan error entre vértices. No
+se afirma conservación geométrica global del 99%. Para reducir el error
+de facetas sin penalizar la manipulación interactiva, evaluar
+teselación adaptativa por curvatura para presentación/exportación de
+alta calidad.
+
+### Perforar (atajo 7)
+
+Nuevo pincel de perforación recta en la dirección de la normal local,
+desde el punto escogido hasta atravesar el cuerpo seleccionado. El
+diámetro sigue el radio, intensidad y suavidad. No añade material ni
+amplía la rejilla; admite simetría. Se ejecuta una vez por gesto de
+puntero para no perforar accidentalmente toda una trayectoria. Taller y
+menú rápido reutilizan los mismos comandos y estado de selección;
+la barra de herramientas existente sigue desplazándose horizontalmente
+en móvil. Botones SVG propios. El tallado ordinario conserva su ajuste de
+profundidad para cavidades sin atravesar la pieza. No se altera el
+historial ni el formato v1. Las pruebas verifican un agujero de lado a
+lado y dos perforaciones simétricas, signos de ocupación y malla cerrada.
+
+### Rendimiento y validación
+
+```sh
+node scripts/benchmark-refined-clay.mjs
+node --test tests/preserved-clay.test.mjs tests/clay-engine.test.mjs
+```
+
+AMD EPYC 9V74, Node 24.24.0; 64 cambios efectivos en cilindro corto y
+24 en grande. Tiempo CPU incluyendo campo híbrido; no WebGL.
+
+| Cilindro | Híbrido anterior p50 / p95 ms | Refinado p50 / p95 ms |
+| --- | ---: | ---: |
+| Corto (completo) | 9,04 / 13,02 | 11,07 / 16,06 |
+| Grande (bloques) | 34,28 / 70,14 | 35,27 / 81,02 |
+
+El refinamiento tiene coste, especialmente p95, y se debe evaluar
+visualmente antes de integrar. Cero fallback en esa medición. 45 pruebas
+puras superadas, con comprobaciones de formas asimétricas, STL finito,
+ocupación fuera del trazo, remallado, perforación y persistencia. La
+prueba de Three.js, build y revisión visual en desktop/móvil siguen
+pendientes por falta de dependencias npm offline. No se ha actualizado
+la demo ni se cierran las issues. Sin multiplayer.
+
+## Iteración: teselación, referencia de unión y preflight STL
+
+- La teselación conformante subdivide aristas compartidas y proyecta el
+  nuevo punto medio sobre la primitiva analítica solo fuera de la zona
+  del trazo y de aristas agudas. Rechaza subdivisiones que inviertan o
+  degeneren una cara. Hasta dos pasadas y 300.000 triángulos de
+  presupuesto para subdivisiones; no subdivide durante el gesto ni en
+  miniaturas. La exportación individual comparte la malla de calidad.
+- La unión automática conserva el campo firmado de referencia en una
+  banda de ±2 celdas, cuantizada a 1/4096 de celda y comprimida por
+  bloques. El formato v1 añade opcionalmente esta referencia y un mapa
+  de ocupación de tres bits por muestra. La edición solo altera el
+  campo alrededor del cambio material; conserva la superficie remota
+  al tallar, recargar o ampliar la rejilla. Entrar/salir sin editar
+  mantiene el STL original. La unión manual anterior continúa disponible.
+- El mapa de la unión automática identifica material original que
+  permanece; el añadido se marca amarillo, no como autoría A/B.
+- «Comprobar STL» verifica geometría en mm (eje Z de fabricación,
+  coordenadas float32), cierre y orientación, caras degeneradas,
+  volumen positivo y advertencias de cuerpos y voladizos. La descarga
+  rechaza errores; no certifica espesores, autointersecciones,
+  estabilidad ni soportes. Hace falta laminador e impresión real.
+
+| Error radial medio lejos del tallado | Binario | Teselado | Reducción |
+| --- | ---: | ---: | ---: |
+| Cono, centroides | 0,005388252 | 0,0000215324 | 99,60% |
+| Cilindro, centroides | 0,006854151 | 0,0000107373 | 99,84% |
+
+Facetas: cono 25.860 → 129.240, cilindro 47.764 → 190.954.
+Este dato mide error radial de las facetas en regiones no editadas de
+dos modelos, no una garantía del porcentaje de volumen ni de todas las
+esculturas. La fusión conserva su campo continuo interpolado, no
+implementa aún raíces analíticas exactas en cada costura.
+El coste de teselar y serializar es mayor; no se ha establecido un
+presupuesto de latencia universal para móviles.
+
+Validación reproducible: `npm ci`, `npm run build`, `npm test`;
+`tests/tessellation.test.mjs`, `tests/fusion-reference.test.mjs`,
+`tests/continuous-fusion.test.mjs` y `tests/print-check.test.mjs`.
+El caso de cilindro aplanado y dos conos valida una unión cerrada,
+tres primitivas analíticas, cero muestras eliminadas tras el remuestreo,
+mapa de aportes persistente y preflight STL. Un caso sintético comprueba
+triángulos remotos idénticos después de tallar y ampliar. Se verificó en
+Chromium headless (SwiftShader) el flujo de fusión reconocible en
+1440×980 y 390×844: colores, STL idéntico al navegar/finalizar sin
+editar y tras recarga, y sin desbordamiento horizontal. Área de
+visualización en las capturas: aproximadamente 892×805 px en escritorio,
+340×432 px en móvil. El detalle de la costura y los bordes de las bases
+todavía muestra discretización; no es geometría CAD exacta.
+La demo pública no se modifica en este PR, ni se incorpora multiplayer.
+
+### Refinamiento de la unión continua y preparación física
+
+Se evalúa el campo original de cada aporte colocado, incluyendo su
+mínimo suave, en las aristas que cruzan cero. Una bisección de 14 pasos
+refina la raíz y se guarda una fracción de 16 bits por arista canónica.
+Se omiten puentes artificiales y cruces incompatibles con la ocupación;
+se separan las raíces del campo de referencia existente y se reutilizan
+lejos de trazos, al recargar y al ampliar la rejilla. Si la malla no
+supera la validación, se conserva el campo interpolado. No se modifica
+la conectividad de la rejilla. Los extremos se acotan a 0,005–0,995 para
+evitar colapsar triángulos.
+
+En el caso cilindro y dos conos: 44.367 aristas refinadas, residuo
+absoluto medio de campo de 0,000194966 a 0,000000794 (99,59% de reducción
+en las aristas elegibles). El caso de prueba vérifica que una talla
+local conserva los vértices remotos y que la recarga reconstruye
+exactamente la malla. Esto mide distancia al cero del campo, no volumen
+exacto ni error de toda la superficie. La costura de los puentes sigue
+interpolada; las facetas pueden conservar error.
+
+El visor informa A/B de las muestras preservadas respecto a cada
+aporte ya remuestreado. La muestra de impresión de cilindro y cono
+alcanza 100% de muestras A y B, 47.157 raíces refinadas y preflight
+positivo. Consulte [prueba física](print-sample.md) para reproducir
+el STL, laminado y evidencia de impresión. No se ha impreso aún.

@@ -2,9 +2,10 @@ import { chooseContact, placeContact } from './fusion-placement.ts';
 import { source as sourceTag } from './provenance.ts';
 import { occupiedBounds } from './assembly.ts';
 import { groupField } from './source-field.ts';
-import { claySurface } from './clay-surface.ts';
+import { claySurface,type EdgeRefinement } from './clay-surface.ts';
 import { countComponents, faceNeighbors, type Volume } from './geometry.ts';
 import { checkSurface } from './mesh.ts';
+import {quantizeSurfaceField,unpackSurfaceField,encodeSurfaceField,encodeReferenceTags,edgeRootKey,encodeEdgeRoots} from './surface-reference.ts';
 import type { Piece, XYZ } from './sculpture.ts';
 
 export type ArtisticMode = 'hybrid' | 'organic';
@@ -152,10 +153,37 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   volume=cropped; provenance=croppedTags; signed=croppedSigned;
   const bounds=occupiedBounds(volume);
   const origin:XYZ=[-(bounds.min[0]+bounds.max[0]+1)*pitch/2,-bounds.min[1]*pitch,-(bounds.min[2]+bounds.max[2]+1)*pitch/2];
-  const surface=claySurface(volume,signed);
+  const band=quantizeSurfaceField(volume,signed,pitch);
+  const reference=encodeSurfaceField(band),referenceTags=encodeReferenceTags(provenance);
+  const roots=new Map<number,number>();let residualBefore=0,residualAfter=0;
+  const exact=(x:number,y:number,z:number)=>{
+    const [px,py,pz]=[x,y,z].map((n,j)=>n+minCrop[j]+offset[j]);
+    const da=sample(0,px,py,pz),db=sample(1,px-placement.shift[0],py-placement.shift[1],pz-placement.shift[2]),h=Math.max(k-Math.abs(da-db),0);
+    return Math.min(da,db)-(k>0?h*h/(4*k):0);
+  };
+  const inside=(x:number,y:number,z:number)=>x>=0&&y>=0&&z>=0&&x<volume.width&&y<volume.height&&z<volume.depth;
+  const refinement:EdgeRefinement={key:'fusion',root(ax,ay,az,bx,by,bz,t){
+    if(!inside(ax,ay,az)||!inside(bx,by,bz))return t;
+    const ia=cellIndex(volume,ax,ay,az),ib=cellIndex(volume,bx,by,bz);
+    // Artificial bridges have no underlying implicit surface to refine.
+    if(provenance[ia]===sourceTag.generated||provenance[ib]===sourceTag.generated)return t;
+    const d0=exact(ax,ay,az),d1=exact(bx,by,bz);
+    if((d0<0)!==Boolean(volume.cells[ia])||(d1<0)!==Boolean(volume.cells[ib])||(d0<0)===(d1<0))return t;
+    let lo=0,hi=1;
+    for(let i=0;i<14;i++){const m=(lo+hi)/2,d=exact(ax+(bx-ax)*m,ay+(by-ay)*m,az+(bz-az)*m);if((d<0)===(d0<0))lo=m;else hi=m;}
+    const q=Math.max(328,Math.min(65207,Math.round((lo+hi)/2*65535)));
+    const at=(f:number)=>Math.abs(exact(ax+(bx-ax)*f,ay+(by-ay)*f,az+(bz-az)*f));
+    residualBefore+=at(t);residualAfter+=at(q/65535);
+    roots.set(edgeRootKey(volume.width,volume.depth,ax,ay,az,bx,by,bz),q);
+    return q/65535;
+  }};
+  let surface=claySurface(volume,unpackSurfaceField(band),refinement);
+  if(!checkSurface(surface)){roots.clear();surface=claySurface(volume,unpackSurfaceField(band));}
+  const referenceRoots=roots.size?encodeEdgeRoots(roots):undefined;
   if(components!==1||!checkSurface(surface)) throw new Error('La fusión no produce una superficie cerrada. Ajusta la transición o prueba otro modo.');
   const sourceCounts=centered.map(v=>v.cells.reduce((sum,cell)=>sum+cell,0));
   const removed=sourceCounts[0]+sourceCounts[1]-contributionA-contributionB-2*shared;
   if(removed!==0) throw new Error('La fusión perdió material durante el montaje.');
-  return {volume,provenance,surface,pitch,origin,components,added,removed,connectors,contributionA,contributionB,shared,placement,sourceCounts,scales,analyticCount:sources.reduce((n,s)=>n+s.analyticCount,0),seamWidth:k};
+  return {volume,provenance,surface,pitch,origin,reference,referenceTags,referenceRoots,refinedEdges:roots.size,rootResidual:roots.size?{before:residualBefore/roots.size,after:residualAfter/roots.size}:undefined,components,added,removed,connectors,contributionA,contributionB,shared,placement,sourceCounts,scales,analyticCount:sources.reduce((n,s)=>n+s.analyticCount,0),seamWidth:k};
 }
+

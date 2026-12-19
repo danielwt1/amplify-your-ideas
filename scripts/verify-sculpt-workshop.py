@@ -709,8 +709,10 @@ def provenance(page):
     click(page,"#sculpt-redo")
     assert fusion(page)
     click(page,"#finish-fusion")
-    expect(page.locator("#sculpt-provenance")).to_be_disabled()
-    expect(page.locator("#sculpt-provenance-legend")).to_be_hidden()
+    expect(page.locator("#sculpt-provenance")).to_be_enabled()
+    expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
+    expect(page.locator("#sculpt-provenance-hint")).to_contain_text("material de la unión original")
+    assert fusion(page)[0].get("surfaceReference")
     click(page,"#reset-fusion")
     expect(page.locator("#sculpt-provenance")).to_be_enabled()
     expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
@@ -748,6 +750,8 @@ def recognizable_fusion(page):
     click(page,"#combine")
     expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
     click(page,"#front-view")
+    click(page,"#check-print")
+    expect(page.locator("#print-report")).to_be_visible()
     def palette_mask(image, author):
         w,h=image.size
         return [(i%w,i//w) for i,(r,g,b) in enumerate(image.getdata())
@@ -866,3 +870,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

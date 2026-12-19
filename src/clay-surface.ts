@@ -31,7 +31,12 @@ const cellTriangles: CellTriangle[][] = Array.from({ length: 256 }, (_, mask) =>
   return triangles;
 });
 
-export function claySurface(volume: Volume, signed?: Float32Array): Surface {
+export type EdgeRefinement = {
+  key:string;
+  root:(ax:number,ay:number,az:number,bx:number,by:number,bz:number,t:number)=>number;
+};
+
+export function claySurface(volume: Volume, signed?: Float32Array, refinement?:EdgeRefinement): Surface {
   const { width, height, depth, cells } = volume;
   const row = width + 2, layer = row * (depth + 2);
   const field = new Float32Array(layer * (height + 2));
@@ -58,13 +63,13 @@ export function claySurface(volume: Volume, signed?: Float32Array): Surface {
   if (!found) return { positions: [], indices: [] };
   return extractSurface(field, row, layer, threshold, (emit) => {
     for (let y = minY; y <= maxY; y++) for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) emit(x,y,z);
-  }, !signed);
+  }, !signed,undefined,refinement);
 }
 
 type FieldValues = Float32Array | Uint8Array;
 type EmitCell = (x:number,y:number,z:number)=>void;
 function extractSurface(field:FieldValues, row:number, layer:number, threshold:number,
-    visit:(emit:EmitCell)=>void, relax:boolean, capture?: {keys:number[]; indices:number[]; core:(x:number,y:number,z:number)=>boolean; relaxationRejected?:boolean}):Surface {
+    visit:(emit:EmitCell)=>void, relax:boolean, capture?: {keys:number[]; indices:number[]; core:(x:number,y:number,z:number)=>boolean; relaxationRejected?:boolean}, refinement?:EdgeRefinement):Surface {
   const surface: Surface = { positions: [], indices: [] };
   const { positions, indices } = surface;
   const offsets = corners.map(([x,y,z]) => y * layer + z * row + x);
@@ -88,8 +93,14 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
       const old = edges.get(key);
       if (old !== undefined) return old;
       const index = positions.length / 3;
-      const t = (threshold - weights[a]) / (weights[b] - weights[a]);
+      let t = (threshold - weights[a]) / (weights[b] - weights[a]);
       const p = corners[a], q = corners[b];
+      // Canonical endpoint order also makes refined vertices identical where
+      // different blocks encounter the same edge from opposite directions.
+      if(refinement){
+        if(ids[a]<ids[b])t=refinement.root(x+p[0]-1,y+p[1]-1,z+p[2]-1,x+q[0]-1,y+q[1]-1,z+q[2]-1,t);
+        else t=1-refinement.root(x+q[0]-1,y+q[1]-1,z+q[2]-1,x+p[0]-1,y+p[1]-1,z+p[2]-1,1-t);
+      }
       positions.push(x - .5 + p[0] + t * (q[0] - p[0]), y - .5 + p[1] + t * (q[1] - p[1]),
         z - .5 + p[2] + t * (q[2] - p[2]));
       edges.set(key, index);
@@ -138,7 +149,8 @@ export class ClaySurfaceCache {
   private depth=0;
   private row=0;
   private layer=0;
-  private field=new Uint8Array(0);
+  private field:FieldValues=new Uint8Array(0);
+  private signedMode=false;
   private active=new Set<number>();
   private sorted:number[]=[];
   private orderDirty=false;
@@ -149,7 +161,7 @@ export class ClaySurfaceCache {
   get stats() { return {changedVoxels:this.changed, checkedCells:this.visited, boundaryCells:this.active.size}; }
 
   reset() {
-    this.patchDirty=true;this.patches.clear();this.patchCount=0;this.patchCells=0;this.patchFallback=false;this.snapshot=undefined; this.field=new Uint8Array(0); this.active.clear();
+    this.patchDirty=true;this.patches.clear();this.patchCount=0;this.patchCells=0;this.patchFallback=false;this.snapshot=undefined;this.signedMode=false; this.field=new Uint8Array(0); this.active.clear();
     this.sorted=[]; this.offsets=[]; this.orderDirty=false; this.changed=0; this.visited=0;
   }
 
@@ -165,7 +177,7 @@ export class ClaySurfaceCache {
 
   private mark(cell:number) {
     let mask=0;
-    for(let i=0;i<8;i++) if(this.field[cell+this.offsets[i]]>isovalue) mask|=1<<i;
+    for(let i=0;i<8;i++) if(this.field[cell+this.offsets[i]]>(this.signedMode?0:isovalue)) mask|=1<<i;
     const crossing=mask!==0&&mask!==255;
     if(crossing&&!this.active.has(cell)){this.active.add(cell);this.orderDirty=true;}
     else if(!crossing&&this.active.delete(cell))this.orderDirty=true;
@@ -177,7 +189,7 @@ export class ClaySurfaceCache {
     if(!Number.isInteger(width)||!Number.isInteger(height)||!Number.isInteger(depth)||width<1||height<1||depth<1||
       cells.length!==width*height*depth) throw new Error('Volumen de superficie incompatible.');
     this.changed=0;this.visited=0;
-    if(!this.snapshot||width!==this.width||height!==this.height||depth!==this.depth) {
+    if(!this.snapshot||this.signedMode||width!==this.width||height!==this.height||depth!==this.depth) {
       this.reset();
       this.width=width;this.height=height;this.depth=depth;
       this.row=width+2;this.layer=this.row*(depth+2);
@@ -213,6 +225,48 @@ export class ClaySurfaceCache {
     }
   }
 
+  private updateSigned(volume:Volume,signed:Float32Array,onDirty:(cell:number)=>void) {
+    const {width,height,depth,cells}=volume;
+    if(!Number.isInteger(width)||!Number.isInteger(height)||!Number.isInteger(depth)||width<1||height<1||depth<1||
+       cells.length!==width*height*depth||signed.length!==cells.length)throw new Error('Campo de superficie incompatible.');
+    this.changed=0;this.visited=0;
+    const initial=!this.snapshot||!this.signedMode||width!==this.width||height!==this.height||depth!==this.depth;
+    if(initial){
+      this.reset();
+      this.signedMode=true;this.width=width;this.height=height;this.depth=depth;
+      this.row=width+2;this.layer=this.row*(depth+2);
+      this.field=new Float32Array(this.layer*(height+2)).fill(-1);
+      this.offsets=corners.map(([x,y,z])=>y*this.layer+z*this.row+x);
+      this.snapshot=cells.slice();
+    }
+    const affected=new Set<number>();
+    let minX=width,minY=height,minZ=depth,maxX=0,maxY=0,maxZ=0;
+    let i=0;
+    for(let y=0;y<height;y++)for(let z=0;z<depth;z++)for(let x=0;x<width;x++,i++){
+      const id=(y+1)*this.layer+(z+1)*this.row+x+1;
+      const value=Math.fround(cells[i]?Math.max(1e-5,-signed[i]):Math.min(-1e-5,-signed[i]));
+      if(initial){
+        this.field[id]=value;
+        if(cells[i]){
+          minX=Math.min(minX,x);minY=Math.min(minY,y);minZ=Math.min(minZ,z);
+          maxX=Math.max(maxX,x+1);maxY=Math.max(maxY,y+1);maxZ=Math.max(maxZ,z+1);
+          this.changed++;
+        }
+      }else if(this.field[id]!==value){
+        this.field[id]=value;this.changed++;
+        for(const offset of this.offsets)affected.add(id-offset);
+      }
+    }
+    if(initial){
+      if(this.changed)for(let y=minY;y<=maxY;y++)for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++){
+        const cell=y*this.layer+z*this.row+x;this.mark(cell);if(this.active.has(cell))onDirty(cell);
+      }
+    }else for(const cell of affected){
+      const before=this.active.has(cell);
+      this.mark(cell);if(before||this.active.has(cell))onDirty(cell);
+    }
+  }
+
   surface(volume:Volume):Surface {
     this.patchDirty=true;this.update(volume);
     if(this.orderDirty) {this.sorted=Array.from(this.active).sort((a,b)=>a-b);this.orderDirty=false;}
@@ -235,17 +289,17 @@ export class ClaySurfaceCache {
   /** Rebuild only blocks touched by occupancy changes. Each block includes
    * three cells of halo: two relaxation passes plus an incident-face ring.
    * Export/reconstruction welds by lattice-edge identity, never by proximity. */
-  patchSurface(volume:Volume):Surface {
-    const block=16,halo=3;
+  patchSurface(volume:Volume,signed?:Float32Array,refinement?:EdgeRefinement):Surface {
+    const block=16,halo=signed?0:3;
     const dimensions=[volume.width,volume.height,volume.depth];
-    const gridKey=dimensions.join(',');
+    const gridKey=dimensions.join(',')+(signed?':signed':':density')+(refinement?.key??'');
     const bx=Math.ceil((volume.width+1)/block),bz=Math.ceil((volume.depth+1)/block),by=Math.ceil((volume.height+1)/block);
     const dirty=new Set<number>();
     const invalidate=(cell:number)=>{
       const x=cell%this.row,y=Math.floor(cell/this.layer),z=Math.floor(cell/this.row)%(this.depth+2);
       // Density changes reach one sample beyond the topology change;
       // add that ring to the smoothing halo when invalidating blocks.
-      const margin=halo+1;
+      const margin=signed?0:halo+1;
       for(let j=Math.max(0,Math.floor((y-margin)/block));j<=Math.min(by-1,Math.floor((y+margin)/block));j++)
         for(let k=Math.max(0,Math.floor((z-margin)/block));k<=Math.min(bz-1,Math.floor((z+margin)/block));k++)
           for(let i=Math.max(0,Math.floor((x-margin)/block));i<=Math.min(bx-1,Math.floor((x+margin)/block));i++)dirty.add((j*bz+k)*bx+i);
@@ -255,7 +309,8 @@ export class ClaySurfaceCache {
     if(this.patchGrid!==gridKey||this.patchDirty||!this.snapshot){
       this.reset();this.patches.clear();this.patchGrid=gridKey;
     }
-    this.update(volume,invalidate);
+    if(signed)this.updateSigned(volume,signed,invalidate);
+    else this.update(volume,invalidate);
     this.patchDirty=false;this.patchCount=dirty.size;this.patchCells=0;this.patchFallback=false;
     for(const id of dirty){
       const x=(id%bx)*block,y=Math.floor(id/(bx*bz))*block,z=(Math.floor(id/bx)%bz)*block;
@@ -263,7 +318,7 @@ export class ClaySurfaceCache {
       const keys:number[]=[],indices:number[]=[];
       const core=(i:number,j:number,k:number)=>i>=x&&i<maxX&&j>=y&&j<maxY&&k>=z&&k<maxZ;
       const capture={keys,indices,core,relaxationRejected:false};
-      const surface=extractSurface(this.field,this.row,this.layer,isovalue,emit=>{
+      const surface=extractSurface(this.field,this.row,this.layer,signed?0:isovalue,emit=>{
         for(let j=Math.max(0,y-halo);j<Math.min(volume.height+1,maxY+halo);j++)
           for(let k=Math.max(0,z-halo);k<Math.min(volume.depth+1,maxZ+halo);k++)
             for(let i=Math.max(0,x-halo);i<Math.min(volume.width+1,maxX+halo);i++){
@@ -271,13 +326,13 @@ export class ClaySurfaceCache {
               this.patchCells++;
               if(this.active.has(cell))emit(i,j,k);
             }
-      },true,capture);
+      },!signed,capture,refinement);
       if(indices.length)this.patches.set(id,{surface:{positions:surface.positions,indices},keys,requiresFull:capture.relaxationRejected});
       else this.patches.delete(id);
     }
     const positions:number[]=[],indices:number[]=[], welded=new Map<number,number>();
     for(const {surface,keys,requiresFull} of this.patches.values()){
-      if(requiresFull){this.patchFallback=true;return claySurface(volume);}
+      if(requiresFull){this.patchFallback=true;return claySurface(volume,signed,refinement);}
       const remap=new Int32Array(keys.length).fill(-1);
       for(const vertex of surface.indices){
         let index=remap[vertex];
@@ -288,7 +343,7 @@ export class ClaySurfaceCache {
             // A relaxation fallback at one block must not create a crack.
             const q=known*3;
             if(Math.max(Math.abs(positions[q]-surface.positions[p]),Math.abs(positions[q+1]-surface.positions[p+1]),Math.abs(positions[q+2]-surface.positions[p+2]))>1e-9)
-              {this.patchFallback=true;return claySurface(volume);}
+              {this.patchFallback=true;return claySurface(volume,signed,refinement);}
             index=known;
           } else {
             index=positions.length/3;welded.set(key,index);
@@ -301,7 +356,7 @@ export class ClaySurfaceCache {
     }
     // Match the legacy small-surface rule rather than relaxing a tiny island
     // differently depending on which side of a block boundary it occupies.
-    if(positions.length<60){this.patchFallback=true;return claySurface(volume);}
+    if(positions.length<60){this.patchFallback=true;return claySurface(volume,signed,refinement);}
     return {positions,indices};
   }
 }

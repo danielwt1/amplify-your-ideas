@@ -3,14 +3,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Surface } from './mesh.ts';
 import { ClaySurfaceCache, claySurface } from './clay-surface.ts';
-import { applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import {tessellateCurved} from './curved-tessellation.ts';
+import {preservedClayData} from './preserved-clay.ts';
+import { applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPosition } from './sculpt-operations.ts';
 
-export type BrushTool = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
+export type BrushTool = ClayBrush;
 export type Tool = 'select' | 'orbit' | 'translate' | 'rotate' | 'scale' | 'place' | BrushTool;
 export function isBrushTool(tool: Tool): tool is BrushTool {
-  return ['add', 'carve', 'smooth', 'pull', 'pinch', 'flatten'].includes(tool);
+  return ['add', 'carve', 'smooth', 'pull', 'pinch', 'flatten', 'drill'].includes(tool);
 }
 type Entry = { participant: Participant; piece: Piece; offset: number };
 export type WorkshopView = {
@@ -50,7 +52,7 @@ function restorePose(state: PoseState) {
   Object.assign(state.piece, { position: [...state.position], rotation: [...state.rotation], scale: [...state.scale] });
 }
 
-function geometryOf(piece: Piece, cache?: ClaySurfaceCache): THREE.BufferGeometry {
+function geometryOf(piece: Piece, cache?: ClaySurfaceCache, settled=true): THREE.BufferGeometry {
   const exact=pristineSize(piece);
   if(exact) {
     let shape:THREE.BufferGeometry;
@@ -65,7 +67,9 @@ function geometryOf(piece: Piece, cache?: ClaySurfaceCache): THREE.BufferGeometr
   }
   const grid = piece.grid ?? standardGrid;
   const volume=clayVolume(piece.clay!, grid);
-  const surface = cache ? cache.patchSurface(volume) : claySurface(volume);
+  const data=preservedClayData(piece);
+  let surface = cache ? cache.patchSurface(volume,data?.signed,data?.refinement) : claySurface(volume,data?.signed,data?.refinement);
+  if(settled&&data?.project)surface=tessellateCurved(surface,data.project);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(surface.positions, 3));
   geometry.setIndex(surface.indices);
@@ -91,8 +95,8 @@ function surfaceGeometry(surface: Surface, colors?: number[]) {
   }
   return geometry;
 }
-function meshOf({ participant, piece, offset }: Entry, selected = false, preview?: WorkshopView['editPreview']) {
-  const mesh = new THREE.Mesh(preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece), new THREE.MeshStandardMaterial({
+function meshOf({ participant, piece, offset }: Entry, selected = false, preview?: WorkshopView['editPreview'], settled=true) {
+  const mesh = new THREE.Mesh(preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece,undefined,settled), new THREE.MeshStandardMaterial({
     color: preview ? (preview.colors ? '#ffffff' : '#cf9776') : new THREE.Color().setRGB(...sourceColors[source[participant]].map(c=>c/255) as XYZ, THREE.SRGBColorSpace),
     vertexColors: Boolean(preview?.colors), flatShading: preview ? !preview.rounded : false,
     roughness: .86,
@@ -360,10 +364,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const mesh = meshes.get(piece.id);
     if (!mesh) return;
     const preview = restorePreview ? view.editPreview : undefined;
-    const usePatches=!restorePreview&&!view.editPreview&&!!piece.baseSize&&(piece.clay?.length??0)>=400_000;
+    const usePatches=!restorePreview&&!view.editPreview&&!!(piece.baseSize||piece.surfaceReference)&&(piece.clay?.length??0)>=400_000;
     if(!usePatches||cachedPiece!==piece.id)releaseBrushCache();
     if(usePatches)cachedPiece=piece.id;
-    const next=preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece,usePatches?brushSurfaceCache:undefined);
+    const next=preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece,usePatches?brushSurfaceCache:undefined,restorePreview);
     mesh.geometry.dispose();
     mesh.geometry=next;
     if (view.editPreview) {
@@ -434,7 +438,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
 
   function sculpt(event: PointerEvent) {
-    if (!stroke || stroke.failed) return;
+    if (!stroke || stroke.failed || (stroke.tool==='drill'&&stroke.last)) return;
     const active = stroke;
     const mesh = meshes.get(active.piece.id);
     if (!mesh) return;
@@ -721,7 +725,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
 
     const preview = new THREE.Scene();
     preview.background = new THREE.Color(backdrop);
-    const objects = pieces.map(piece => meshOf({ piece, participant, offset: 0 }));
+    const objects = pieces.map(piece => meshOf({ piece, participant, offset: 0 },false,undefined,false));
     const fill = new THREE.HemisphereLight('#fff0db', '#807990', 2.2);
     const light = new THREE.DirectionalLight('#ffe1c0', 2.8);
     light.position.set(4, 8, 5);

@@ -216,3 +216,27 @@ test('deep normal brush hollows a cylindrical vessel without piercing its floor;
   assert.ok(checkSurface(surface));
   assert.deepEqual(stlOf(surface,80),stlOf(claySurface(clayVolume(restored.clay,restored.grid)),80));
 });
+
+test('straight drill makes a through-hole without growing the field or removing remote material',()=>{
+  const p=makeClayBase('cylinder',0,[1.6,2,1.6]),before=encodePieces([p]),grid=structuredClone(p.grid);
+  const opts={tool:'drill',radius:.18,strength:1,falloff:0,normal:[0,1,0]};
+  assert.equal(applyClayBrush(p,[0,1,0],opts),true);
+  assert.deepEqual(p.grid,grid);
+  for(const y of [-.9,-.5,0,.5,.9])assert.equal(sample(p,[0,y,0]),false);
+  for(const y of [-.9,0,.9])assert.equal(sample(p,[.4,y,0]),true);
+  assert.ok(checkSurface(claySurface(clayVolume(p.clay,p.grid))));
+  const saved=encodePieces([p]);assert.deepEqual(decodePieces(saved)[0],p);
+  assert.equal(applyClayBrush(p,[0,1,0],opts),false);
+  assert.notEqual(saved,before);
+  assert.equal(brushFootprintRadius('drill',.18,1,0),.18);
+});
+test('drill supports mirrored bores and rejects missing normals without changing the piece',()=>{
+  const p=makeClayBase('cube',0,[2,2,2]),before=encodePieces([p]);
+  assert.throws(()=>applyClayBrush(p,[.4,1,0],{tool:'drill',radius:.18,strength:1,falloff:0}),/superficie/);
+  assert.equal(encodePieces([p]),before);
+  assert.equal(applyClayBrush(p,[.4,1,0],{tool:'drill',radius:.18,strength:1,falloff:0,normal:[0,1,0],symmetry:'x'}),true);
+  for(const y of [-.9,0,.9]){
+    assert.equal(sample(p,[.4,y,0]),false);assert.equal(sample(p,[-.4,y,0]),false);
+    assert.equal(sample(p,[0,y,0]),true);
+  }
+});
