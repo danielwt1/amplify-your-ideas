@@ -567,7 +567,15 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const direction = angle === 'front' ? new THREE.Vector3(0, 0, 1) :
       angle === 'side' ? new THREE.Vector3(1, 0, 0) : angle === 'top' ? new THREE.Vector3(0, 1, .001) : new THREE.Vector3(1, .75, 1.35);
     const visibleAspect = Math.min(1, host.clientWidth / Math.max(1, host.clientHeight));
-    camera.position.copy(center).add(direction.normalize().multiplyScalar(Math.min(34, size * 1.75 / Math.max(.65, visibleAspect))));
+    const distance = size * 1.75 / Math.max(.25, visibleAspect);
+    orbit.maxDistance = Math.max(45, distance * 2);
+    camera.far = Math.max(100, distance * 4);
+    camera.updateProjectionMatrix();
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.near = Math.max(10, distance + size);
+      scene.fog.far = Math.max(32, scene.fog.near + size * 3);
+    }
+    camera.position.copy(center).add(direction.normalize().multiplyScalar(distance));
     orbit.update();
     render();
   }
@@ -704,6 +712,21 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     render();
   }
 
+  // Move only the rendered copies. Source transforms, clay and export remain untouched.
+  function showSeparated(entries: Entry[]) {
+    update({entries:entries.map(e=>({...e,offset:0})),selected:null,combined:true,tool:'orbit',radius:.3});
+    for (const participant of ['A','B'] as const) {
+      const group = entries.filter(e=>e.participant===participant).map(e=>meshes.get(`${participant}:${e.piece.id}`)!);
+      const bounds = new THREE.Box3();
+      for (const mesh of group) bounds.expandByObject(mesh);
+      if (bounds.isEmpty()) continue;
+      const center=bounds.getCenter(new THREE.Vector3());
+      const shift=new THREE.Vector3(participant==='A'?-.3-bounds.max.x:.3-bounds.min.x,-bounds.min.y,-center.z);
+      for (const mesh of group) mesh.position.add(shift);
+    }
+    frame();
+  }
+
   function zoom(factor: number) {
     const distance = camera.position.distanceTo(orbit.target);
     const target = THREE.MathUtils.clamp(distance * factor, orbit.minDistance, orbit.maxDistance);
@@ -755,5 +778,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, frame, showSurface, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
+  return { update, frame, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
 }
