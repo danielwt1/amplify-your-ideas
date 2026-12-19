@@ -1,6 +1,6 @@
 import type { PaintOperation } from './painting.ts';
 
-export type PaintLayer = { id: string; name: string; visible: boolean; locked: boolean; opacity: number; strokes: PaintOperation[] };
+export type PaintLayer = { id: string; name: string; visible: boolean; locked: boolean; opacity: number; blend?:"source-over"|"multiply"|"screen"|"overlay"; strokes: PaintOperation[] };
 export type PaintLayers = { active: string; layers: PaintLayer[] };
 export type LayerHistoryArchive={operations:PaintOperation[];past:ArchivedState[];future:ArchivedState[]};
 type ArchivedState={active:string;layers:(Omit<PaintLayer,'strokes'>&{strokes:number[]})[]};

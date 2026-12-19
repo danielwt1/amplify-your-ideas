@@ -2,7 +2,7 @@ export const paintSize=512;
 export type Rect={x:number;y:number;width:number;height:number};
 export type Placement={x:number;y:number;scale:number;angle:number};
 export type PixelBlock={width:number;height:number;encoding:'raw'|'runs';data:string};
-export type RegionEdit={tool:'region';source:Rect;placement:Placement;mode:'move'|'duplicate'|'paste';pixels?:PixelBlock};
+export type RegionEdit={tool:'region';source:Rect;placement:Placement;mode:'move'|'duplicate'|'paste';pixels?:PixelBlock;mask?:{x:number;y:number}[]};
 
 export function regionBetween(a:{x:number;y:number},b:{x:number;y:number}):Rect {
   const x=Math.max(0,Math.min(paintSize,Math.floor(Math.min(a.x,b.x))));
@@ -67,6 +67,7 @@ export function validRegionEdit(value:unknown):value is RegionEdit {
   if(e.tool!=='region'||!['move','duplicate','paste'].includes(e.mode)||!r||!p||
     !integer(r.x,0,511)||!integer(r.y,0,511)||!integer(r.width,1,512-r.x)||!integer(r.height,1,512-r.y)||
     ![p.x,p.y,p.angle,p.scale].every(Number.isFinite)||p.scale<=0||p.scale>2||p.x<0||p.x>512||p.y<0||p.y>512||Math.abs(p.angle)>180)return false;
+  if(e.mask!==undefined&&(!Array.isArray(e.mask)||e.mask.length<3||e.mask.length>4096||e.mask.some(v=>!v||!Number.isFinite(v.x)||!Number.isFinite(v.y)||v.x<0||v.y<0||v.x>r.width||v.y>r.height)))return false;
   const fit=fitPlacement(r,p);
   if(Math.abs(fit.x-p.x)>.0001||Math.abs(fit.y-p.y)>.0001||Math.abs(fit.scale-p.scale)>.0001)return false;
   if(e.mode==='paste') {

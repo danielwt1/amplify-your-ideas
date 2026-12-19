@@ -1,16 +1,20 @@
+import type { Symmetry } from './paint-color.ts';
 import type { BrushStyle, PaintOperation, Stroke } from './painting.ts';
 
 import { validRegionEdit } from './paint-region.ts';
 import { layerLimit, type LayerHistoryArchive, type PaintLayers } from './paint-layers.ts';
 
-export type PaintPreferences = { style: BrushStyle; opacity: number; smoothing: number; tolerance: number; width: number; color: string; recent: string[] };
+export type PaintPreferences = { style: BrushStyle; opacity: number; smoothing: number; tolerance: number; width: number; color: string; recent: string[]; secondary?:string;favorites?:string[];hardness?:number;flow?:number;texture?:number;symmetry?:Symmetry;gradient?:"linear"|"radial" };
 const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const inRange = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
-const isStyle = (v: unknown): v is BrushStyle => typeof v==='string' && ['round','soft','pencil','marker'].includes(v);
+const isStyle = (v: unknown): v is BrushStyle => typeof v==='string' && ['round','soft','pencil','marker','watercolor','oil','charcoal','airbrush','pastel','ink'].includes(v);
+const validExtras=(p:Record<string,unknown>)=>(p.secondary===undefined||isColor(p.secondary))&&
+  (p.hardness===undefined||inRange(p.hardness,0,1))&&(p.flow===undefined||inRange(p.flow,.1,1))&&(p.texture===undefined||inRange(p.texture,0,1))&&
+  (p.symmetry===undefined||['none','horizontal','vertical','both','radial'].includes(String(p.symmetry)))&&(p.gradient===undefined||['linear','radial'].includes(String(p.gradient)));
 function validPreferences(value: unknown): value is PaintPreferences {
   if (!value || typeof value !== 'object') return false;
   const p = value as Record<string, unknown>;
-  return isStyle(p.style) && inRange(p.opacity,.05,1) && inRange(p.smoothing,0,.85) && inRange(p.tolerance,0,100) &&
+  return validExtras(p)&&(p.favorites===undefined||Array.isArray(p.favorites)&&p.favorites.length<=24&&p.favorites.every(isColor))&&isStyle(p.style) && inRange(p.opacity,.05,1) && inRange(p.smoothing,0,.85) && inRange(p.tolerance,0,100) &&
     inRange(p.width,1,100) && isColor(p.color) && Array.isArray(p.recent) && p.recent.length <= 8 && p.recent.every(isColor);
 }
 export type PaintingDraft = {
@@ -20,20 +24,20 @@ export type PaintingDraft = {
   smooth: boolean;
   provenance?: boolean;
   preferences?: PaintPreferences;
-  layerProjects?: [PaintLayers, PaintLayers];
+  layerProjects?: [PaintLayers, PaintLayers];retouch?:PaintLayers;retouchHistory?:LayerHistoryArchive;
   histories?: [LayerHistoryArchive, LayerHistoryArchive];
-  fusionMode?: 'creative' | 'original';
+  fusionMode?: 'creative' | 'original';balance?:number;blend?:'average'|'multiply'|'screen';reliefDepth?:number;
 };
 
 function validStroke(value: unknown): value is Stroke {
   if (!value || typeof value !== 'object') return false;
   const { color, width, eraser, points, tool, solid, style, opacity, smoothing, tolerance } = value as Record<string, unknown>;
-  return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&
+  return validExtras(value as Record<string,unknown>)&&typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&
     typeof width === 'number' && Number.isFinite(width) && width > 0 && width <= 512 &&
     (style === undefined || isStyle(style)) && (opacity === undefined || inRange(opacity,.05,1)) &&
     (smoothing === undefined || inRange(smoothing,0,.85)) && (tolerance === undefined || inRange(tolerance,0,100)) &&
     typeof eraser === 'boolean' && (solid === undefined || typeof solid === 'boolean') &&
-    (tool === undefined || ['brush', 'eraser', 'line', 'rectangle', 'ellipse', 'triangle', 'fill'].includes(String(tool))) &&
+    (tool === undefined || ['brush', 'eraser', 'line', 'rectangle', 'ellipse', 'triangle', 'fill','gradient','smudge','blend'].includes(String(tool))) &&
     Array.isArray(points) && points.length > 0 &&
     points.every((point: unknown) => {
       if (!point || typeof point !== 'object') return false;
@@ -53,7 +57,7 @@ function validLayerProject(value: unknown): value is PaintLayers {
     if (!layer || typeof layer!=='object' || typeof layer.id!=='string' || !layer.id || ids.has(layer.id) ||
         typeof layer.name!=='string' || layer.name.length>64 || typeof layer.visible!=='boolean' ||
         typeof layer.locked!=='boolean' || !inRange(layer.opacity,0,1) ||
-        !Array.isArray(layer.strokes) || !layer.strokes.every(validOperation)) return false;
+        (layer.blend!==undefined&&!['source-over','multiply','screen','overlay'].includes(layer.blend))||!Array.isArray(layer.strokes) || !layer.strokes.every(validOperation)) return false;
     ids.add(layer.id);
   }
   return ids.has(active);
@@ -74,16 +78,17 @@ function validHistory(value:unknown): value is LayerHistoryArchive {
 export function decodePaintingDraft(raw: string): PaintingDraft {
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== 'object') throw new Error('Borrador de pintura inválido.');
-  const { version, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects, histories } = value as Record<string, unknown>;
-  if (version !== 1 || typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
+  const { version, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects, histories,balance,blend,reliefDepth,retouch,retouchHistory } = value as Record<string, unknown>;
+  if ((balance!==undefined&&!inRange(balance,.1,.9))||(blend!==undefined&&!['average','multiply','screen'].includes(String(blend)))||(reliefDepth!==undefined&&!inRange(reliefDepth,.25,2))||version !== 1 || typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
     (provenance !== undefined && typeof provenance !== 'boolean') ||
     (fusionMode !== undefined && fusionMode !== 'creative' && fusionMode !== 'original') ||
     (preferences !== undefined && !validPreferences(preferences)) ||
+    (retouch!==undefined&&!validLayerProject(retouch))||(retouchHistory!==undefined&&!validHistory(retouchHistory))||
     (histories !== undefined && (!Array.isArray(histories)||histories.length!==2||!histories.every(validHistory))) ||
     (layerProjects !== undefined && (!Array.isArray(layerProjects) || layerProjects.length!==2 || !layerProjects.every(validLayerProject))) ||
     !Array.isArray(canvases) || canvases.length !== 2 ||
     !canvases.every(canvas => Array.isArray(canvas) && canvas.every(validOperation))) {
     throw new Error('Borrador de pintura inválido.');
   }
-  return { version, canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
+  return { version,...(retouch?{retouch:retouch as PaintLayers}:{}),...(retouchHistory?{retouchHistory:retouchHistory as LayerHistoryArchive}:{}), ...(typeof balance==="number"?{balance}:{}), ...(blend?{blend:blend as PaintingDraft["blend"]}:{}), ...(typeof reliefDepth==="number"?{reliefDepth}:{}), canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
 }

@@ -1,6 +1,6 @@
 import type { Surface } from './mesh.ts';
 
-export function paintingRelief(pixels: Uint8ClampedArray, width: number, depth: number): Surface & { colors: number[] } {
+export function paintingRelief(pixels: Uint8ClampedArray, width: number, depth: number, heightScale=1): Surface & { colors: number[] } {
   const positions: number[] = [], indices: number[] = [], colors: number[] = [];
   const base = [222,203,177];
   const size = 3 / Math.max(width - 1, depth - 1);
@@ -8,7 +8,7 @@ export function paintingRelief(pixels: Uint8ClampedArray, width: number, depth: 
     const i = (z * width + x) * 4;
     const alpha = pixels[i + 3] / 255;
     const brightness = (pixels[i] * .2126 + pixels[i + 1] * .7152 + pixels[i + 2] * .0722) / 255;
-    positions.push((x - (width - 1) / 2) * size, .12 + alpha * (.075 + (1 - brightness) * .245), (z - (depth - 1) / 2) * size);
+    positions.push((x - (width - 1) / 2) * size, .12 + alpha * (.075 + (1 - brightness) * .245)*heightScale, (z - (depth - 1) / 2) * size);
     colors.push(...base.map((color, channel) => Math.round(color * (1 - alpha) + pixels[i + channel] * alpha)));
     if (x < width - 1 && z < depth - 1) {
       const a = z * width + x, b = a + 1, c = a + width, d = c + 1;
@@ -35,3 +35,4 @@ export function paintingRelief(pixels: Uint8ClampedArray, width: number, depth: 
   }
   return { positions, indices, colors };
 }
+

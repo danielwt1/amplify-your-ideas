@@ -1,11 +1,11 @@
 import type { Painting } from './painting.ts';
 import { contains, corners, decodeBlock, encodeBlock, fitPlacement, originalPlacement, regionBetween, type PixelBlock, type Placement, type Rect, type RegionEdit } from './paint-region.ts';
 
-type Selection={author:number;layer:string;source:Rect;placement:Placement;image:ImageData;paste?:PixelBlock};
-type Gesture={pointer:number;author:number;start:{x:number;y:number};prior?:Selection;placement?:Placement};
+type Selection={author:number;layer:string;source:Rect;placement:Placement;image:ImageData;paste?:PixelBlock;mask?:{x:number;y:number}[]};
+type Gesture={pointer:number;author:number;start:{x:number;y:number};prior?:Selection;placement?:Placement;path?:{x:number;y:number}[]};
 const get=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 export function mountPaintSelection(paintings:Painting[],active:()=>number,isSelecting:()=>boolean,onCommit:()=>void,status:(text:string)=>void) {
-  const panel=get('paint-selection-options'), scale=get<HTMLInputElement>('paint-region-scale'),angle=get<HTMLInputElement>('paint-region-angle');
+  const kind=get<HTMLSelectElement>('paint-region-kind');const panel=get('paint-selection-options'), scale=get<HTMLInputElement>('paint-region-scale'),angle=get<HTMLInputElement>('paint-region-angle');
   const button=(id:string)=>get<HTMLButtonElement>(id);
   const clipboard:({source:Rect;block:PixelBlock}|undefined)[]=[undefined,undefined];
   const overlays=paintings.map(p=>{
@@ -14,6 +14,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
     p.canvas.parentElement!.append(canvas);return canvas;
   });
   let selection:Selection|undefined,gesture:Gesture|undefined,marquee:Rect|undefined;
+  kind.onchange=()=>clear();
   function valid() {
     return selection && selection.author===active() && selection.layer===paintings[active()].exportLayers().active && paintings[active()].editable;
   }
@@ -28,6 +29,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
       const s=selection?.author===index?selection:undefined;
       const r=gesture?.author===index&&marquee?marquee:undefined;
       if(!isSelecting()||(!s&&!r))return;
+      if(gesture?.author===index&&gesture.path?.length){const pts=gesture.path;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);for(const p of pts.slice(1))ctx.lineTo(p.x,p.y);ctx.strokeStyle='#24594b';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.stroke();ctx.setLineDash([]);return;}
       const rect=r??s!.source,placement=r?originalPlacement(rect):s!.placement;
       if(s&&!r&&transformed(s)) {
         const temp=document.createElement('canvas');temp.width=s.image.width;temp.height=s.image.height;
@@ -66,7 +68,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
       const p=point(canvas,event);
       const s=valid()?selection:undefined;
       const moving=s&&contains(s.source,s.placement,p);
-      gesture={pointer:event.pointerId,author:index,start:p,prior:s,placement:moving?{...s.placement}:undefined};
+      gesture={pointer:event.pointerId,author:index,start:p,prior:s,placement:moving?{...s.placement}:undefined,...(!moving&&kind.value==="lasso"?{path:[p]}:{})};
       if(!moving) {selection=undefined;marquee={x:p.x,y:p.y,width:0,height:0};}
       canvas.setPointerCapture(event.pointerId);draw();
     });
@@ -76,7 +78,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
       if(gesture.placement&&selection) {
         const q=gesture.placement;
         selection={...selection,placement:fitPlacement(selection.source,{...q,x:q.x+p.x-gesture.start.x,y:q.y+p.y-gesture.start.y})};
-      } else marquee=regionBetween(gesture.start,p);
+      } else {marquee=regionBetween(gesture.start,p);if(gesture.path&&gesture.path.length<4095)gesture.path.push(p);}
       sync();
     });
     function finish(event:PointerEvent) {
@@ -84,10 +86,14 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
       const g=gesture;gesture=undefined;
       if(event.type!=='pointerup') {selection=g.prior;marquee=undefined;sync();return;}
       if(!g.placement) {
-        const source=regionBetween(g.start,point(canvas,event));
+        const end=point(canvas,event);
+        const path=g.path?[...g.path,end]:undefined;
+        const source=path?regionBetween({x:Math.min(...path.map(p=>p.x)),y:Math.min(...path.map(p=>p.y))},{x:Math.max(...path.map(p=>p.x)),y:Math.max(...path.map(p=>p.y))}):regionBetween(g.start,end);
+        const mask=path&&path.length>=3?path.map(p=>({x:p.x-source.x,y:p.y-source.y})):undefined;
         if(source.width>1&&source.height>1) {
-          const image=painting.readRegion(source);
-          if(image.data.some((v,i)=>i%4===3&&v!==0))selection={author:index,layer:painting.exportLayers().active,source,placement:originalPlacement(source),image};
+          let image=painting.readRegion(source);
+          if(mask){const c=document.createElement('canvas');c.width=source.width;c.height=source.height;const ctx=c.getContext('2d')!;ctx.putImageData(image,0,0);ctx.globalCompositeOperation='destination-in';ctx.beginPath();ctx.moveTo(mask[0].x,mask[0].y);for(const p of mask.slice(1))ctx.lineTo(p.x,p.y);ctx.closePath();ctx.fill();image=ctx.getImageData(0,0,c.width,c.height);}
+          if(image.data.some((v,i)=>i%4===3&&v!==0))selection={author:index,layer:painting.exportLayers().active,source,placement:originalPlacement(source),image,...(mask?{mask}:{})};
           else status('La región seleccionada no contiene material en la capa activa.');
         }
       }
@@ -111,7 +117,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
     let placement=s.placement;
     if(duplicate&&!transformed(s))placement=fitPlacement(s.source,{...placement,x:placement.x+Math.max(12,s.source.width*.25),y:placement.y+Math.max(12,s.source.height*.25)});
     if(!duplicate&&!transformed(s))return;
-    const edit:RegionEdit={tool:'region',source:s.source,placement,mode:s.paste?'paste':duplicate?'duplicate':'move',...(s.paste?{pixels:s.paste}:{})};
+    const edit:RegionEdit={tool:'region',source:s.source,placement,mode:s.paste?'paste':duplicate?'duplicate':'move',...(s.paste?{pixels:s.paste}:{}),...(s.mask?{mask:s.mask}:{})};
     if(paintings[s.author].applyRegion(edit)) {clear();onCommit();}
   }
   function copy() {
@@ -133,3 +139,4 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
   button('paint-region-cancel').onclick=clear;
   return {clear,sync,draw,copy,paste,apply,hasSelection:()=>Boolean(valid()),hasClipboard:()=>Boolean(clipboard[active()])};
 }
+

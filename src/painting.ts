@@ -1,13 +1,15 @@
+import { blendPigment } from './paint-pigment.ts';
+import { mirrored,type Symmetry } from './paint-color.ts';
 import { MASK_SIZE, type Mask } from './geometry.ts';
 import { colorAt, fillRegion } from './paint-fill.ts';
 import { decodeBlock, type Rect, type RegionEdit } from './paint-region.ts';
 import { LayerHistory, layerLimit, moveLayer, newLayer, type LayerHistoryArchive, type PaintLayer, type PaintLayers } from './paint-layers.ts';
 
 type Point = Readonly<{ x: number; y: number; pressure?: number }>;
-export type BrushStyle = "round" | "soft" | "pencil" | "marker";
-const shapeTools = ['line', 'rectangle', 'ellipse', 'triangle'] as const;
-export type PaintTool = 'brush' | 'eraser' | 'fill' | 'sample' | 'pan' | 'select' | (typeof shapeTools)[number];
-type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan' | 'select'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number }>;
+export type BrushStyle = "round" | "soft" | "pencil" | "marker" | "watercolor" | "oil" | "charcoal" | "airbrush" | "pastel" | "ink";
+const shapeTools = ['line', 'rectangle', 'ellipse', 'triangle', 'gradient'] as const;
+export type PaintTool = 'brush' | 'eraser' | 'smudge' | 'blend' | 'fill' | 'sample' | 'pan' | 'select' | (typeof shapeTools)[number];
+type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan' | 'select'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number; secondary?:string; gradient?:'linear'|'radial'; symmetry?:Symmetry; hardness?:number; flow?:number; texture?:number }>;
 type PaintControls = Omit<Brush, 'tool'> & { tool: PaintTool };
 export type Stroke = Brush & { points: Point[] };
 export type PaintOperation = Stroke | RegionEdit;
@@ -60,9 +62,10 @@ export class Painting {
       }
       canvas.setPointerCapture(event.pointerId);
       const before = this.context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      const ink = !this.isShape(stroke) && stroke.style ? this.prepareInk() : undefined;
+      const ink = !this.isShape(stroke) && !this.isPigment(stroke) && stroke.style ? this.prepareInk() : undefined;
       this.active = { pointer: event.pointerId, stroke, before, ink };
       if (ink) { this.stamp(ink, stroke, point); this.previewInk(stroke, before); }
+      else if(this.isPigment(stroke))this.pigment(stroke,point);
       else if (!this.isShape(stroke)) this.mark(stroke, point, point);
       this.compositeLayers();
     });
@@ -83,6 +86,7 @@ export class Painting {
         const smooth = stroke.smoothing ?? 0;
         const point = { ...raw, x: raw.x * (1 - smooth) + last.x * smooth, y: raw.y * (1 - smooth) + last.y * smooth };
         if (ink) this.inkSegment(ink, stroke, last, point);
+        else if(this.isPigment(stroke))this.pigment(stroke,point);
         else this.mark(stroke, last, point);
         stroke.points.push(point);
       }
@@ -156,7 +160,13 @@ export class Painting {
     this.rebuild();
   }
 
-  changeLayer(id: string, patch: Partial<Pick<PaintLayer,'name'|'opacity'|'visible'|'locked'>>) {
+  duplicateLayer(){
+    if(this.active||this.state.layers.length>=layerLimit)return;
+    const layer={...this.layer,id:crypto.randomUUID(),name:(this.layer.name+' copia').slice(0,64),strokes:[...this.layer.strokes]};
+    const layers=[...this.state.layers],index=layers.findIndex(l=>l.id===this.state.active);layers.splice(index+1,0,layer);
+    this.history.record({active:layer.id,layers});this.rebuild();
+  }
+  changeLayer(id: string, patch: Partial<Pick<PaintLayer,'name'|'opacity'|'visible'|'locked'|'blend'>>) {
     if (this.active) return;
     const target=this.state.layers.find(layer=>layer.id===id);
     if (!target || Object.entries(patch).every(([key,value])=>target[key as keyof PaintLayer]===value)) return;
@@ -201,7 +211,7 @@ export class Painting {
     ctx.save();
     for (const layer of this.state.layers) {
       if (!layer.visible) continue;
-      ctx.globalAlpha=layer.opacity;
+      ctx.globalAlpha=layer.opacity;ctx.globalCompositeOperation=layer.blend??"source-over";
       ctx.drawImage(this.frame(layer.id),0,0);
     }
     ctx.restore();
@@ -222,25 +232,35 @@ export class Painting {
   }
 
   private drawRegion(edit: RegionEdit) {
-    const {source,placement,mode}=edit;
+    const {source,placement,mode,mask}=edit;
     const image=mode==='paste' && edit.pixels
       ? new ImageData(new Uint8ClampedArray(decodeBlock(edit.pixels)),source.width,source.height)
       : this.readRegion(source);
     const block=document.createElement('canvas');
     block.width=source.width;block.height=source.height;
-    block.getContext('2d')!.putImageData(image,0,0);
+    const bc=block.getContext('2d')!;bc.putImageData(image,0,0);
+    const path=(ctx:CanvasRenderingContext2D,dx=0,dy=0)=>{ctx.beginPath();ctx.moveTo(mask![0].x+dx,mask![0].y+dy);for(const point of mask!.slice(1))ctx.lineTo(point.x+dx,point.y+dy);ctx.closePath();};
+    if(mask&&mode!=='paste'){bc.globalCompositeOperation='destination-in';path(bc);bc.fill();bc.globalCompositeOperation='source-over';}
     const ctx=this.context;
     ctx.save();
     ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
-    if(mode==='move')ctx.clearRect(source.x,source.y,source.width,source.height);
+    if(mode==='move'){if(mask){ctx.save();path(ctx,source.x,source.y);ctx.clip();ctx.clearRect(source.x,source.y,source.width,source.height);ctx.restore();}else ctx.clearRect(source.x,source.y,source.width,source.height);}
     ctx.translate(placement.x,placement.y);ctx.rotate(placement.angle*Math.PI/180);ctx.scale(placement.scale,placement.scale);
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
     ctx.drawImage(block,-source.width/2,-source.height/2);
     ctx.restore();
   }
 
+  private isPigment(stroke:Stroke){return stroke.tool==='smudge'||stroke.tool==='blend';}
+  private pigment(stroke:Stroke,p:Point){
+    const radius=Math.max(1,stroke.width/2),pad=Math.ceil(radius*1.6),x=Math.max(0,Math.floor(p.x-pad)),y=Math.max(0,Math.floor(p.y-pad)),r=Math.min(CANVAS_SIZE,Math.ceil(p.x+pad)),b=Math.min(CANVAS_SIZE,Math.ceil(p.y+pad));
+    if(r<=x||b<=y)return;const image=this.context.getImageData(x,y,r-x,b-y);
+    blendPigment(image.data,image.width,image.height,p.x-x,p.y-y,radius,stroke.opacity??1,stroke.tool==='blend'?'blend':'smudge');
+    this.context.putImageData(image,x,y);
+  }
   private drawStroke(stroke: PaintOperation): void {
     if (stroke.tool==='region') { this.drawRegion(stroke); return; }
+    if(this.isPigment(stroke)){for(const p of stroke.points)this.pigment(stroke,p);return;}
     if (stroke.tool === 'fill') { this.fill(stroke); return; }
     if (this.isShape(stroke)) { this.drawShape(stroke); return; }
     if (stroke.style) {
@@ -292,6 +312,10 @@ export class Painting {
     ctx.globalAlpha = stroke.opacity ?? 1;
     ctx.strokeStyle = ctx.fillStyle = stroke.color;
     ctx.lineWidth = stroke.width;
+    if(stroke.tool==='gradient'){
+      const g=stroke.gradient==='radial'?ctx.createRadialGradient(x,y,0,x,y,Math.hypot(dx,dy)):ctx.createLinearGradient(x,y,end.x,end.y);
+      g.addColorStop(0,stroke.color);g.addColorStop(1,stroke.secondary??'#ffffff');ctx.fillStyle=g;ctx.fillRect(0,0,CANVAS_SIZE,CANVAS_SIZE);ctx.globalAlpha=1;return;
+    }
     ctx.lineJoin = ctx.lineCap = 'round';
     ctx.beginPath();
     switch (stroke.tool) {
@@ -338,22 +362,41 @@ export class Painting {
   }
 
   private stamp(ctx: CanvasRenderingContext2D, brush: Brush, point: Point): void {
+    for(const p of mirrored(point,brush.symmetry??'none'))this.stampOne(ctx,brush,p);
+  }
+  private stampOne(ctx: CanvasRenderingContext2D, brush: Brush, point: Point): void {
     const style = brush.style ?? 'round';
     const pressure = point.pressure === undefined ? 1 : .2 + .8 * point.pressure;
     const radius = Math.max(.5, brush.width * pressure / 2 * (style === 'pencil' ? .3 : 1));
     ctx.save();
     ctx.translate(point.x, point.y);
+    ctx.globalAlpha=brush.flow??1;
+    const texture=brush.texture??.5;
+    if(style==='charcoal'||style==='pastel'||style==='oil'){
+      // Position-derived deterministic scatter: replay never uses random state.
+      const seed=Math.round(point.x*97+point.y*131);
+      ctx.fillStyle=brush.color;
+      const count=style==='oil'?14:Math.round(16+texture*40);
+      for(let i=0;i<count;i++){
+        const u=(Math.sin(seed+i*12.9898)*43758.5453)%1, v=(Math.sin(seed+i*78.233+17)*29613.71)%1;
+        const angle=u*Math.PI*2,r=radius*Math.sqrt(Math.abs(v));
+        ctx.globalAlpha=(brush.flow??1)*(style==='oil'?.84:style==='charcoal'?.45:.68);
+        ctx.beginPath();ctx.ellipse(Math.cos(angle)*r,Math.sin(angle)*r,Math.max(.4,radius*(style==='oil'?.32:.1)),Math.max(.35,radius*(style==='oil'?.12:.055)),style==='oil'?.5:angle,0,Math.PI*2);ctx.fill();
+      }
+      ctx.restore();return;
+    }
     ctx.beginPath();
     if (style === 'marker') {
       ctx.rotate(-Math.PI / 5);
       ctx.rect(-radius, -radius * .35, radius * 2, radius * .7);
+    } else if(style==='ink'){ctx.ellipse(0,0,radius,radius*.24,-.6,0,Math.PI*2);
     } else {
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
     }
-    if (style === 'soft') {
+    if (style === 'soft' || style==='watercolor' || style==='airbrush') {
       const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-      gradient.addColorStop(0, brush.color);
-      gradient.addColorStop(.45, brush.color + '99');
+      gradient.addColorStop(0, brush.color + (style==='watercolor'?'88':'ff'));
+      gradient.addColorStop(Math.min(.95,Math.max(.05,style==='airbrush'?.15:style==='watercolor'?.65:(brush.hardness??.45))), brush.color + (style==='watercolor'?'44':'99'));
       gradient.addColorStop(1, brush.color + '00');
       ctx.fillStyle = gradient;
     } else {
