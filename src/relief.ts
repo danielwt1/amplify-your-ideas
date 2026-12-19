@@ -12,7 +12,7 @@ export function createRelief(host: HTMLElement) {
     },
     frame: viewer.frame,
     zoom: viewer.zoom,
-    update(painting: HTMLCanvasElement, frame: boolean, rounded: boolean,depth=1) {
+    update(painting: HTMLCanvasElement, frame: boolean, rounded: boolean,depth=1,profile:"dark"|"light"|"flat"="dark") {
       const sample = document.createElement('canvas');
       sample.width = sample.height = rounded ? 164 : 128;
       const context = sample.getContext('2d', { willReadFrequently: true });
@@ -20,7 +20,7 @@ export function createRelief(host: HTMLElement) {
       context.imageSmoothingQuality = 'high';
       context.drawImage(painting, 0, 0, sample.width, sample.height);
       const pixels = context.getImageData(0, 0, sample.width, sample.height).data;
-      const surface = paintingRelief(pixels, sample.width, sample.height,depth);
+      const surface = paintingRelief(pixels, sample.width, sample.height,depth,profile);
       last=surface;viewer.showSurface(surface, surface.colors, true);
       if (frame) viewer.frame();
     },

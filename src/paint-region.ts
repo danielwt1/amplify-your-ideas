@@ -1,6 +1,6 @@
 export const paintSize=512;
 export type Rect={x:number;y:number;width:number;height:number};
-export type Placement={x:number;y:number;scale:number;angle:number};
+export type Placement={x:number;y:number;scale:number;angle:number;stretch?:number;shear?:number;flipX?:boolean;flipY?:boolean};
 export type PixelBlock={width:number;height:number;encoding:'raw'|'runs';data:string};
 export type RegionEdit={tool:'region';source:Rect;placement:Placement;mode:'move'|'duplicate'|'paste';pixels?:PixelBlock;mask?:{x:number;y:number}[]};
 
@@ -14,23 +14,26 @@ export function regionBetween(a:{x:number;y:number},b:{x:number;y:number}):Rect 
 export function originalPlacement(rect:Rect):Placement {
   return {x:rect.x+rect.width/2,y:rect.y+rect.height/2,scale:1,angle:0};
 }
-export function fitPlacement(rect:Rect,p:Placement):Placement {
-  const angle=Math.max(-180,Math.min(180,p.angle));
-  const rad=angle*Math.PI/180;
-  const w=Math.abs(Math.cos(rad))*rect.width+Math.abs(Math.sin(rad))*rect.height;
-  const h=Math.abs(Math.sin(rad))*rect.width+Math.abs(Math.cos(rad))*rect.height;
-  const scale=Math.min(Math.max(.25,p.scale),2,paintSize/w,paintSize/h);
-  return {angle,scale,x:Math.min(paintSize-w*scale/2,Math.max(w*scale/2,p.x)),
-    y:Math.min(paintSize-h*scale/2,Math.max(h*scale/2,p.y))};
-}
-export function contains(rect:Rect,p:Placement,point:{x:number;y:number}):boolean {
-  const angle=-p.angle*Math.PI/180,dx=point.x-p.x,dy=point.y-p.y;
-  return Math.abs(Math.cos(angle)*dx-Math.sin(angle)*dy)<=rect.width*p.scale/2 &&
-    Math.abs(Math.sin(angle)*dx+Math.cos(angle)*dy)<=rect.height*p.scale/2;
+/** Affine transform shared by preview, hit testing and replay. */
+export function placementMatrix(p:Placement):[number,number,number,number,number,number] {
+  const r=p.angle*Math.PI/180,c=Math.cos(r),s=Math.sin(r);
+  const x=p.scale*(p.stretch??1)*(p.flipX?-1:1),y=p.scale*(p.flipY?-1:1),k=p.shear??0;
+  return [c*x,s*x,(c*k-s)*y,(s*k+c)*y,p.x,p.y];
 }
 export function corners(rect:Rect,p:Placement) {
-  const rad=p.angle*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);
-  return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>({x:p.x+(x*rect.width*c-y*rect.height*s)*p.scale/2,y:p.y+(x*rect.width*s+y*rect.height*c)*p.scale/2}));
+  const [a,b,c,d,x,y]=placementMatrix(p);
+  return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>({x:x+(a*u*rect.width+c*v*rect.height)/2,y:y+(b*u*rect.width+d*v*rect.height)/2}));
+}
+export function fitPlacement(rect:Rect,p:Placement):Placement {
+  const angle=Math.max(-180,Math.min(180,p.angle)),q={...p,angle,scale:1};
+  const [a,b,c,d]=placementMatrix(q);
+  const w=Math.abs(a)*rect.width+Math.abs(c)*rect.height,h=Math.abs(b)*rect.width+Math.abs(d)*rect.height;
+  const scale=Math.min(Math.max(.25,p.scale),2,paintSize/w,paintSize/h);
+  return {...p,angle,scale,x:Math.min(paintSize-w*scale/2,Math.max(w*scale/2,p.x)),y:Math.min(paintSize-h*scale/2,Math.max(h*scale/2,p.y))};
+}
+export function contains(rect:Rect,p:Placement,point:{x:number;y:number}):boolean {
+  const [a,b,c,d,x,y]=placementMatrix(p),det=a*d-b*c,dx=point.x-x,dy=point.y-y;
+  return Math.abs((d*dx-c*dy)/det)<=rect.width/2 && Math.abs((-b*dx+a*dy)/det)<=rect.height/2;
 }
 function base64(bytes:Uint8Array|Uint8ClampedArray) {
   let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(str);
@@ -67,6 +70,9 @@ export function validRegionEdit(value:unknown):value is RegionEdit {
   if(e.tool!=='region'||!['move','duplicate','paste'].includes(e.mode)||!r||!p||
     !integer(r.x,0,511)||!integer(r.y,0,511)||!integer(r.width,1,512-r.x)||!integer(r.height,1,512-r.y)||
     ![p.x,p.y,p.angle,p.scale].every(Number.isFinite)||p.scale<=0||p.scale>2||p.x<0||p.x>512||p.y<0||p.y>512||Math.abs(p.angle)>180)return false;
+  if((p.stretch!==undefined&&(!Number.isFinite(p.stretch)||p.stretch<.5||p.stretch>2))||
+    (p.shear!==undefined&&(!Number.isFinite(p.shear)||Math.abs(p.shear)>.75))||
+    (p.flipX!==undefined&&typeof p.flipX!=='boolean')||(p.flipY!==undefined&&typeof p.flipY!=='boolean'))return false;
   if(e.mask!==undefined&&(!Array.isArray(e.mask)||e.mask.length<3||e.mask.length>4096||e.mask.some(v=>!v||!Number.isFinite(v.x)||!Number.isFinite(v.y)||v.x<0||v.y<0||v.x>r.width||v.y>r.height)))return false;
   const fit=fitPlacement(r,p);
   if(Math.abs(fit.x-p.x)>.0001||Math.abs(fit.y-p.y)>.0001||Math.abs(fit.scale-p.scale)>.0001)return false;

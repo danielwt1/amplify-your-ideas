@@ -1,4 +1,4 @@
-import { chooseContact, placeContact } from './fusion-placement.ts';
+import { contactCandidates, placeContact, type Placement } from './fusion-placement.ts';
 import { source as sourceTag } from './provenance.ts';
 import { occupiedBounds } from './assembly.ts';
 import { groupField } from './source-field.ts';
@@ -101,7 +101,17 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
     if(!cells.includes(1)) throw new Error('Un aporte pierde demasiado detalle en la rejilla de fusión.');
     return {...grid,cells};
   });
-  const placement=chooseContact(centered[0],centered[1]);
+  // Best contact is often valid, but a thin or multi-piece source may
+  // connect along another axis. Try the remaining ranked candidates only
+  // on failure, without changing source material or extending bridges.
+  const candidates=contactCandidates(centered[0],centered[1]);
+  let failure:unknown;
+  for(const placement of candidates){
+    try{return finishPlacement(placement);}
+    catch(error){failure??=error;}
+  }
+  throw failure??new Error('No se encontró una unión válida.');
+  function finishPlacement(placement:Placement){
   const {volumes:[a,b],offset}=placeContact(centered[0],centered[1],placement,4);
   let volume: Volume={width:a.width,height:a.height,depth:a.depth,cells:new Uint8Array(a.cells.length)};
   let provenance = new Uint8Array(volume.cells.length);
@@ -185,5 +195,6 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   const removed=sourceCounts[0]+sourceCounts[1]-contributionA-contributionB-2*shared;
   if(removed!==0) throw new Error('La fusión perdió material durante el montaje.');
   return {volume,provenance,surface,pitch,origin,reference,referenceTags,referenceRoots,refinedEdges:roots.size,rootResidual:roots.size?{before:residualBefore/roots.size,after:residualAfter/roots.size}:undefined,components,added,removed,connectors,contributionA,contributionB,shared,placement,sourceCounts,scales,analyticCount:sources.reduce((n,s)=>n+s.analyticCount,0),seamWidth:k};
+  }
 }
 

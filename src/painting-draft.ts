@@ -26,7 +26,7 @@ export type PaintingDraft = {
   preferences?: PaintPreferences;
   layerProjects?: [PaintLayers, PaintLayers];retouch?:PaintLayers;retouchHistory?:LayerHistoryArchive;
   histories?: [LayerHistoryArchive, LayerHistoryArchive];
-  fusionMode?: 'creative' | 'original';balance?:number;blend?:'average'|'multiply'|'screen';reliefDepth?:number;
+  fusionMode?: 'creative' | 'original';balance?:number;blend?:'average'|'multiply'|'screen';reliefDepth?:number;reliefProfile?:"dark"|"light"|"flat";reliefSmooth?:boolean;
 };
 
 function validStroke(value: unknown): value is Stroke {
@@ -37,8 +37,9 @@ function validStroke(value: unknown): value is Stroke {
     (style === undefined || isStyle(style)) && (opacity === undefined || inRange(opacity,.05,1)) &&
     (smoothing === undefined || inRange(smoothing,0,.85)) && (tolerance === undefined || inRange(tolerance,0,100)) &&
     typeof eraser === 'boolean' && (solid === undefined || typeof solid === 'boolean') &&
-    (tool === undefined || ['brush', 'eraser', 'line', 'rectangle', 'ellipse', 'triangle', 'fill','gradient','smudge','blend'].includes(String(tool))) &&
-    Array.isArray(points) && points.length > 0 &&
+    (tool === undefined || ['brush', 'eraser', 'line', 'rectangle', 'ellipse', 'triangle', 'fill','gradient','smudge','blend','pen','clone'].includes(String(tool))) &&
+    Array.isArray(points) && points.length > 0 && (tool!=='pen'||points.length===4) &&
+    (tool!=='clone'||(()=>{const a=(value as Stroke).cloneAnchor;return !!a&&inRange(a.x,0,512)&&inRange(a.y,0,512);})()) &&
     points.every((point: unknown) => {
       if (!point || typeof point !== 'object') return false;
       const { x, y, pressure } = point as Record<string, unknown>;
@@ -78,8 +79,8 @@ function validHistory(value:unknown): value is LayerHistoryArchive {
 export function decodePaintingDraft(raw: string): PaintingDraft {
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== 'object') throw new Error('Borrador de pintura inválido.');
-  const { version, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects, histories,balance,blend,reliefDepth,retouch,retouchHistory } = value as Record<string, unknown>;
-  if ((balance!==undefined&&!inRange(balance,.1,.9))||(blend!==undefined&&!['average','multiply','screen'].includes(String(blend)))||(reliefDepth!==undefined&&!inRange(reliefDepth,.25,2))||version !== 1 || typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
+  const { version, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects, histories,balance,blend,reliefDepth,reliefProfile,reliefSmooth,retouch,retouchHistory } = value as Record<string, unknown>;
+  if ((reliefProfile!==undefined&&!["dark","light","flat"].includes(String(reliefProfile)))||(reliefSmooth!==undefined&&typeof reliefSmooth!=="boolean")||(balance!==undefined&&!inRange(balance,.1,.9))||(blend!==undefined&&!['average','multiply','screen'].includes(String(blend)))||(reliefDepth!==undefined&&!inRange(reliefDepth,.25,2))||version !== 1 || typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
     (provenance !== undefined && typeof provenance !== 'boolean') ||
     (fusionMode !== undefined && fusionMode !== 'creative' && fusionMode !== 'original') ||
     (preferences !== undefined && !validPreferences(preferences)) ||
@@ -90,5 +91,5 @@ export function decodePaintingDraft(raw: string): PaintingDraft {
     !canvases.every(canvas => Array.isArray(canvas) && canvas.every(validOperation))) {
     throw new Error('Borrador de pintura inválido.');
   }
-  return { version,...(retouch?{retouch:retouch as PaintLayers}:{}),...(retouchHistory?{retouchHistory:retouchHistory as LayerHistoryArchive}:{}), ...(typeof balance==="number"?{balance}:{}), ...(blend?{blend:blend as PaintingDraft["blend"]}:{}), ...(typeof reliefDepth==="number"?{reliefDepth}:{}), canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
+  return { version,...(reliefProfile?{reliefProfile:reliefProfile as PaintingDraft["reliefProfile"]}:{}),...(typeof reliefSmooth==="boolean"?{reliefSmooth}:{}),...(retouch?{retouch:retouch as PaintLayers}:{}),...(retouchHistory?{retouchHistory:retouchHistory as LayerHistoryArchive}:{}), ...(typeof balance==="number"?{balance}:{}), ...(blend?{blend:blend as PaintingDraft["blend"]}:{}), ...(typeof reliefDepth==="number"?{reliefDepth}:{}), canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
 }

@@ -2,14 +2,14 @@ import { blendPigment } from './paint-pigment.ts';
 import { mirrored,type Symmetry } from './paint-color.ts';
 import { MASK_SIZE, type Mask } from './geometry.ts';
 import { colorAt, fillRegion } from './paint-fill.ts';
-import { decodeBlock, type Rect, type RegionEdit } from './paint-region.ts';
+import { decodeBlock, encodeBlock, placementMatrix, type Rect, type RegionEdit } from './paint-region.ts';
 import { LayerHistory, layerLimit, moveLayer, newLayer, type LayerHistoryArchive, type PaintLayer, type PaintLayers } from './paint-layers.ts';
 
 type Point = Readonly<{ x: number; y: number; pressure?: number }>;
 export type BrushStyle = "round" | "soft" | "pencil" | "marker" | "watercolor" | "oil" | "charcoal" | "airbrush" | "pastel" | "ink";
 const shapeTools = ['line', 'rectangle', 'ellipse', 'triangle', 'gradient'] as const;
-export type PaintTool = 'brush' | 'eraser' | 'smudge' | 'blend' | 'fill' | 'sample' | 'pan' | 'select' | (typeof shapeTools)[number];
-type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan' | 'select'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number; secondary?:string; gradient?:'linear'|'radial'; symmetry?:Symmetry; hardness?:number; flow?:number; texture?:number }>;
+export type PaintTool = 'brush' | 'eraser' | 'pen' | 'clone' | 'smudge' | 'blend' | 'fill' | 'sample' | 'pan' | 'select' | (typeof shapeTools)[number];
+type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan' | 'select'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number; secondary?:string; gradient?:'linear'|'radial'; symmetry?:Symmetry; hardness?:number; flow?:number; texture?:number; cloneAnchor?:Point }>;
 type PaintControls = Omit<Brush, 'tool'> & { tool: PaintTool };
 export type Stroke = Brush & { points: Point[] };
 export type PaintOperation = Stroke | RegionEdit;
@@ -25,9 +25,11 @@ export class Painting {
   private get state() { return this.history.current; }
   private get layer() { return this.state.layers.find(layer=>layer.id===this.state.active)!; }
   private active: { pointer: number; stroke: Stroke; before: ImageData; ink?: CanvasRenderingContext2D } | null = null;
+  private cloneAnchor?:Point;
+  private cloneCanvas=document.createElement('canvas');
   private inkCanvas = document.createElement('canvas');
 
-  constructor(canvas: HTMLCanvasElement, brush: () => PaintControls, onChange: () => void, onSample: (color: string) => void) {
+  constructor(canvas: HTMLCanvasElement, brush: () => PaintControls, onChange: () => void, onSample: (color: string) => void, onSampleClone?:()=>void) {
     this.canvas = canvas;
     canvas.width = canvas.height = CANVAS_SIZE;
     const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -42,7 +44,7 @@ export class Painting {
     canvas.addEventListener('pointerdown', event => {
       if (event.button !== 0 || this.active) return;
       const settings = brush();
-      if (settings.tool === 'pan' || settings.tool === 'select') return;
+      if (settings.tool === 'pan' || settings.tool === 'select' || settings.tool === 'pen') return;
       const point = this.toCanvas(event);
       if (settings.tool === 'sample') {
         const pixel = this.display.getImageData(this.pixel(point.x), this.pixel(point.y), 1, 1);
@@ -51,7 +53,8 @@ export class Painting {
         return;
       }
       if (this.layer.locked || !this.layer.visible) return;
-      const stroke: Stroke = { ...settings, tool: settings.tool, points: [point] };
+      if(settings.tool==='clone'&&(event.altKey||!this.cloneAnchor)){this.cloneAnchor=point;onSampleClone?.();return;}
+      const stroke: Stroke = { ...settings, tool: settings.tool, points: [point],...(settings.tool==='clone'?{cloneAnchor:this.cloneAnchor}: {}) };
       if (stroke.tool === 'fill') {
         if (this.fill(stroke)) {
           this.commit(stroke);
@@ -62,9 +65,10 @@ export class Painting {
       }
       canvas.setPointerCapture(event.pointerId);
       const before = this.context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      const ink = !this.isShape(stroke) && !this.isPigment(stroke) && stroke.style ? this.prepareInk() : undefined;
+      const ink = !this.isShape(stroke) && !this.isPigment(stroke) && stroke.tool!=='clone' && stroke.style ? this.prepareInk() : undefined;
       this.active = { pointer: event.pointerId, stroke, before, ink };
-      if (ink) { this.stamp(ink, stroke, point); this.previewInk(stroke, before); }
+      if(stroke.tool==='clone'){this.prepareClone(before);this.cloneMark(stroke,point,point);}
+      else if (ink) { this.stamp(ink, stroke, point); this.previewInk(stroke, before); }
       else if(this.isPigment(stroke))this.pigment(stroke,point);
       else if (!this.isShape(stroke)) this.mark(stroke, point, point);
       this.compositeLayers();
@@ -85,7 +89,8 @@ export class Painting {
         const last = stroke.points[stroke.points.length - 1];
         const smooth = stroke.smoothing ?? 0;
         const point = { ...raw, x: raw.x * (1 - smooth) + last.x * smooth, y: raw.y * (1 - smooth) + last.y * smooth };
-        if (ink) this.inkSegment(ink, stroke, last, point);
+        if(stroke.tool==='clone')this.cloneMark(stroke,last,point);
+        else if (ink) this.inkSegment(ink, stroke, last, point);
         else if(this.isPigment(stroke))this.pigment(stroke,point);
         else this.mark(stroke, last, point);
         stroke.points.push(point);
@@ -149,7 +154,7 @@ export class Painting {
 
   selectLayer(id: string) {
     if (this.active || !this.state.layers.some(l=>l.id===id)) return;
-    this.history.replace({...this.state,active:id});
+    this.resetClone();this.history.replace({...this.state,active:id});
     this.context=this.frame(id).getContext('2d',{willReadFrequently:true})!;
   }
 
@@ -165,6 +170,20 @@ export class Painting {
     const layer={...this.layer,id:crypto.randomUUID(),name:(this.layer.name+' copia').slice(0,64),strokes:[...this.layer.strokes]};
     const layers=[...this.state.layers],index=layers.findIndex(l=>l.id===this.state.active);layers.splice(index+1,0,layer);
     this.history.record({active:layer.id,layers});this.rebuild();
+  }
+  get canMergeLayer(){
+    const i=this.state.layers.indexOf(this.layer),pair=this.state.layers.slice(i-1,i+1);
+    return !this.active&&i>0&&pair.every(l=>l.visible&&!l.locked&&(!l.blend||l.blend==='source-over'));
+  }
+  mergeLayer(){
+    if(!this.canMergeLayer)return;
+    const i=this.state.layers.indexOf(this.layer),layers=[...this.state.layers],pair=layers.slice(i-1,i+1);
+    const c=document.createElement('canvas');c.width=c.height=CANVAS_SIZE;const ctx=c.getContext('2d')!;
+    for(const l of pair){ctx.globalAlpha=l.opacity;ctx.drawImage(this.frame(l.id),0,0);}
+    const source={x:0,y:0,width:CANVAS_SIZE,height:CANVAS_SIZE};
+    const pixels=encodeBlock(CANVAS_SIZE,CANVAS_SIZE,ctx.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE).data);
+    const layer={...newLayer(pair[0].name),strokes:[{tool:'region',source,placement:{x:256,y:256,scale:1,angle:0},mode:'paste',pixels} as RegionEdit]};
+    layers.splice(i-1,2,layer);this.history.record({active:layer.id,layers});this.rebuild();
   }
   changeLayer(id: string, patch: Partial<Pick<PaintLayer,'name'|'opacity'|'visible'|'locked'|'blend'>>) {
     if (this.active) return;
@@ -245,12 +264,39 @@ export class Painting {
     ctx.save();
     ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
     if(mode==='move'){if(mask){ctx.save();path(ctx,source.x,source.y);ctx.clip();ctx.clearRect(source.x,source.y,source.width,source.height);ctx.restore();}else ctx.clearRect(source.x,source.y,source.width,source.height);}
-    ctx.translate(placement.x,placement.y);ctx.rotate(placement.angle*Math.PI/180);ctx.scale(placement.scale,placement.scale);
+    ctx.transform(...placementMatrix(placement));
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
     ctx.drawImage(block,-source.width/2,-source.height/2);
     ctx.restore();
   }
 
+  resetClone(){this.cloneAnchor=undefined;}
+  private prepareClone(before:ImageData){
+    this.cloneCanvas.width=this.cloneCanvas.height=CANVAS_SIZE;
+    this.cloneCanvas.getContext('2d')!.putImageData(before,0,0);
+  }
+  private cloneMark(stroke:Stroke,from:Point,to:Point){
+    const anchor=stroke.cloneAnchor;if(!anchor)return;
+    const start=stroke.points[0],dx=anchor.x-start.x,dy=anchor.y-start.y;
+    const radius=stroke.width/2,dist=Math.hypot(to.x-from.x,to.y-from.y),n=Math.max(1,Math.min(2048,Math.ceil(dist/Math.max(1,radius*.25))));
+    const ctx=this.context;
+    for(let i=1;i<=n;i++){
+      const x=from.x+(to.x-from.x)*i/n,y=from.y+(to.y-from.y)*i/n;
+      ctx.save();ctx.globalAlpha=stroke.opacity??1;ctx.globalCompositeOperation='source-over';
+      ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.clip();
+      ctx.drawImage(this.cloneCanvas,-dx,-dy);ctx.restore();
+    }
+  }
+  applyCurve(points:Point[],brush:Omit<Brush,'tool'>){
+    if(!this.editable||points.length!==4)return false;
+    const stroke:Stroke={...brush,tool:'pen',points:[...points]};
+    this.drawStroke(stroke);this.commit(stroke);this.compositeLayers();return true;
+  }
+  private curve(stroke:Stroke){
+    const [a,b,c,d]=stroke.points;if(!d)return;
+    const ctx=this.context;ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=stroke.opacity??1;ctx.strokeStyle=stroke.color;ctx.lineWidth=stroke.width;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.bezierCurveTo(b.x,b.y,c.x,c.y,d.x,d.y);ctx.stroke();ctx.restore();
+  }
   private isPigment(stroke:Stroke){return stroke.tool==='smudge'||stroke.tool==='blend';}
   private pigment(stroke:Stroke,p:Point){
     const radius=Math.max(1,stroke.width/2),pad=Math.ceil(radius*1.6),x=Math.max(0,Math.floor(p.x-pad)),y=Math.max(0,Math.floor(p.y-pad)),r=Math.min(CANVAS_SIZE,Math.ceil(p.x+pad)),b=Math.min(CANVAS_SIZE,Math.ceil(p.y+pad));
@@ -260,6 +306,8 @@ export class Painting {
   }
   private drawStroke(stroke: PaintOperation): void {
     if (stroke.tool==='region') { this.drawRegion(stroke); return; }
+    if(stroke.tool==='pen'){this.curve(stroke);return;}
+    if(stroke.tool==='clone'){this.prepareClone(this.context.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE));this.cloneMark(stroke,stroke.points[0],stroke.points[0]);for(let i=1;i<stroke.points.length;i++)this.cloneMark(stroke,stroke.points[i-1],stroke.points[i]);return;}
     if(this.isPigment(stroke)){for(const p of stroke.points)this.pigment(stroke,p);return;}
     if (stroke.tool === 'fill') { this.fill(stroke); return; }
     if (this.isShape(stroke)) { this.drawShape(stroke); return; }
@@ -272,6 +320,31 @@ export class Painting {
     }
     this.mark(stroke, stroke.points[0], stroke.points[0]);
     for (let i = 1; i < stroke.points.length; i++) this.mark(stroke, stroke.points[i - 1], stroke.points[i]);
+  }
+
+  /** Render vector/stamp layers at output resolution; raster-dependent
+   * operations are replayed at their original resolution, then sampled. */
+  renderForExport(size:number):HTMLCanvasElement {
+    if(![512,1024,2048].includes(size))throw Error('Resolución inválida.');
+    if(size===CANVAS_SIZE)return this.canvas;
+    const out=document.createElement('canvas');out.width=out.height=size;const composite=out.getContext('2d')!;
+    const savedContext=this.context,savedInk=this.inkCanvas;
+    const frame=document.createElement('canvas');frame.width=frame.height=size;
+    this.inkCanvas=document.createElement('canvas');this.inkCanvas.width=this.inkCanvas.height=size;
+    const scale=size/CANVAS_SIZE;this.inkCanvas.getContext('2d')!.scale(scale,scale);
+    try {
+      for(const layer of this.state.layers){
+        if(!layer.visible)continue;
+        const raster=layer.strokes.some(s=>s.tool==='region'||s.tool==='fill'||s.tool==='clone'||s.tool==='smudge'||s.tool==='blend');
+        composite.globalAlpha=layer.opacity;composite.globalCompositeOperation=layer.blend??'source-over';
+        composite.imageSmoothingQuality='high';
+        if(raster){composite.drawImage(this.frame(layer.id),0,0,size,size);continue;}
+        const ctx=frame.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,size,size);ctx.scale(scale,scale);
+        this.context=ctx;for(const stroke of layer.strokes)this.drawStroke(stroke);
+        composite.drawImage(frame,0,0);
+      }
+    }finally{this.context=savedContext;this.inkCanvas=savedInk;}
+    return out;
   }
 
   snapshot(): Mask {
@@ -421,7 +494,7 @@ export class Painting {
     this.context.save();
     this.context.globalAlpha = stroke.opacity ?? 1;
     this.context.globalCompositeOperation = stroke.eraser ? 'destination-out' : 'source-over';
-    this.context.drawImage(this.inkCanvas, 0, 0);
+    this.context.drawImage(this.inkCanvas, 0, 0,CANVAS_SIZE,CANVAS_SIZE);
     this.context.restore();
   }
 

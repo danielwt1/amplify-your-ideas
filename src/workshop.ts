@@ -339,10 +339,27 @@ export function startWorkshop() {
     return {indices: surface.indices, positions: surface.positions.map((value, i) => value * pitch + origin[i % 3])};
   }
 
+  function showRecovery(message:string, separated:boolean) {
+    get('fusion-recovery').hidden=false;
+    get('fusion-recovery-reason').textContent=message;
+    get('fusion-recovery-detail').textContent=separated
+      ? 'Vista de los aportes originales, no de una fusión. El STL no está disponible.'
+      : 'El STL no está disponible hasta que la unión sea válida.';
+    status.textContent=message;
+  }
+  function fallbackPreview(mode:string){
+    if (mode==='manual') {
+      viewer.update({entries:composedParts(),selected:null,combined:true,tool:'orbit',radius:.3});
+      viewer.frame();
+    } else viewer.showSeparated(composedParts());
+  }
   function refreshFusion() {
     fusedSurface = undefined;
     syncViewerTools();
     stlButton.disabled = true;
+    get('fusion-recovery').hidden=true;
+    button('fusion-retry-organic').disabled=Boolean(editedFusion)||fusionModeValue()==='organic';
+    button('fusion-retry-manual').disabled=Boolean(editedFusion)||fusionModeValue()==='manual';
     printButton.disabled=true;printReport.hidden=true;
     assembly = undefined;
     sculptSources.disabled = true;
@@ -386,7 +403,7 @@ export function startWorkshop() {
           viewer.update({ entries: composedParts(), selected: null, combined: true, tool: 'orbit', radius: .3 });
           viewer.frame();
           previousFusionInvalid = true;
-          status.textContent = 'Las obras aún están separadas. Ajusta Separación o vuelve a editar los aportes para acercarlos.';
+          showRecovery('Las obras aún están separadas. Ajusta Separación o vuelve a editar los aportes para acercarlos.',true);
           return;
         }
       }
@@ -439,9 +456,9 @@ export function startWorkshop() {
             mode === 'organic' ? 'Fusión orgánica: conserva la escala original y une las formas mediante una transición local. Puedes seguir moldeando la obra.' :
             'Encaje manual listo. Estás viendo una sola malla.';
       } else {
-        status.textContent = editedFusion
+        showRecovery(editedFusion
           ? 'La unión tiene cortes o contactos estrechos. Añade arcilla para conectarla antes de exportar.'
-          : 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje o añade arcilla.';
+          : 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje o añade arcilla.',false);
       }
     } catch (error) {
       if (editingFusion && !editedFusion) {
@@ -452,14 +469,17 @@ export function startWorkshop() {
         editFusion.hidden = false;
         sculptSources.disabled = true; sourceLegend.hidden = true;
       }
-      // A failed artistic synthesis is not a result. Only manual alignment
-      // displays disconnected contributions in the same 3D preview.
-      if (mode === 'manual') viewer.update({ entries: composedParts(), selected: null, combined: true, tool: 'orbit', radius: .3 });
-      else viewer.showSurface();
+      // A failed synthesis must never erase the visible source contributions.
+      // The fallback is explicitly marked; export stays disabled.
+      assembly=undefined;
+      sculptSources.disabled=true;
+      sourceLegend.hidden=true;
+      get('fusion-retention').hidden=true;
+      editFusion.disabled=true;
       previousFusionInvalid = true;
-      viewer.frame();
-      status.textContent = errorText(error, 'No se pudo fusionar la escultura.') +
-        (mode === 'manual' ? '' : ' Los aportes están intactos. Prueba otro balance o modo de fusión.');
+      showRecovery(errorText(error, 'No se pudo fusionar la escultura.') +
+        (mode === 'manual' ? '' : ' Los aportes están intactos. Prueba otro balance o modo de fusión.'),true);
+      fallbackPreview(mode);
     }
   }
 
@@ -573,6 +593,7 @@ export function startWorkshop() {
     syncSelectionControls();
     syncPoseInputs();
     syncViewerTools();
+    if (!combined) get('fusion-recovery').hidden=true;
     if (combined) refreshFusion();
     else if (comparing) {
       const comparison = participants.flatMap(owner => pieces[owner].map(piece => ({participant: owner, piece, offset: owner === 'A' ? -2 : 2})));
@@ -900,6 +921,14 @@ export function startWorkshop() {
   sculptSources.onchange = saveAssemblySettings;
   gap.onchange = roundSculpture.onchange = fusionBalance.onchange = fusionStrength.onchange = changedAssemblySettings;
   fusionMode.onchange = () => { changedAssemblySettings(); viewer.frame(); };
+  button('fusion-retry-organic').onclick=()=>{
+    if(editedFusion)return;
+    fusionMode.value='organic';changedAssemblySettings();viewer.frame();
+  };
+  button('fusion-retry-manual').onclick=()=>{
+    if(editedFusion)return;
+    fusionMode.value='manual';changedAssemblySettings();viewer.frame();
+  };
   fusionBalance.oninput = () => { get('fusion-balance-value').textContent = `${(1+(.5-fusionBalance.valueAsNumber)*.6).toFixed(2)}× / ${(1+(fusionBalance.valueAsNumber-.5)*.6).toFixed(2)}×`; };
   button('zoom-in').onclick = () => viewer.zoom(.8);
   button('zoom-out').onclick = () => viewer.zoom(1.25);

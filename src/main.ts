@@ -1,5 +1,6 @@
 import './style.css';
 import type { Mask } from './geometry.ts';
+import { mountCurve } from './paint-curve.ts';
 import { mountPaintSelection } from './paint-selection.ts';
 import { swatches,validHex,rgbOf,hexOf,hslOf,hexFromHsl,type Symmetry } from './paint-color.ts';
 import { Painting, type BrushStyle, type PaintTool } from './painting.ts';
@@ -66,6 +67,7 @@ function renderLayers() {
   element('paint-layers-owner').textContent='Capas '+(activePainting===0?'A':'B');
   (element('paint-layer-add') as HTMLButtonElement).disabled=project.layers.length>=12;
   (element('paint-layer-delete') as HTMLButtonElement).disabled=project.layers.length===1;
+  (element('paint-layer-merge') as HTMLButtonElement).disabled=!paintings[activePainting].canMergeLayer;
   const index=project.layers.indexOf(active);
   (element('paint-layer-up') as HTMLButtonElement).disabled=index===project.layers.length-1;
   (element('paint-layer-down') as HTMLButtonElement).disabled=index===0;
@@ -74,6 +76,7 @@ function renderLayers() {
 const secondary=element<HTMLInputElement>('paint-secondary'),hexInput=element<HTMLInputElement>('paint-hex'),rgbInput=element<HTMLInputElement>('paint-rgb'),hslInput=element<HTMLInputElement>('paint-hsl');
 const hardness=element<HTMLInputElement>('paint-hardness'),flow=element<HTMLInputElement>('paint-flow'),texture=element<HTMLInputElement>('paint-texture'),symmetry=element<HTMLSelectElement>('paint-symmetry'),gradient=element<HTMLSelectElement>('paint-gradient-kind');
 const balance=element<HTMLInputElement>('paint-balance'),blend=element<HTMLSelectElement>('paint-blend'),reliefDepth=element<HTMLInputElement>('relief-depth');
+const reliefProfile=element<HTMLSelectElement>('relief-profile'),reliefSmooth=element<HTMLInputElement>('relief-smooth');
 let favorites:string[]=[];
 let recentColors = ['#3b4648','#d47858','#2b645b','#303e72','#f6bc68'];
 let zooms = [1,1];
@@ -106,7 +109,7 @@ function updateZoom(index: number, value: number) {
   const x = (node.scrollLeft + node.clientWidth / 2) / old, y = (node.scrollTop + node.clientHeight / 2) / old;
   zooms[index] = Math.min(3, Math.max(1, value));
   canvas.style.width = zooms[index]*100 + '%';
-  region.draw();
+  region.draw();curve.draw();drawGuides();
   node.scrollLeft = x*zooms[index] - node.clientWidth / 2;
   node.scrollTop = y*zooms[index] - node.clientHeight / 2;
   element('paint-zoom-reset').textContent = Math.round(zooms[index]*100) + '%';
@@ -215,10 +218,23 @@ const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
     rememberColor(); renderPalette(); savePaintingDraft();
     selectTool('brush');
     paintStatus.textContent = `Color seleccionado: ${sampled}.`;
-  });
+  },()=>{paintStatus.textContent="Origen de clonación establecido. Pinta para copiar material de la capa activa.";});
 });
 
 const region = mountPaintSelection(paintings,()=>activePainting,()=>paintTool==='select',onPaintingChange,text=>{paintStatus.textContent=text;});
+const symmetryGuides=paintings.map(p=>{const c=document.createElement('canvas');c.width=c.height=512;c.className='selection-overlay';c.setAttribute('aria-hidden','true');p.canvas.parentElement!.append(c);return c;});
+function drawGuides(){
+  symmetryGuides.forEach((c,i)=>{
+    c.style.width=paintings[i].canvas.style.width||'100%';const ctx=c.getContext('2d')!;ctx.clearRect(0,0,512,512);
+    if(i!==activePainting||!['brush','eraser'].includes(paintTool)||symmetry.value==='none')return;
+    ctx.strokeStyle='#24594b88';ctx.lineWidth=1;ctx.setLineDash([5,6]);ctx.beginPath();
+    if(symmetry.value!=='vertical'){ctx.moveTo(256,0);ctx.lineTo(256,512);}
+    if(symmetry.value!=='horizontal'){ctx.moveTo(0,256);ctx.lineTo(512,256);}
+    ctx.stroke();ctx.setLineDash([]);
+  });
+}
+const curve=mountCurve(paintings,()=>activePainting,()=>paintTool==='pen',()=>({color:color.value,width:brushWidth.valueAsNumber,eraser:false,opacity:opacity.valueAsNumber/100}),onPaintingChange);
+element('paint-clone-reset').onclick=()=>{paintings[activePainting].resetClone();paintStatus.textContent='Toca el nuevo origen de clonación.';};
 function savePaintingDraft() {
   try {
     const draft = {
@@ -228,7 +244,7 @@ function savePaintingDraft() {
       mixed: !composition.hidden,
       smooth: smoothPaint.checked,
       fusionMode: paintFusionMode.value,
-      provenance: paintSources.checked, balance:balance.valueAsNumber/100, blend:blend.value, reliefDepth:reliefDepth.valueAsNumber/100,
+      provenance: paintSources.checked, balance:balance.valueAsNumber/100, blend:blend.value, reliefDepth:reliefDepth.valueAsNumber/100,reliefProfile:reliefProfile.value,reliefSmooth:reliefSmooth.checked,
       preferences: { style: brushStyle.value, opacity: opacity.valueAsNumber / 100, smoothing: smoothing.valueAsNumber / 100,
         tolerance: tolerance.valueAsNumber, width: brushWidth.valueAsNumber, color: color.value, recent: recentColors, secondary:secondary.value, favorites, hardness:hardness.valueAsNumber/100,flow:flow.valueAsNumber/100,texture:texture.valueAsNumber/100,symmetry:symmetry.value,gradient:gradient.value },
     };
@@ -244,7 +260,7 @@ function savePaintingDraft() {
 }
 
 function selectPainting(index: number) {
-  if(activePainting!==index) region.clear();
+  if(activePainting!==index) {region.clear();curve.clear();}
   activePainting = index;
   element('paint-zoom-reset').textContent = Math.round(zooms[index]*100)+'%';
   if (focusedPainting) boards.dataset.focus = String(index);
@@ -252,11 +268,11 @@ function selectPainting(index: number) {
     button.setAttribute('aria-pressed', String(i === index));
     paintingBoards[i].classList.toggle('selected', i === index);
   });
-  renderLayers(); region.sync();
+  renderLayers(); region.sync();drawGuides();
 }
 
 function selectTool(tool: PaintTool) {
-  if(paintTool!==tool) region.clear();
+  if(paintTool!==tool) {region.clear();curve.clear();}
   paintTool = tool;
   boards.dataset.tool = tool;
   cursor.hidden = true;
@@ -268,7 +284,7 @@ function selectTool(tool: PaintTool) {
   shapePicker.setAttribute('aria-pressed', String(Boolean(shape)));
   for (const button of paintTools) button.setAttribute('aria-pressed', String(button.dataset.paintTool === tool));
   const closedShape = tool === 'rectangle' || tool === 'ellipse' || tool === 'triangle';
-  element('paint-color-field').hidden = tool === 'smudge'||tool==='blend'||tool === 'eraser' || tool === 'sample' || tool === 'pan' || tool === 'select';
+  element('paint-color-field').hidden = tool === 'smudge'||tool==='blend'||tool==='clone'||tool === 'eraser' || tool === 'sample' || tool === 'pan' || tool === 'select';
   element('paint-width-field').hidden = tool === 'sample' || tool === 'fill' || tool === 'pan' || tool === 'select' || (closedShape && solidShapes.checked);
   element('paint-solid-field').hidden = !closedShape;
   element('paint-gradient-field').hidden=tool!=='gradient';
@@ -279,7 +295,7 @@ function selectTool(tool: PaintTool) {
   element('paint-palette-field').hidden = tool === 'eraser';
   advanced.hidden = tool === 'sample' || tool === 'pan' || tool === 'select';
   if (advanced.hidden) advanced.open = false;
-  region.sync();
+  region.sync();curve.draw();drawGuides();element('paint-clone-options').hidden=tool!=='clone';
 }
 for (const button of paintTools) {
   button.title = button.textContent?.trim() ?? '';
@@ -302,7 +318,8 @@ for(const [input,convert] of [[hexInput,()=>{if(!validHex(hexInput.value))throw 
 }
 element('paint-swap').onclick=()=>{const old=color.value;useColor(secondary.value);secondary.value=old;savePaintingDraft();};
 element('paint-favorite').onclick=()=>{favorites=favorites.includes(color.value)?favorites.filter(c=>c!==color.value):[...favorites,color.value].slice(-24);renderPalette();savePaintingDraft();};
-for(const field of [secondary,hardness,flow,texture,symmetry,gradient])field.onchange=savePaintingDraft;
+for(const field of [secondary,hardness,flow,texture,gradient])field.onchange=savePaintingDraft;
+symmetry.onchange=()=>{drawGuides();savePaintingDraft();};
 element('paint-zoom-in').onclick = () => updateZoom(activePainting,zooms[activePainting]+.25);
 element('paint-zoom-out').onclick = () => updateZoom(activePainting,zooms[activePainting]-.25);
 element('paint-zoom-reset').onclick = () => updateZoom(activePainting,1);
@@ -331,6 +348,7 @@ document.addEventListener('keydown', event => {
     else if (advanced.open) { advanced.open = false; advanced.querySelector('summary')?.focus(); }
     else if (projectMenu.open) { closeProject(); projectMenu.querySelector('summary')?.focus(); }
     else if(paintTool==='select')region.clear();
+    else if(paintTool==='pen')curve.clear();
     return;
   }
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || event.altKey) return;
@@ -375,7 +393,7 @@ for (const board of paintingBoards) {
 solidShapes.onchange = () => selectTool(paintTool);
 
 function showMode(sculpting: boolean) {
-  region.clear(); closeShapes(); closeProject(); advanced.open=false; layersPanel.open=false; cursor.hidden = true;
+  region.clear();curve.clear(); closeShapes(); closeProject(); advanced.open=false; layersPanel.open=false; cursor.hidden = true;
   element('paint-project-bar').hidden = sculpting;
   document.querySelector<HTMLElement>('.sculpt-project-bar')!.hidden = !sculpting;
   paint.hidden = sculpting;
@@ -426,7 +444,7 @@ function updateComposition() {
     for(let i=0;i<map.length;i+=4)if(marks[i+3]){map.set([228,184,72],i);}
     paintMap.getContext("2d")?.putImageData(new ImageData(map,a.width,a.height),0,0);
   }
-  if (!relief.hidden) reliefViewer?.update(finalPaint, false, smoothPaint.checked,reliefDepth.valueAsNumber/100);
+  if (!relief.hidden) reliefViewer?.update(finalPaint, false, reliefSmooth.checked,reliefDepth.valueAsNumber/100,reliefProfile.value as "dark"|"light"|"flat");
 }
 
 element('relief-export').onclick=()=>{
@@ -447,7 +465,7 @@ reliefToggle.onclick = async () => {
   openingRelief = true;
   try {
     reliefViewer ??= (await import('./relief.ts')).createRelief(element('relief-viewer'));
-    if (!relief.hidden) reliefViewer.update(finalPaint, true, smoothPaint.checked,reliefDepth.valueAsNumber/100);
+    if (!relief.hidden) reliefViewer.update(finalPaint, true, reliefSmooth.checked,reliefDepth.valueAsNumber/100,reliefProfile.value as "dark"|"light"|"flat");
   } catch {
     element('relief-status').textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.';
   } finally {
@@ -456,7 +474,7 @@ reliefToggle.onclick = async () => {
 };
 
 function onPaintingChange() {
-  region.clear();
+  region.clear();curve.clear();
   rememberColor(); renderPalette();
   renderLayers(); region.sync();
   paintStatus.textContent = '';
@@ -520,9 +538,27 @@ element('example').onclick = () => {
 };
 
 
-element('paint-export').onclick=()=>{const size=Number(element<HTMLSelectElement>('paint-export-size').value);const out=document.createElement('canvas');out.width=out.height=size;const ctx=out.getContext('2d')!;ctx.imageSmoothingQuality='high';const source=element<HTMLSelectElement>('paint-export-source').value;ctx.drawImage(source==='a'?paintings[0].canvas:source==='b'?paintings[1].canvas:finalPaint,0,0,size,size);out.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='shadowverse-pintura-'+size+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'image/png');};
+element('paint-export').onclick=()=>{
+  try {
+    const size=Number(element<HTMLSelectElement>('paint-export-size').value),source=element<HTMLSelectElement>('paint-export-source').value;
+    const out=document.createElement('canvas');out.width=out.height=size;const ctx=out.getContext('2d')!;
+    if(source==='a'||source==='b')ctx.drawImage(paintings[source==='a'?0:1].renderForExport(size),0,0);
+    else if(size===512)ctx.drawImage(finalPaint,0,0);
+    else{
+      const [a,b]=paintings.map(p=>p.renderForExport(size).getContext('2d')!.getImageData(0,0,size,size).data);
+      const [aa,bb]=paintFusionMode.value==='creative'?[reframePaint(a,size,size),reframePaint(b,size,size)]:[a,b];
+      const mixed=mixPaint(aa,bb,balance.valueAsNumber/100,blend.value as 'average'|'multiply'|'screen');
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(smoothPaint.checked?softenPaintEdges(mixed,size,size):mixed),size,size),0,0);
+      ctx.drawImage(retouch.renderForExport(size),0,0);
+    }
+    if(element<HTMLSelectElement>('paint-export-background').value==='paper'){
+      ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#fffdf8';ctx.fillRect(0,0,size,size);
+    }
+    out.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='shadowverse-pintura-'+size+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'image/png');
+  }catch(error){paintStatus.textContent=error instanceof Error?error.message:'No se pudo exportar la pintura.';}
+};
 balance.oninput=()=>{updateComposition();};balance.onchange=savePaintingDraft;
-blend.onchange=reliefDepth.onchange=paintSources.onchange = smoothPaint.onchange = paintFusionMode.onchange = () => {
+reliefProfile.onchange=reliefSmooth.onchange=blend.onchange=reliefDepth.onchange=paintSources.onchange = smoothPaint.onchange = paintFusionMode.onchange = () => {
   updateComposition();
   savePaintingDraft();
 };
@@ -545,7 +581,7 @@ try {
     smoothPaint.checked = draft.smooth;
     paintSources.checked = draft.provenance === true;
     if (draft.fusionMode) paintFusionMode.value = draft.fusionMode;
-    if(draft.balance!==undefined)balance.value=String(draft.balance*100);if(draft.blend)blend.value=draft.blend;if(draft.reliefDepth!==undefined)reliefDepth.value=String(draft.reliefDepth*100);
+    if(draft.balance!==undefined)balance.value=String(draft.balance*100);if(draft.blend)blend.value=draft.blend;if(draft.reliefDepth!==undefined)reliefDepth.value=String(draft.reliefDepth*100);if(draft.reliefProfile)reliefProfile.value=draft.reliefProfile;if(draft.reliefSmooth!==undefined)reliefSmooth.checked=draft.reliefSmooth;
     if (draft.mixed) {
       updateComposition();
       composition.hidden = false;
@@ -556,9 +592,10 @@ try {
 }
 
 element('paint-layer-duplicate').onclick=()=>withLayer(p=>p.duplicateLayer());
+element('paint-layer-merge').onclick=()=>withLayer(p=>p.mergeLayer());
 element<HTMLSelectElement>('paint-layer-blend').onchange=()=>withLayer((p,id)=>p.changeLayer(id,{blend:element<HTMLSelectElement>('paint-layer-blend').value as 'source-over'|'multiply'|'screen'|'overlay'}));
 const withLayer = (action: (painting: Painting, id: string)=>void) => {
-  region.clear();
+  region.clear();curve.clear();
   const painting=paintings[activePainting];
   action(painting,painting.exportLayers().active);
   onPaintingChange();

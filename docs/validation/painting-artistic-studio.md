@@ -49,3 +49,32 @@ verifica paleta, seis pinceles, persistencia, simetría, degradado,
 retoque y mapa, PNG 1024 y STL de relieve. No se afirma completitud de
 las historias; faltan pruebas específicas de lazo, presión real,
 diferenciación artística, latencia/almacenamiento y funciones P1.
+
+## Cierre de iteración (19 diciembre)
+
+- Selección afín: giro, escala, estiramiento horizontal, inclinación,
+  reflejos X/Y y lazo comparten matriz de vista previa, hit-test y replay.
+  No es una deformación de malla por vértices.
+- Pluma cúbica: cuatro puntos editables antes de aplicar; guía y nodos
+  no se rasterizan. Tras confirmar queda una operación reproducible,
+  no un documento vectorial con nodos editables retroactivamente.
+- Clonación mediante origen elegido en la capa activa; cada gesto lee
+  una instantánea de esa capa y no modifica la muestra durante el gesto.
+- Combinar abajo rasteriza dos capas visibles, desbloqueadas y de
+  mezcla normal; no se ofrece para capas que dependan de otras mezclas.
+- Exportación 1024/2048 reconstruye las capas de trazos y formas a
+  resolución de salida; capas con relleno, pigmento, clonación o edición
+  raster se remuestrean a partir de los píxeles originales. La composición
+  vuelve a calcularse a la resolución de salida. Fondo transparente o papel.
+- El relieve admite altura por oscuridad, claridad o silueta, profundidad,
+  y muestreo fino independiente de la pintura; STL sigue validado.
+- Guías de simetría únicamente en el lienzo activo durante el pincel.
+
+Pruebas: `scripts/verify-paint-studio.py` y
+`scripts/verify-paint-advanced.py` en Chromium 1440×980 y 390×844,
+con software WebGL y Canvas 2D no acelerado, verifican persistencia,
+originales, exportación PNG/STL, lazo, pluma, clonación, transformación
+y composición de capas. La presión física requiere un dispositivo real.
+Pendientes fuera de este incremento: deformación por malla, edición
+retroactiva de nodos, sellos/patrones personalizados, máscaras/capas
+raster de resolución nativa superior a 512 y validación con GPU real.
