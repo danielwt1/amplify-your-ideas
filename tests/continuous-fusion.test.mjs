@@ -4,6 +4,10 @@ import {makeClayBase,pristineSize,encodePieces,decodePieces,joinedPiece} from '.
 import {fieldSource,primitiveDistance} from '../src/source-field.ts';
 import {artisticFusion} from '../src/artistic-fusion.ts';
 import {claySurface} from '../src/clay-surface.ts';
+import {preservedClayData} from '../src/preserved-clay.ts';
+import {inspectPrint} from '../src/print-check.ts';
+import {clayVolume} from '../src/sculpture.ts';
+import {editedReferenceTags,referenceOffset} from '../src/surface-reference.ts';
 import {checkSurface,stlOf} from '../src/mesh.ts';
 
 test('old pristine primitives recover analytic shape; edited material never gets replaced',()=>{
@@ -50,7 +54,20 @@ test('flattened cylinder and two cones: narrow seam, exact primitive detection a
   assert.equal(f.components,1);assert.ok(checkSurface(f.surface));
   const stl=new DataView(stlOf(f.surface,80));
   for(let offset=84;offset<stl.byteLength;offset+=50) for(let j=0;j<12;j++) assert.ok(Number.isFinite(stl.getFloat32(offset+4*j,true)));
-  const editable=joinedPiece(f.volume,f.origin,f.pitch);
+  const editable=joinedPiece(f.volume,f.origin,f.pitch,f.reference,f.referenceTags);
+  const restored=decodePieces(encodePieces([editable]))[0];
+  const mesh=claySurface(clayVolume(restored.clay,restored.grid),preservedClayData(restored).signed);
+  const shift=referenceOffset(restored.surfaceReference.grid,restored.grid);
+  assert.deepEqual(mesh.indices,f.surface.indices);
+  assert.equal(mesh.positions.length,f.surface.positions.length);
+  assert.ok(mesh.positions.every((n,i)=>Math.abs(n-shift[i%3]-f.surface.positions[i])<1e-9));
+  const tags=editedReferenceTags(restored),{width,depth}=clayVolume(restored.clay,restored.grid);
+  for(let y=0;y<f.volume.height;y++)for(let z=0;z<f.volume.depth;z++){
+    const i=(y*f.volume.depth+z)*f.volume.width,j=((y+shift[1])*depth+z+shift[2])*width+shift[0];
+    assert.deepEqual(tags.subarray(j,j+f.volume.width),f.provenance.subarray(i,i+f.volume.width));
+  }
+  assert.ok(inspectPrint(mesh,80).ok);
   assert.deepEqual(decodePieces(encodePieces([editable]))[0].clay,editable.clay);
   assert.equal(encodePieces([a,b,c]),original);
 });
+

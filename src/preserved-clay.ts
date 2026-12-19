@@ -2,6 +2,8 @@ import {primitiveDistance} from './primitive-field.ts';
 import {parameterGrid,type Piece,type Shape,type XYZ} from './sculpture.ts';
 import {occupied, type Volume} from './geometry.ts';
 import type {EdgeRefinement} from './clay-surface.ts';
+import type {SurfaceProjector} from './curved-tessellation.ts';
+import {decodeSurfaceField,referenceOffset} from './surface-reference.ts';
 
 type Template={values:Float32Array; occupancy:Uint8Array; roots:Map<number,number>};
 const templates=new Map<string,Template>();
@@ -91,7 +93,25 @@ function localDistance(v:Volume,index:number):number{
  * Near edits blend into the edited material field; sign is always constrained
  * to the saved occupancy, so edits cannot be erased or invented by blending.
  * Joined/free voxel pieces have no parametric provenance and retain their path. */
-export function preservedClayData(piece:Piece):{signed:Float32Array;refinement:EdgeRefinement}|undefined {
+export function preservedClayData(piece:Piece):{signed:Float32Array;refinement?:EdgeRefinement;project?:SurfaceProjector}|undefined {
+  if(piece.surfaceReference&&piece.grid&&piece.clay){
+    const grid=piece.grid,ref=piece.surfaceReference,offset=referenceOffset(ref.grid,grid);
+    if(!offset)return undefined;
+    const [width,height,depth]=grid.dimensions,[w,h,d]=ref.grid.dimensions;
+    const cells=piece.clay,base=decodeSurfaceField(ref.encoded,w*h*d);
+    const signed=new Float32Array(cells.length).fill(2),occupancy=new Uint8Array(cells.length);
+    for(let y=0;y<h;y++)for(let z=0;z<d;z++){
+      const i=(y*d+z)*w,j=((y+offset[1])*depth+z+offset[2])*width+offset[0];
+      for(let x=0;x<w;x++){signed[j+x]=base[i+x]/4096;occupancy[j+x]=Number(base[i+x]<0);}
+    }
+    const v={width,height,depth,cells},dist=editDistances(v,occupancy);
+    for(let i=0;i<signed.length;i++){
+      if(dist[i]>=radius)continue;
+      const mix=1-dist[i]/radius,value=signed[i]*(1-mix)+localDistance(v,i)*mix;
+      signed[i]=cells[i]?Math.min(-eps,value):Math.max(eps,value);
+    }
+    return {signed};
+  }
   const size=piece.baseSize,grid=piece.grid,cells=piece.clay;
   if(!size||!grid||!cells)return undefined;
   // The reference must still be in the original local coordinates. Older
@@ -183,7 +203,31 @@ export function preservedClayData(piece:Piece):{signed:Float32Array;refinement:E
     if(base.roots.size<150_000)base.roots.set(id,refined);
     return refined;
   };
-  return {signed:result,refinement:{key,root}};
+  const project:SurfaceProjector=(x,y,z)=>{
+    if(shape==='cube')return undefined;
+    const ix=Math.floor(x-.5),iy=Math.floor(y-.5),iz=Math.floor(z-.5);
+    for(let j=0;j<2;j++)for(let k=0;k<2;k++)for(let i=0;i<2;i++){
+      const a=ix+i,b=iy+j,c=iz+k;
+      if(a<0||b<0||c<0||a>=width||b>=height||c>=depth||dist[(b*depth+c)*width+a]<radius)return undefined;
+    }
+    const rx=size[0]/2,ry=size[1]/2,rz=size[2]/2;
+    let px=(grid.origin[0]+x*grid.pitch)/rx,py=(grid.origin[1]+y*grid.pitch)/ry,pz=(grid.origin[2]+z*grid.pitch)/rz;
+    const radial=Math.hypot(px,pz);
+    if(shape==='sphere'){
+      const n=Math.hypot(radial,py);if(n<1e-8)return undefined;
+      px/=n;py/=n;pz/=n;
+    }else if(shape==='torus'){
+      const r=Math.hypot(radial-.68,py*.32);if(r<1e-8||radial<1e-8)return undefined;
+      const target=.68+(radial-.68)*.32/r;
+      px*=target/radial;pz*=target/radial;py*=.32/r;
+    }else{
+      if(Math.abs(py)>1-2*grid.pitch/size[1]||radial<1e-8)return undefined;
+      const target=shape==='cone'?(1-py)/2:1;
+      px*=target/radial;pz*=target/radial;
+    }
+    return [(px*rx-grid.origin[0])/grid.pitch,(py*ry-grid.origin[1])/grid.pitch,(pz*rz-grid.origin[2])/grid.pitch];
+  };
+  return {signed:result,refinement:{key,root},project};
 }
 
 export function preservedClayField(piece:Piece):Float32Array|undefined {

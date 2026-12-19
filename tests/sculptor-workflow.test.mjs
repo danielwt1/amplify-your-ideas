@@ -43,7 +43,8 @@ test('single edited parametric selection exports the preserved surface and crop 
   const piece=makeClayBase('cylinder',0,[1.6,2,1.6]);
   assert.ok(applyClayBrush(piece,[.8,0,0],{tool:'carve',radius:.2,strength:1,falloff:0,normal:[1,0,0]}));
   const data=preservedClayData(piece);
-  const local=claySurface(clayVolume(piece.clay,piece.grid),data.signed,data.refinement);
+  const {tessellateCurved}=await import('../src/curved-tessellation.ts');
+  const local=tessellateCurved(claySurface(clayVolume(piece.clay,piece.grid),data.signed,data.refinement),data.project);
   const exported=selectionSurface([piece]);
   assert.deepEqual(exported.indices,local.indices);
   assert.ok(checkSurface(exported));

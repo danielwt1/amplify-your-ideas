@@ -1,3 +1,4 @@
+import {decodeSurfaceField,decodeReferenceTags,referenceOffset,type SurfaceReference} from './surface-reference.ts';
 import { occupied, voxelIndex, type Volume } from './geometry.ts';
 
 export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone' | 'torus';
@@ -15,6 +16,7 @@ export type Piece = {
   clay?: Uint8Array;
   grid?: ClayGrid;
   baseSize?: XYZ;
+  surfaceReference?:SurfaceReference;
 };
 
 export const shapes: Record<Shape, string> = { sphere: 'Esfera', cube: 'Cubo', cylinder: 'Cilindro', cone: 'Cono', torus:'Toroide' };
@@ -60,7 +62,7 @@ export function clayVolume(cells: Uint8Array, grid = standardGrid): Volume {
   return { width, height, depth, cells };
 }
 
-export function joinedPiece(volume: Volume, origin: XYZ, pitch: number): Piece {
+export function joinedPiece(volume: Volume, origin: XYZ, pitch: number, encodedReference?:string, referenceTags?:string): Piece {
   const sourceDimensions: XYZ = [volume.width, volume.height, volume.depth];
   if (sourceDimensions.some(value => value > maxGridAxis)) throw new Error('La unión supera el límite de detalle de arcilla.');
   const padding = sourceDimensions.map(value => Math.min(Math.ceil(.75 / pitch), Math.floor((maxGridAxis - value) / 2))) as XYZ;
@@ -73,7 +75,8 @@ export function joinedPiece(volume: Volume, origin: XYZ, pitch: number): Piece {
     const start = voxelIndex(volume, 0, y, z);
     clay.set(volume.cells.subarray(start, start + volume.width), voxelIndex(padded, padding[0], y + padding[1], z + padding[2]));
   }
-  return { ...newPiece('cube', 0), position: center, clay, grid };
+  const surfaceReference=encodedReference?{grid:{dimensions:sourceDimensions,origin:origin.map((n,i)=>n-center[i]) as XYZ,pitch},encoded:encodedReference,...(referenceTags?{tags:referenceTags}:{})}:undefined;
+  return { ...newPiece('cube', 0), position: center, clay, grid, ...(surfaceReference?{surfaceReference}:{}) };
 }
 
 export function brushClay(cells: Uint8Array, center: XYZ, radius: number, add: boolean, grid = standardGrid): boolean {
@@ -184,6 +187,7 @@ function referenceBase(shape: Shape, size: XYZ): Field {
 /** Recover analytic geometry only when every stored cell matches its base.
  * This also recognizes old unmodified parameterized drafts. Never undo a brush. */
 export function pristineSize(piece: Piece): XYZ | undefined {
+  if(piece.surfaceReference)return undefined;
   if(!piece.clay) return defaultSize[piece.shape].slice() as XYZ;
   if(!piece.grid) return undefined;
   const g=piece.grid;
@@ -453,7 +457,7 @@ export function decodePieces(json: string): Piece[] {
   const identifiers = new Set<string>();
   return value.pieces.map((data: unknown) => {
     if (!data || typeof data !== 'object') throw new Error('Una pieza del archivo no es válida.');
-    const { id, shape, position, rotation, scale, clay, grid, name, group, baseSize } = data as Record<string, unknown>;
+    const { id, shape, position, rotation, scale, clay, grid, name, group, baseSize, surfaceReference } = data as Record<string, unknown>;
     if (typeof id !== 'string' || !id || id.length > 80 || identifiers.has(id) ||
         typeof shape !== 'string' || !Object.hasOwn(shapes, shape) ||
         !triple(position, 40) || !triple(rotation, Math.PI * 8) || !triple(scale, 8, .1) ||
@@ -461,6 +465,7 @@ export function decodePieces(json: string): Piece[] {
         (group !== undefined && (typeof group !== 'string' || !group.trim() || group.length > 80)) ||
         (baseSize !== undefined && !triple(baseSize,16,.1)) ||
         (grid !== undefined && typeof clay !== 'string') ||
+        (surfaceReference!==undefined&&(grid===undefined||baseSize!==undefined||!surfaceReference||typeof surfaceReference!=='object')) ||
         (grid === undefined && clay !== undefined && (typeof clay !== 'string' || clay.length !== cellCount ||
           /[^01]/.test(clay) || !clay.includes('1')))) {
       throw new Error('Una pieza del archivo no es válida.');
@@ -469,8 +474,21 @@ export function decodePieces(json: string): Piece[] {
     const metadata = { ...(triple(baseSize,16,.1)?{baseSize}:{}), ...(typeof name === 'string' ? { name } : {}), ...(typeof group === 'string' ? { group } : {}) };
     if (grid !== undefined && typeof clay === 'string') {
       const decodedGrid = decodeGrid(grid);
+      let reference:SurfaceReference|undefined;
+      if(surfaceReference!==undefined){
+        const raw=surfaceReference as Record<string,unknown>,refGrid=decodeGrid(raw.grid);
+        if(typeof raw.encoded!=='string'||!referenceOffset(refGrid,decodedGrid))throw Error('Referencia de superficie inválida.');
+        const count=refGrid.dimensions.reduce((n,v)=>n*v,1);
+        const band=decodeSurfaceField(raw.encoded,count);
+        if(raw.tags!==undefined){
+          if(typeof raw.tags!=='string')throw Error('Mapa de unión inválido.');
+          const tags=decodeReferenceTags(raw.tags,count);
+          if(tags.some((n,i)=>Boolean(n)!==(band[i]<0)))throw Error('Mapa de unión inválido.');
+        }
+        reference={grid:refGrid,encoded:raw.encoded,...(typeof raw.tags==='string'?{tags:raw.tags}:{})};
+      }
       return { id, shape: shape as Shape, position, rotation, scale, ...metadata, grid: decodedGrid,
-        clay: decodeGridCells(clay, decodedGrid.dimensions.reduce((product, value) => product * value, 1)) };
+        clay: decodeGridCells(clay, decodedGrid.dimensions.reduce((product, value) => product * value, 1)),...(reference?{surfaceReference:reference}:{}) };
     }
     return { id, shape: shape as Shape, position, rotation, scale, ...metadata,
       clay: typeof clay === 'string' ? Uint8Array.from(clay, Number) : undefined };

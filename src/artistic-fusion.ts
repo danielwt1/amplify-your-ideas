@@ -5,6 +5,7 @@ import { groupField } from './source-field.ts';
 import { claySurface } from './clay-surface.ts';
 import { countComponents, faceNeighbors, type Volume } from './geometry.ts';
 import { checkSurface } from './mesh.ts';
+import {quantizeSurfaceField,unpackSurfaceField,encodeSurfaceField,encodeReferenceTags} from './surface-reference.ts';
 import type { Piece, XYZ } from './sculpture.ts';
 
 export type ArtisticMode = 'hybrid' | 'organic';
@@ -152,10 +153,13 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   volume=cropped; provenance=croppedTags; signed=croppedSigned;
   const bounds=occupiedBounds(volume);
   const origin:XYZ=[-(bounds.min[0]+bounds.max[0]+1)*pitch/2,-bounds.min[1]*pitch,-(bounds.min[2]+bounds.max[2]+1)*pitch/2];
-  const surface=claySurface(volume,signed);
+  const band=quantizeSurfaceField(volume,signed,pitch);
+  const reference=encodeSurfaceField(band),referenceTags=encodeReferenceTags(provenance);
+  const surface=claySurface(volume,unpackSurfaceField(band));
   if(components!==1||!checkSurface(surface)) throw new Error('La fusión no produce una superficie cerrada. Ajusta la transición o prueba otro modo.');
   const sourceCounts=centered.map(v=>v.cells.reduce((sum,cell)=>sum+cell,0));
   const removed=sourceCounts[0]+sourceCounts[1]-contributionA-contributionB-2*shared;
   if(removed!==0) throw new Error('La fusión perdió material durante el montaje.');
-  return {volume,provenance,surface,pitch,origin,components,added,removed,connectors,contributionA,contributionB,shared,placement,sourceCounts,scales,analyticCount:sources.reduce((n,s)=>n+s.analyticCount,0),seamWidth:k};
+  return {volume,provenance,surface,pitch,origin,reference,referenceTags,components,added,removed,connectors,contributionA,contributionB,shared,placement,sourceCounts,scales,analyticCount:sources.reduce((n,s)=>n+s.analyticCount,0),seamWidth:k};
 }
+

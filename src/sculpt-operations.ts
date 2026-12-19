@@ -2,6 +2,7 @@ import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { assemble, occupiedBounds, type BooleanMode } from './assembly.ts';
 import { countComponents, faceNeighbors, occupied, voxelIndex, type Volume } from './geometry.ts';
 import {claySurface} from './clay-surface.ts';
+import {tessellateCurved} from './curved-tessellation.ts';
 import {preservedClayData} from './preserved-clay.ts';
 import type {Surface} from './mesh.ts';
 import { clayFrom, clayVolume, joinedPiece, pieceLimit, pristineSize, standardGrid, type ClayGrid, type Piece, type XYZ } from './sculpture.ts';
@@ -147,7 +148,7 @@ export function splitPiece(piece: Piece, axis: CutAxis, fraction: number, keep: 
     const position = new Vector3(...center).applyMatrix4(pose).toArray();
     const suffix = side === 'negative' ? 'A' : 'B';
     const name = (piece.name ? piece.name + ' · ' : 'Fragmento ') + suffix + ' ' + (fragments.length + 1);
-    const {baseSize: _baseSize,...fragmentSource}=piece;
+    const {baseSize: _baseSize,surfaceReference: _surfaceReference,...fragmentSource}=piece;
     fragments.push({
       ...fragmentSource,
       id: crypto.randomUUID(),
@@ -187,7 +188,8 @@ export function selectionSurface(pieces:Piece[]):Surface {
   if(piece&&data&&piece.grid&&piece.clay){
     const grid=piece.grid,volume=clayVolume(piece.clay,grid);
     if(countComponents(volume)!==1)throw new Error('La selección debe formar un solo cuerpo.');
-    const surface=claySurface(volume,data.signed,data.refinement);
+    let surface=claySurface(volume,data.signed,data.refinement);
+    if(data.project)surface=tessellateCurved(surface,data.project);
     const matrix=new Matrix4().compose(new Vector3(...piece.position),new Quaternion().setFromEuler(new Euler(...piece.rotation)),new Vector3(...piece.scale));
     const v=new Vector3(),origin=new Vector3(...grid.origin);
     for(let i=0;i<surface.positions.length;i+=3){

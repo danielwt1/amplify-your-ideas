@@ -236,3 +236,54 @@ ocupación fuera del trazo, remallado, perforación y persistencia. La
 prueba de Three.js, build y revisión visual en desktop/móvil siguen
 pendientes por falta de dependencias npm offline. No se ha actualizado
 la demo ni se cierran las issues. Sin multiplayer.
+
+## Iteración: teselación, referencia de unión y preflight STL
+
+- La teselación conformante subdivide aristas compartidas y proyecta el
+  nuevo punto medio sobre la primitiva analítica solo fuera de la zona
+  del trazo y de aristas agudas. Rechaza subdivisiones que inviertan o
+  degeneren una cara. Hasta dos pasadas y 300.000 triángulos de
+  presupuesto para subdivisiones; no subdivide durante el gesto ni en
+  miniaturas. La exportación individual comparte la malla de calidad.
+- La unión automática conserva el campo firmado de referencia en una
+  banda de ±2 celdas, cuantizada a 1/4096 de celda y comprimida por
+  bloques. El formato v1 añade opcionalmente esta referencia y un mapa
+  de ocupación de tres bits por muestra. La edición solo altera el
+  campo alrededor del cambio material; conserva la superficie remota
+  al tallar, recargar o ampliar la rejilla. Entrar/salir sin editar
+  mantiene el STL original. La unión manual anterior continúa disponible.
+- El mapa de la unión automática identifica material original que
+  permanece; el añadido se marca amarillo, no como autoría A/B.
+- «Comprobar STL» verifica geometría en mm (eje Z de fabricación,
+  coordenadas float32), cierre y orientación, caras degeneradas,
+  volumen positivo y advertencias de cuerpos y voladizos. La descarga
+  rechaza errores; no certifica espesores, autointersecciones,
+  estabilidad ni soportes. Hace falta laminador e impresión real.
+
+| Error radial medio lejos del tallado | Binario | Teselado | Reducción |
+| --- | ---: | ---: | ---: |
+| Cono, centroides | 0,005388252 | 0,0000215324 | 99,60% |
+| Cilindro, centroides | 0,006854151 | 0,0000107373 | 99,84% |
+
+Facetas: cono 25.860 → 129.240, cilindro 47.764 → 190.954.
+Este dato mide error radial de las facetas en regiones no editadas de
+dos modelos, no una garantía del porcentaje de volumen ni de todas las
+esculturas. La fusión conserva su campo continuo interpolado, no
+implementa aún raíces analíticas exactas en cada costura.
+El coste de teselar y serializar es mayor; no se ha establecido un
+presupuesto de latencia universal para móviles.
+
+Validación reproducible: `npm ci`, `npm run build`, `npm test`;
+`tests/tessellation.test.mjs`, `tests/fusion-reference.test.mjs`,
+`tests/continuous-fusion.test.mjs` y `tests/print-check.test.mjs`.
+El caso de cilindro aplanado y dos conos valida una unión cerrada,
+tres primitivas analíticas, cero muestras eliminadas tras el remuestreo,
+mapa de aportes persistente y preflight STL. Un caso sintético comprueba
+triángulos remotos idénticos después de tallar y ampliar. Se verificó en
+Chromium headless (SwiftShader) el flujo de fusión reconocible en
+1440×980 y 390×844: colores, STL idéntico al navegar/finalizar sin
+editar y tras recarga, y sin desbordamiento horizontal. Área de
+visualización en las capturas: aproximadamente 892×805 px en escritorio,
+340×432 px en móvil. El detalle de la costura y los bordes de las bases
+todavía muestra discretización; no es geometría CAD exacta.
+La demo pública no se modifica en este PR, ni se incorpora multiplayer.

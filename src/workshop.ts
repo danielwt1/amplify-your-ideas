@@ -1,3 +1,6 @@
+import {editedReferenceTags} from './surface-reference.ts';
+import {inspectPrint,type PrintReport} from './print-check.ts';
+import {preservedClayData} from './preserved-clay.ts';
 import { clayVolume, decodePieces, encodePieces, joinedPiece, makeClayBase, pieceLimit, shapes, workshopFileLimit, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { bindReveal } from './reveal.ts';
 import { mountViewer, type Tool } from './viewer.ts';
@@ -58,6 +61,7 @@ export function startWorkshop() {
   const finishFusion = button('finish-fusion');
   const saveButton = button('export-part');
   const stlButton = button('assembly-stl');
+  const printButton=button('check-print'),printReport=get('print-report');
   const roundSculpture = input('round-sculpture');
   const sculptSources = input('sculpt-provenance');
   const sourceLegend = get('sculpt-provenance-legend');
@@ -339,6 +343,7 @@ export function startWorkshop() {
     fusedSurface = undefined;
     syncViewerTools();
     stlButton.disabled = true;
+    printButton.disabled=true;printReport.hidden=true;
     assembly = undefined;
     sculptSources.disabled = true;
     sourceLegend.hidden = true;
@@ -368,7 +373,7 @@ export function startWorkshop() {
       if (editedFusion?.clay && editedFusion.grid) {
         const volume = clayVolume(editedFusion.clay, editedFusion.grid);
         connected = countComponents(volume) === 1;
-        lattice = claySurface(volume);
+        lattice = claySurface(volume,preservedClayData(editedFusion)?.signed);
         pitch = editedFusion.grid.pitch;
         origin = editedFusion.position.map((value, i) => value + editedFusion!.grid!.origin[i]);
       } else {
@@ -386,18 +391,22 @@ export function startWorkshop() {
       }
       editFusion.disabled = false;
       const surface = !editedFusion && mode === 'manual' && roundSculpture.checked ? roundSurface(lattice) : lattice;
-      const tags = assembly?.provenance;
-      const available = Boolean(tags && assembly && pieces.A.length && pieces.B.length && connected);
+      const tags = assembly?.provenance ?? (editedFusion?editedReferenceTags(editedFusion):undefined);
+      const tagVolume=assembly?.volume??(editedFusion?.grid&&editedFusion.clay?clayVolume(editedFusion.clay,editedFusion.grid):undefined);
+      const available = Boolean(tags && tagVolume && connected);
       sculptSources.disabled = !available;
       sourceLegend.hidden = !available || !sculptSources.checked;
-      if (available) sourceHint.textContent = mode === 'hybrid'
+      if (available) sourceHint.textContent = editedFusion?
+        'A y B: material de la unión original que permanece. Amarillo: material generado o añadido. No identifica al autor del retoque.':mode === 'hybrid'
         ? 'A y B conservan material remuestreado. Morado: solapamiento; amarillo: costura nueva. No es autoría exacta de la superficie interpolada.'
         : 'Ocupación de los aportes en la rejilla de unión; los colores se interpolan en la superficie.';
-      const colors = available && sculptSources.checked && assembly && tags ? surfaceProvenance(surface, assembly.volume, tags) : undefined;
+      const colors = available && sculptSources.checked && tagVolume && tags ? surfaceProvenance(surface, tagVolume, tags) : undefined;
       const rounded = Boolean(editedFusion) || mode !== 'manual' || roundSculpture.checked;
       if (editingFusion && !editedFusion && assembly) {
         if (!pendingFusion) {
-          pendingFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch);
+          pendingFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch,
+            'reference' in assembly&&typeof assembly.reference==='string'?assembly.reference:undefined,
+            'referenceTags' in assembly&&typeof assembly.referenceTags==='string'?assembly.referenceTags:undefined);
           pendingBaseline = encodePieces([pendingFusion]);
           if (pendingBaseline.length > workshopFileLimit) throw new Error('El volumen editable supera el límite de memoria.');
         }
@@ -415,6 +424,7 @@ export function startWorkshop() {
       if (connected && checkSurface(surface)) {
         fusedSurface = surface;
         stlButton.disabled = false;
+        printButton.disabled=false;
         status.textContent = editedFusion
           ? 'Fusión moldeada. Restablecer unión vuelve a usar las figuras actuales de A y B.'
           : mode === 'hybrid' ? 'Nueva escultura híbrida: ajuste de escala y transición local; ambas formas conservan su material remuestreado.' :
@@ -977,15 +987,31 @@ export function startWorkshop() {
     if (!selected.length || !height.reportValidity()) return;
     try {
       const surface = selectionSurface(selected);
-      if (!checkSurface(surface)) throw new Error('La selección no forma una malla cerrada válida.');
+      const report=inspectPrint(surface,height.valueAsNumber);
+      if(!report.ok)throw new Error(report.errors.join(' '));
       download(new Blob([stlOf(surface, height.valueAsNumber)], {type: 'model/stl'}), 'shadowverse-seleccion.stl');
       status.textContent = 'STL descargado. Revisa el espesor y la geometría en el laminador.';
     } catch (error) { status.textContent = errorText(error, 'No se pudo exportar la selección.'); }
   };
+  function showPrintReport(report:PrintReport){
+    printReport.hidden=false;
+    const [x,y,z]=report.dimensionsMm.map(n=>n.toFixed(1));
+    printReport.textContent=report.ok
+      ? `Malla cerrada · ${x} × ${y} × ${z} mm · ${report.triangles.toLocaleString('es-CO')} triángulos. ${report.warnings.join(' ')}`
+      : report.errors.join(' ');
+  }
+  printButton.onclick=()=>{
+    const height=input('assembly-height');
+    if(!fusedSurface||!height.reportValidity())return;
+    showPrintReport(inspectPrint(fusedSurface,height.valueAsNumber));
+  };
+  input('assembly-height').addEventListener('input',()=>{printReport.hidden=true;});
   stlButton.onclick = () => {
     const height = input('assembly-height');
     if (!fusedSurface || !height.reportValidity()) return;
     try {
+      const report=inspectPrint(fusedSurface,height.valueAsNumber);showPrintReport(report);
+      if(!report.ok)throw new Error(report.errors.join(' '));
       const model = stlOf(fusedSurface, height.valueAsNumber);
       download(new Blob([model], {type: 'model/stl'}), 'shadowverse-esculturas.stl');
       status.textContent = 'STL descargado. Revisa el encaje y el espesor en el laminador.';
