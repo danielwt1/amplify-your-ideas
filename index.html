@@ -38,13 +38,13 @@
             <button id="brush" data-paint-tool="brush" aria-pressed="true"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m14 6 5-4 3 3-4 5m-4-4 4 4-8 8-4-4 8-8ZM6 14c-3 0-5 2-4 6 4 1 6-1 6-4"/></svg><span>Pincel</span></button>
             <button id="erase" data-paint-tool="eraser" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m7 20-5-5a2 2 0 0 1 0-3l8-8a2 2 0 0 1 3 0l7 7a2 2 0 0 1 0 3l-6 6H7Zm-2-11 10 9M11 20h11"/></svg><span>Borrador</span></button>
             <button data-paint-tool="fill" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m3 11 9-9 8 8-9 9a2 2 0 0 1-3 0L3 14a2 2 0 0 1 0-3ZM4 11h15M19 16l-2 3a2 2 0 1 0 4 0z"/></svg><span>Bote de pintura</span></button>
-            <button data-paint-tool="sample" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m9 15 7-7 2 2-7 7-5 2 3-4Zm7-7 2-3a2 2 0 1 1 3 3l-3 2M5 20l-2 1"/></svg><span>Cuentagotas</span></button>
+            <button data-paint-tool="smudge" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c4-5 1-8 7-12l4-3 3 3-5 5c4 1 4 5 1 7H5Z"/></svg><span>Difuminar</span></button><button data-paint-tool="blend" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="10" r="5"/><circle cx="15" cy="14" r="5"/></svg><span>Mezclar pigmento</span></button><button data-paint-tool="clone" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-4H5zM9 16v-4a4 4 0 1 1 6 0v4"/></svg><span>Clonar</span></button><button data-paint-tool="sample" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m9 15 7-7 2 2-7 7-5 2 3-4Zm7-7 2-3a2 2 0 1 1 3 3l-3 2M5 20l-2 1"/></svg><span>Cuentagotas</span></button>
           </div>
           <button id="paint-select" data-paint-tool="select" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2"/><path d="m9 9 6 3-3 1-1 3Z"/></svg><span>Seleccionar región</span></button>
           <button id="paint-pan" data-paint-tool="pan" aria-pressed="false" title="Desplazar (H)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg><span>Desplazar</span></button>
           <button id="shape-picker" class="shape-picker" type="button" aria-expanded="false" aria-controls="shape-menu" aria-label="Figuras" title="Figuras"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/></svg><span aria-hidden="true">▾</span></button>
           <div id="shape-menu" class="tool-group paint-family shape-menu" role="group" aria-label="Figuras" hidden>
-            <button data-paint-tool="line" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m4 20 16-16"/><circle cx="4" cy="20" r="1"/><circle cx="20" cy="4" r="1"/></svg><span>Línea</span></button>
+            <button data-paint-tool="pen" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20 8 7l9-4 4 4-4 9L3 20l8-8"/><circle cx="12" cy="12" r="2"/></svg><span>Pluma Bézier</span></button><button data-paint-tool="gradient" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 6v12m4-12v12m4-12v12"/></svg><span>Degradado</span></button><button data-paint-tool="line" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m4 20 16-16"/><circle cx="4" cy="20" r="1"/><circle cx="20" cy="4" r="1"/></svg><span>Línea</span></button>
             <button data-paint-tool="rectangle" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/></svg><span>Rectángulo</span></button>
             <button data-paint-tool="ellipse" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg><span>Elipse</span></button>
             <button data-paint-tool="triangle" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="M12 3 22 20H2z"/></svg><span>Triángulo</span></button>
@@ -56,26 +56,35 @@
           <div class="paint-adjustments tool-group" role="group" aria-label="Ajustes de la herramienta">
             <label id="paint-color-field" class="field">Color <input id="color" type="color" value="#3b4648"></label>
             <label id="paint-width-field" class="field">Grosor <input id="width" type="range" min="1" max="100" value="60"><output id="brush-size" for="width">60 px</output></label>
-            <label id="paint-style-field" class="field">Trazo <select id="paint-style"><option value="round">Pincel duro</option><option value="soft">Pincel suave</option><option value="pencil">Lápiz</option><option value="marker">Marcador</option></select></label>
+            <label id="paint-style-field" class="field">Trazo <select id="paint-style"><option value="round">Pincel duro</option><option value="soft">Pincel suave</option><option value="pencil">Lápiz</option><option value="marker">Marcador</option><option value="watercolor">Acuarela</option><option value="oil">Óleo</option><option value="charcoal">Carboncillo</option><option value="airbrush">Aerógrafo</option><option value="pastel">Pastel</option><option value="ink">Tinta</option></select></label>
             <details id="paint-advanced" class="paint-popover">
               <summary>Ajustes</summary>
               <div class="paint-popover-panel">
                 <label id="paint-opacity-field" class="field">Opacidad <input id="paint-opacity" type="range" min="5" max="100" value="100"><output id="paint-opacity-value">100%</output></label>
                 <label id="paint-smoothing-field" class="field">Suavizado <input id="paint-smoothing" type="range" min="0" max="85" value="0"><output id="paint-smoothing-value">0%</output></label>
                 <label id="paint-tolerance-field" class="field" hidden>Tolerancia <input id="paint-tolerance" type="range" min="0" max="100" value="32"><output id="paint-tolerance-value">32</output></label>
-                <div id="paint-palette-field"><span class="palette-label">Colores recientes</span><div id="paint-palette" role="group" aria-label="Colores recientes"></div></div>
+                <label class="field">Dureza <input id="paint-hardness" type="range" min="0" max="100" value="70"></label>
+                <label class="field">Flujo <input id="paint-flow" type="range" min="10" max="100" value="100"></label>
+                <label class="field">Textura <input id="paint-texture" type="range" min="0" max="100" value="50"></label>
+                <label class="field">Simetría <select id="paint-symmetry"><option value="none">Libre</option><option value="horizontal">Espejo horizontal</option><option value="vertical">Espejo vertical</option><option value="both">Cuatro cuadrantes</option><option value="radial">Radial 4</option></select></label>
+                <div id="paint-palette-field"><div class="paint-color-editor"><label>HEX <input id="paint-hex" type="text" maxlength="7" size="8"></label><label>RGB <input id="paint-rgb" type="text" size="12" placeholder="R, G, B"></label><label>HSL <input id="paint-hsl" type="text" size="12" placeholder="H, S, L"></label></div>
+                <div class="tool-group"><label>Secundario <input id="paint-secondary" type="color" value="#f6bc68"></label><button id="paint-swap" type="button">Intercambiar</button><button id="paint-favorite" type="button">Guardar color</button></div>
+                <span class="palette-label">Paleta</span><div id="paint-swatches" class="paint-swatches" role="group" aria-label="Paleta permanente"></div><span class="palette-label">Favoritos</span><div id="paint-favorites" class="paint-swatches" role="group" aria-label="Favoritos"></div><span class="palette-label">Colores recientes</span><div id="paint-palette" role="group" aria-label="Colores recientes"></div></div>
               </div>
             </details>
-            <label id="paint-solid-field" class="field" hidden><input id="solid-shapes" type="checkbox"> Figura rellena</label>
-            <span id="paint-tool-hint" class="tool-hint" hidden>Toca un trazo para tomar su color.</span>
+            <label id="paint-gradient-field" class="field" hidden>Tipo <select id="paint-gradient-kind"><option value="linear">Lineal</option><option value="radial">Radial</option></select></label><label id="paint-solid-field" class="field" hidden><input id="solid-shapes" type="checkbox"> Figura rellena</label>
+            <div id="paint-curve-options" class="tool-group" hidden><span id="paint-curve-hint" class="tool-hint"></span><button id="paint-curve-apply" disabled>Aplicar curva</button><button id="paint-curve-cancel" disabled>Cancelar</button></div><div id="paint-clone-options" class="tool-group" hidden><span class="tool-hint">El primer toque fija el origen; luego pinta. Alt + clic o cambia el origen.</span><button id="paint-clone-reset">Cambiar origen</button></div><span id="paint-tool-hint" class="tool-hint" hidden>Toca un trazo para tomar su color.</span>
           </div>
           <div id="paint-selection-options" class="paint-selection-options" hidden>
-            <span id="paint-selection-hint" class="tool-hint">Arrastra sobre la capa activa para seleccionar.</span>
+            <label class="field">Selección <select id="paint-region-kind"><option value="rect">Rectángulo</option><option value="lasso">Lazo libre</option></select></label><span id="paint-selection-hint" class="tool-hint">Arrastra sobre la capa activa para seleccionar.</span>
             <div class="tool-group">
               <button id="paint-region-copy" disabled>Copiar</button><button id="paint-region-paste" disabled>Pegar</button><button id="paint-region-duplicate" disabled>Duplicar</button>
             </div>
             <label class="field">Escala <input id="paint-region-scale" aria-label="Escala de selección" type="range" min="25" max="200" value="100" disabled><output id="paint-region-scale-value">100%</output></label>
             <label class="field">Giro <input id="paint-region-angle" aria-label="Giro de selección" type="range" min="-180" max="180" value="0" disabled><output id="paint-region-angle-value">0°</output></label>
+            <label class="field">Estirar horizontal <input id="paint-region-stretch" aria-label="Estirar selección" type="range" min="50" max="200" value="100" disabled></label>
+            <label class="field">Inclinar <input id="paint-region-shear" aria-label="Inclinar selección" type="range" min="-75" max="75" value="0" disabled></label>
+            <div class="tool-group"><button id="paint-region-flip-x" aria-pressed="false" disabled>Reflejar X</button><button id="paint-region-flip-y" aria-pressed="false" disabled>Reflejar Y</button></div>
             <div class="tool-group"><button id="paint-region-apply" disabled>Aplicar</button><button id="paint-region-cancel" disabled>Cancelar</button></div>
           </div>
           <div class="paint-history tool-group" role="group" aria-label="Historial y ejemplo">
@@ -87,7 +96,7 @@
                 <div id="paint-layer-list" aria-label="Capas de la pintura activa"></div>
                 <label class="field">Nombre <input id="paint-layer-name" type="text" maxlength="64"></label>
                 <label class="field">Opacidad de capa <input id="paint-layer-opacity" type="range" min="0" max="100" value="100"><output id="paint-layer-opacity-value">100%</output></label>
-                <div class="tool-group layer-actions" role="group" aria-label="Orden y eliminación"><button id="paint-layer-up" aria-label="Subir capa">↑</button><button id="paint-layer-down" aria-label="Bajar capa">↓</button><button id="paint-layer-delete">Eliminar capa</button></div>
+                <label class="field">Mezcla de capa <select id="paint-layer-blend"><option value="source-over">Normal</option><option value="multiply">Multiplicar</option><option value="screen">Trama</option><option value="overlay">Superponer</option></select></label><button id="paint-layer-duplicate" type="button">Duplicar capa</button><button id="paint-layer-merge" type="button" title="Combina con la capa inferior si ambas son visibles, editables y de mezcla normal">Combinar abajo</button><div class="tool-group layer-actions" role="group" aria-label="Orden y eliminación"><button id="paint-layer-up" aria-label="Subir capa">↑</button><button id="paint-layer-down" aria-label="Bajar capa">↓</button><button id="paint-layer-delete">Eliminar capa</button></div>
               </div>
             </details>
             <button id="undo">Deshacer</button>
@@ -123,19 +132,20 @@
           <div class="composition-heading">
           <div class="tools">
             <label class="field">Composición <select id="paint-fusion-mode"><option value="creative">Componer y mezclar</option><option value="original">Posiciones originales</option></select></label>
-            <label class="field"><input id="smooth-paint" type="checkbox"> Suavizar contorno</label>
+            <label class="field">Influencia B <input id="paint-balance" type="range" min="10" max="90" value="50"><output id="paint-balance-value">50%</output></label><label class="field">Mezcla <select id="paint-blend"><option value="average">Equilibrada</option><option value="multiply">Pigmento oscuro</option><option value="screen">Luminosa</option></select></label><label class="field"><input id="smooth-paint" type="checkbox"> Suavizar contorno</label>
             <label class="field"><input id="paint-provenance" type="checkbox"> Ver aportes</label>
-            <button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
+            <label class="field">Exportar <select id="paint-export-source"><option value="mixed">Obra conjunta</option><option value="a">Pintura A</option><option value="b">Pintura B</option></select></label><label class="field">PNG <select id="paint-export-size"><option value="512">512 px</option><option value="1024">1024 px</option><option value="2048">2048 px</option></select></label><label class="field">Fondo PNG <select id="paint-export-background"><option value="transparent">Transparente</option><option value="paper">Papel</option></select></label><button id="paint-retouch" type="button">Retocar obra</button><button id="paint-export" type="button">Descargar PNG</button><button id="show-relief" aria-pressed="false">Ver relieve 3D</button>
           </div>
         </div>
-        <figure class="board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas><canvas id="paint-provenance-canvas" aria-label="Mapa de aportes de la pintura" hidden></canvas></figure>
-        <div id="paint-provenance-legend" class="provenance-legend" hidden><span data-source="a">Aporte A</span><span data-source="b">Aporte B</span><span data-source="shared">Compartido</span><span data-source="generated">Contorno nuevo</span></div>
+        <div id="paint-retouch-tools" class="tools" hidden><label class="field">Color <input id="retouch-color" type="color" value="#f6bc68"></label><label class="field">Grosor <input id="retouch-width" type="range" min="1" max="100" value="25"></label><label class="field"><input id="retouch-erase" type="checkbox"> Borrar retoques</label><button id="retouch-undo">Deshacer</button><button id="retouch-redo">Rehacer</button><button id="retouch-reset">Eliminar retoques</button><button id="retouch-finish">Finalizar</button></div>
+        <figure class="board paint-result-board"><canvas id="mixed-painting" aria-label="Lienzo con ambas pinturas mezcladas"></canvas><canvas id="retouch-canvas" aria-label="Capa editable de retoques" hidden></canvas><canvas id="paint-provenance-canvas" aria-label="Mapa de aportes de la pintura" hidden></canvas></figure>
+        <div id="paint-provenance-legend" class="provenance-legend" hidden><span data-source="a">Aporte A</span><span data-source="b">Aporte B</span><span data-source="shared">Compartido</span><span data-source="generated">Material nuevo</span></div>
         <section id="relief" hidden aria-label="Relieve de la pintura mezclada">
-          <div class="viewer-toolbar" role="group" aria-label="Cámara del relieve">
+          <label class="field">Altura por <select id="relief-profile"><option value="dark">Tonos oscuros</option><option value="light">Tonos claros</option><option value="flat">Silueta</option></select></label><label class="field"><input id="relief-smooth" type="checkbox" checked>Detalle suave</label><label class="field">Profundidad <input id="relief-depth" type="range" min="25" max="200" value="100"></label><div class="viewer-toolbar" role="group" aria-label="Cámara del relieve">
             <div class="tool-group camera-controls">
               <button id="relief-zoom-in" class="icon-control" aria-label="Acercar relieve" title="Acercar relieve">+</button>
               <button id="relief-zoom-out" class="icon-control" aria-label="Alejar relieve" title="Alejar relieve">−</button>
-              <button id="relief-frame">Centrar</button>
+              <button id="relief-export" type="button">STL de relieve (80 mm)</button><button id="relief-frame">Centrar</button>
               <button id="relief-front">Frontal</button>
               <button id="relief-side">Lateral</button>
             </div>

@@ -1,4 +1,4 @@
-export function mixPaint(a: Uint8ClampedArray, b: Uint8ClampedArray): Uint8ClampedArray {
+export function mixPaint(a: Uint8ClampedArray, b: Uint8ClampedArray,balance=.5,mode:"average"|"multiply"|"screen"="average"): Uint8ClampedArray {
   if (a.length !== b.length || a.length % 4) throw new RangeError('Los lienzos deben tener el mismo tamaño.');
   const result = new Uint8ClampedArray(a.length);
   for (let i = 0; i < a.length; i += 4) {
@@ -7,7 +7,11 @@ export function mixPaint(a: Uint8ClampedArray, b: Uint8ClampedArray): Uint8Clamp
     const weight = alphaA + alphaB;
     if (!weight) continue;
     for (let channel = 0; channel < 3; channel++) {
-      result[i + channel] = (a[i + channel] * alphaA + b[i + channel] * alphaB) / weight;
+      const wa=alphaA*(1-balance),wb=alphaB*balance;
+      const avg=(a[i+channel]*wa+b[i+channel]*wb)/(wa+wb);
+      const overlap=2*Math.min(wa,wb)/(wa+wb);
+      const mixed=mode==='multiply'?a[i+channel]*b[i+channel]/255:mode==='screen'?255-(255-a[i+channel])*(255-b[i+channel])/255:avg;
+      result[i + channel] = avg+(mixed-avg)*overlap;
     }
     result[i + 3] = (alphaA + alphaB - alphaA * alphaB) * 255;
   }
@@ -77,3 +81,4 @@ export function reframePaint(pixels: Uint8ClampedArray, width: number, height: n
 export function creativePaint(a: Uint8ClampedArray,b: Uint8ClampedArray,width: number,height: number) {
   return mixPaint(reframePaint(a,width,height),reframePaint(b,width,height));
 }
+
