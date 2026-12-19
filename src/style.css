@@ -671,3 +671,5 @@ summary:hover { color: var(--text); }
   .sculpt-work:not(.has-reveal) #camera-hint { order: 3; }
   .sculpt-work:not(.has-reveal) #sculpt-status { order: 4; }
 }
+
+.fusion-recovery{display:grid;gap:8px;border-left:3px solid var(--player-d,#f6d775);padding:12px;background:var(--surface,#2c2f33);color:var(--text,#f3f4f5);font-size:13px}.fusion-recovery[hidden]{display:none}.fusion-recovery .tool-group{flex-wrap:wrap}
