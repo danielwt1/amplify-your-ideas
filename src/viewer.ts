@@ -1,4 +1,5 @@
-import type {HandMode,HandGesture} from './hand-deformation.ts';
+import {handPressure,type HandMode,type HandGesture} from './hand-deformation.ts';
+import type {HandJob} from './hand-worker.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -192,8 +193,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   const brushSurfaceCache=new ClaySurfaceCache();
   let cachedPiece: string | undefined;
   function releaseBrushCache(){brushSurfaceCache.reset();cachedPiece=undefined;}
-  type HandDrag={source?:HandSource;gesture:HandGesture;plane:THREE.Plane;worldAnchor:THREE.Vector3;right:THREE.Vector3;up:THREE.Vector3;startX:number;startY:number};
-  let handFrame=0,handEvent:PointerEvent|undefined;
+  type HandDrag={source?:HandSource;gesture:HandGesture;plane:THREE.Plane;worldAnchor:THREE.Vector3;right:THREE.Vector3;up:THREE.Vector3;startX:number;startY:number;pressure:number;id:number;sent:boolean;busy:boolean};
+  let handFrame=0,handEvent:PointerEvent|undefined,handId=0;
+  let handWorker:Worker|undefined,handWorkerUnavailable=false;
   let stroke: {
     piece: Piece;
     before: ClayState;
@@ -456,7 +458,55 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     render();
   }
 
-  function deformHand(event:PointerEvent) {
+  function applyHandPreview(active:NonNullable<typeof stroke>,candidate:Piece,changed:boolean,surface?:Surface){
+    if(!changed&&!active.changed)return;
+    active.piece.clay=candidate.clay;active.piece.grid=candidate.grid;active.piece.baseSize=candidate.baseSize;active.piece.surfaceReference=candidate.surfaceReference;
+    active.changed=changed;
+    const mesh=meshes.get(active.piece.id);
+    if(changed&&surface&&mesh&&candidate.grid){
+      if(updateFrame)cancelAnimationFrame(updateFrame);
+      updateFrame=0;dirtyPiece=undefined;
+      const geometry=surfaceGeometry(surface);
+      geometry.scale(candidate.grid.pitch,candidate.grid.pitch,candidate.grid.pitch);
+      geometry.translate(...candidate.grid.origin);
+      mesh.geometry.dispose();mesh.geometry=geometry;
+      if(view.editPreview){mesh.material.vertexColors=false;mesh.material.color.set('#cf9776');mesh.material.flatShading=false;mesh.material.needsUpdate=true;}
+      render();
+    }else scheduleGeometry(active.piece,!changed);
+  }
+  function failHand(active:NonNullable<typeof stroke>,error:unknown){
+    active.failed=true;
+    if(active.changed){restoreClay(active.piece,active.before);active.changed=false;scheduleGeometry(active.piece,true);}
+    view.onError?.(error instanceof Error?error.message:'No se pudo deformar la pieza.');
+  }
+  function queueHandPreview(event:PointerEvent){
+    if(stroke?.hand)stroke.hand.pressure=handPressure(event.pointerType,event.pressure,stroke.hand.pressure);
+    handEvent=event;
+    if(!handFrame&&!stroke?.hand?.busy)handFrame=requestAnimationFrame(()=>{
+      handFrame=0;const latest=handEvent;handEvent=undefined;if(latest)deformHand(latest);
+    });
+  }
+  function getHandWorker(){
+    if(handWorkerUnavailable)return undefined;
+    if(handWorker)return handWorker;
+    try{
+      handWorker=new Worker(new URL('./hand-worker.ts',import.meta.url),{type:'module'});
+      handWorker.onmessage=(event:MessageEvent<{id:number;changed?:boolean;piece?:Piece;surface?:Surface;error?:string}>)=>{
+        const active=stroke,hand=active?.hand,data=event.data;
+        if(!active||!hand||hand.id!==data.id)return;
+        hand.busy=false;
+        if(data.error){failHand(active,Error(data.error));return;}
+        applyHandPreview(active,data.piece??{...active.piece,...active.before},Boolean(data.changed),data.surface);
+        if(handEvent)queueHandPreview(handEvent);
+      };
+      handWorker.onerror=()=>{
+        handWorker?.terminate();handWorker=undefined;handWorkerUnavailable=true;
+        if(stroke?.hand){stroke.hand.busy=false;if(handEvent)queueHandPreview(handEvent);}
+      };
+      return handWorker;
+    }catch{handWorkerUnavailable=true;return undefined;}
+  }
+  function deformHand(event:PointerEvent,final=false) {
     const active=stroke,hand=active?.hand;
     if(!active||!hand||active.failed)return;
     const mesh=meshes.get(active.piece.id);
@@ -464,17 +514,19 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const projected=ray.ray.intersectPlane(hand.plane,new THREE.Vector3());
     if(!projected)return;
     const delta=mesh.worldToLocal(projected).sub(new THREE.Vector3(...hand.gesture.anchor));
-    const radius=hand.gesture.radius,pressure=event.pointerType==='pen'&&event.pressure>0?.25+.75*event.pressure:1;
+    const radius=hand.gesture.radius,pressure=hand.pressure=handPressure(event.pointerType,event.pressure,hand.pressure);
     const g:HandGesture={...hand.gesture,delta:delta.toArray(),horizontal:delta.dot(hand.right)/radius,vertical:-delta.dot(hand.up)/radius,strength:active.strength*pressure};
     const candidate={...active.piece,...active.before};
     try{
-      hand.source??=prepareHandSource(candidate);
-      const changed=deformClayByHand(candidate,g,active.symmetry,hand.source);
-      // Every frame reads the original field, even on a fast drag reversal.
-      // Releasing at the starting point therefore commits no edit.
-      if(changed||active.changed){
-        active.piece.clay=candidate.clay;active.piece.grid=candidate.grid;active.piece.baseSize=candidate.baseSize;active.piece.surfaceReference=candidate.surfaceReference;
-        active.changed=changed;scheduleGeometry(active.piece,!changed);
+      const worker=final?undefined:getHandWorker();
+      if(worker){
+        if(hand.busy){handEvent=event;return;}
+        const job:HandJob={id:hand.id,gesture:g,symmetry:active.symmetry,...(!hand.sent?{piece:candidate}:{})};
+        worker.postMessage(job);hand.sent=true;hand.busy=true;
+      }else{
+        hand.source??=prepareHandSource(candidate);
+        const changed=deformClayByHand(candidate,g,active.symmetry,hand.source);
+        applyHandPreview(active,candidate,changed);
       }
       const end=new THREE.Vector3(...hand.gesture.anchor).add(delta);
       const start=mesh.localToWorld(new THREE.Vector3(...hand.gesture.anchor));
@@ -483,12 +535,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       depthGuide.visible=true;depthGuide.material.color.set('#a2ecd4');
       placeCursor(brushCursor,mesh,new THREE.Vector3(...hand.gesture.anchor),new THREE.Vector3(...hand.gesture.normal),radius);
       mirroredCursor.visible=false;render();
-    }catch(error){
-      active.failed=true;
-      if(active.changed){restoreClay(active.piece,active.before);active.changed=false;scheduleGeometry(active.piece,true);}
-      view.onError?.(error instanceof Error?error.message:'No se pudo deformar la pieza.');
-    }
+    }catch(error){failHand(active,error);}
   }
+
   function sculpt(event: PointerEvent) {
     if (!stroke || stroke.failed || (stroke.tool==='drill'&&stroke.last)) return;
     const active = stroke;
@@ -536,6 +585,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
 
   function cancelStroke() {
+    if(stroke?.hand){handWorker?.terminate();handWorker=undefined;}
     if(handFrame)cancelAnimationFrame(handFrame);handFrame=0;handEvent=undefined;
     const active = stroke;
     const pointer = down?.pointer;
@@ -583,14 +633,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       const localRight=mesh.worldToLocal(a.clone().add(right)).sub(local).normalize();
       const localUp=mesh.worldToLocal(a.clone().add(up)).sub(local).normalize();
       stroke.hand={gesture:{mode:view.handMode??'grab',anchor:local.toArray(),normal:localNormal(intersection).toArray(),tangent:localRight.toArray(),delta:[0,0,0],
-        horizontal:0,vertical:0,radius:view.handRadius??.65,strength:stroke.strength,falloff:stroke.falloff},plane:new THREE.Plane().setFromNormalAndCoplanarPoint(direction,a),worldAnchor:a,right:localRight,up:localUp,startX:event.clientX,startY:event.clientY};
+        horizontal:0,vertical:0,radius:view.handRadius??.65,strength:stroke.strength,falloff:stroke.falloff},plane:new THREE.Plane().setFromNormalAndCoplanarPoint(direction,a),worldAnchor:a,right:localRight,up:localUp,startX:event.clientX,startY:event.clientY,pressure:handPressure(event.pointerType,event.pressure),id:++handId,sent:false,busy:false};
       showBrush(event);
     }else sculpt(event);
   });
   canvas.addEventListener('pointermove', event => {
     if (down?.pointer === event.pointerId&&stroke?.hand){
-      handEvent=event;
-      if(!handFrame)handFrame=requestAnimationFrame(()=>{handFrame=0;const latest=handEvent;handEvent=undefined;if(latest)deformHand(latest);});
+      queueHandPreview(event);
       return;
     }
     if (down?.pointer === event.pointerId) sculpt(event);
@@ -604,8 +653,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const start = down;
     if(handFrame)cancelAnimationFrame(handFrame);handFrame=0;handEvent=undefined;
     if(stroke?.hand){
+      handWorker?.terminate();handWorker=undefined;
       // Always sample the final pointer, including an exact reversal to start.
-      deformHand(event);hideCursors();
+      deformHand(event,true);hideCursors();
     }else if (stroke && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 2) sculpt(event);
     down = undefined;
     if (stroke) {

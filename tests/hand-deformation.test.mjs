@@ -71,3 +71,58 @@ test('hand surface reference survives persistence and uses continuous sub-cell g
   assert.ok(checkSurface(mesh));
   assert.deepEqual(mesh,claySurface(clayVolume(original.clay,original.grid),preservedClayData(original).signed));
 });
+
+test('mirrored rotations including vertically dominant gestures and on-plane grabs stay symmetric',()=>{
+  for(const axis of ['x','y','z']){
+    const i=['x','y','z'].indexOf(axis);
+    for(const mode of ['grab','press','stretch','bend','squeeze','twist']){
+      for(const onPlane of [true,false]){
+        const p=makeClayBase('sphere',0);
+        const anchor=[0,0,0],normal=[0,0,0],delta=[.2,.35,.4],tangent=[0,0,0];
+        normal[onPlane?(i+1)%3:i]=1;anchor[onPlane?(i+1)%3:i]=.75;tangent[(i+2)%3]=1;
+        const g={...gesture,mode,anchor,normal,tangent,delta,horizontal:.2,vertical:-.85};
+        deformClayByHand(p,g,axis);
+        const v=clayVolume(p.clay,p.grid);
+        for(let y=0;y<v.height;y++)for(let z=0;z<v.depth;z++)for(let x=0;x<v.width;x++){
+          const coords=[x,y,z],mirror=[...coords];
+          mirror[i]=Math.round((-(p.grid.origin[i]+(coords[i]+.5)*p.grid.pitch)-p.grid.origin[i])/p.grid.pitch-.5);
+          assert.equal(occupied(v,...coords),occupied(v,...mirror),axis+' '+mode+' '+onPlane);
+        }
+      }
+    }
+  }
+});
+
+test('local compensation conserves voxel material across five primitives and repeated edits',async()=>{
+  const {preservedClayData}=await import('../src/preserved-clay.ts');
+  const cases=[['sphere',[.75,0,0]],['cube',[.7,.2,0]],['cylinder',[.64,.35,0]],['cone',[.325,0,0]],['torus',[.7,0,0]]];
+  for(const [shape,anchor] of cases){
+    for(const mode of ['grab','press','stretch','bend','squeeze','twist']){
+      const p=makeClayBase(shape,0),n=count(p);
+      deformClayByHand(p,{...gesture,mode,anchor});
+      assert.ok(Math.abs(count(p)-n)/n<.01,shape+' '+mode);
+      const field=preservedClayData(p);
+      assert.ok(checkSurface(claySurface(clayVolume(p.clay,p.grid),field?.signed,field?.refinement)),shape+' '+mode);
+    }
+  }
+  const p=makeClayBase('cone',0),n=count(p);
+  for(let i=0;i<8;i++)deformClayByHand(p,{...gesture,mode:i%2?'press':'grab',anchor:[.325,0,0],delta:[0,.1,.12],horizontal:.3,vertical:-.3});
+  assert.ok(Math.abs(count(p)-n)/n<.02);
+  const saved=encodePieces([p]);assert.equal(encodePieces(decodePieces(saved)),saved);
+});
+
+test('large UI-radius drags saturate without discarding edits and stay inside grid budget',()=>{
+  const p=makeClayBase('cylinder',0),n=count(p);
+  assert.ok(deformClayByHand(p,{...gesture,mode:'grab',radius:1.5,strength:1,delta:[0,3,0]}));
+  assert.ok(p.grid.dimensions.every(n=>n<=128));assert.ok(Math.abs(count(p)-n)/n<.01);
+  assert.ok(checkSurface(claySurface(clayVolume(p.clay,p.grid))));
+});
+
+test('pen release retains the last pressure; mouse and touch remain at full pressure',async()=>{
+  const {handPressure}=await import('../src/hand-deformation.ts');
+  const low=handPressure('pen',.2);assert.equal(low,.4);
+  assert.equal(handPressure('pen',0,low),low);
+  assert.equal(handPressure('pen',1,low),1);
+  assert.equal(handPressure('mouse',0,low),1);
+  assert.equal(handPressure('touch',0,low),1);
+});

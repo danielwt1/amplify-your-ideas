@@ -2,7 +2,7 @@ import {primitiveDistance} from './primitive-field.ts';
 import {preservedClayData} from './preserved-clay.ts';
 import {squaredDistances} from './distance-field.ts';
 import {handWarp,reflectHandGesture,type HandGesture} from './hand-deformation.ts';
-import {encodeSurfaceField,quantizeSurfaceField,editedReferenceTags,encodeReferenceTags,decodeSurfaceField,decodeReferenceTags,decodeEdgeRoots,referenceOffset,type SurfaceReference} from './surface-reference.ts';
+import {encodeSurfaceField,quantizeSurfaceField,editedReferenceTags,encodeReferenceTags,decodeSurfaceField,decodeReferenceTags,decodeEdgeRoots,encodeEdgeRoots,edgeRootKey,referenceOffset,type SurfaceReference} from './surface-reference.ts';
 import { occupied, voxelIndex, type Volume } from './geometry.ts';
 
 export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone' | 'torus';
@@ -307,7 +307,20 @@ export function prepareHandSource(piece:Piece){
     const [x,y,z]=p.map((n,i)=>Math.floor((n-grid.origin[i])/grid.pitch));
     return x<0||y<0||z<0||x>=volume.width||y>=volume.height||z>=volume.depth?128:tags[voxelIndex(volume,x,y,z)]||128;
   }
-  return {field,sampleDistance,tagAt,hasTags:Boolean(tags)};
+  // Cache the immutable narrow band and occupied bounds once per drag.
+  // Empty padding never needs inverse sampling.
+  const lo:XYZ=[Infinity,Infinity,Infinity],hi:XYZ=[-Infinity,-Infinity,-Infinity];
+  const band=new Float32Array(clay.length);
+  const [w,h,d]=grid.dimensions;
+  for(let y=0;y<h;y++)for(let z=0;z<d;z++)for(let x=0;x<w;x++){
+    const i=(y*d+z)*w+x;
+    const p:XYZ=[grid.origin[0]+(x+.5)*grid.pitch,grid.origin[1]+(y+.5)*grid.pitch,grid.origin[2]+(z+.5)*grid.pitch];
+    const n=exact?sampleDistance(p):signed![i];
+    band[i]=clay[i]?Math.min(-1e-7,n):Math.max(1e-7,n);
+    if(clay[i])for(let a=0;a<3;a++){lo[a]=Math.min(lo[a],p[a]);hi[a]=Math.max(hi[a],p[a]);}
+  }
+  return {field,sampleDistance,tagAt,hasTags:Boolean(tags),tags,band,lo,hi};
+
 }
 export type HandSource=ReturnType<typeof prepareHandSource>;
 
@@ -321,36 +334,112 @@ export function deformClayByHand(piece:Piece,gesture:HandGesture,symmetry:ClaySy
      ![...gesture.anchor,...gesture.normal,...gesture.tangent,...gesture.delta,gesture.horizontal,gesture.vertical,radius,strength,falloff].every(Number.isFinite)||
      radius<.05||radius>4||strength<0||strength>1||falloff<0||falloff>1)throw Error('Los parámetros de las manos no son válidos.');
   const axis=['x','y','z'].indexOf(symmetry);
-  const gestures=[gesture];
-  if(axis>=0&&Math.abs(gesture.anchor[axis])>1e-8)gestures.push(reflectHandGesture(gesture,axis));
-  const warps=gestures.map(handWarp);
-  if(!warps[0].active)return false;
+  if(!handWarp(gesture).active)return false;
   const baseline=prepared??prepareHandSource(piece);
-  const reach=warps[0].reach+baseline.field.grid.pitch;
-  const min=gesture.anchor.map((_,i)=>Math.min(...gestures.map(g=>g.anchor[i]))-reach) as XYZ;
-  const max=gesture.anchor.map((_,i)=>Math.max(...gestures.map(g=>g.anchor[i]))+reach) as XYZ;
+  const originalGrid=baseline.field.grid,pitch=originalGrid.pitch;
+  // Reserve only the occupied envelope plus a conservative displacement/band.
+  // If it cannot fit, reduce force progressively rather than aborting a drag.
+  let effective=gesture,gestures:HandGesture[]=[],warps:ReturnType<typeof handWarp>[]=[];
+  let min:XYZ=[0,0,0],max:XYZ=[0,0,0];
+  let fits=false;
+  for(let attempt=0;attempt<10;attempt++){
+    gestures=axis<0?[effective]:[effective,reflectHandGesture(effective,axis)];
+    warps=gestures.map(handWarp);
+    if(!warps[0].active)return false;
+    const reach=warps[0].reach,margin=pitch*5;
+    min=effective.anchor.map((_,i)=>Math.max(baseline.lo[i]+Math.min(...warps.map(w=>w.shiftMin[i]))-margin,Math.min(...gestures.map(g=>g.anchor[i]))-reach-pitch)) as XYZ;
+    max=effective.anchor.map((_,i)=>Math.min(baseline.hi[i]+Math.max(...warps.map(w=>w.shiftMax[i]))+margin,Math.max(...gestures.map(g=>g.anchor[i]))+reach+pitch)) as XYZ;
+    if(min.some((n,i)=>n>max[i]))return false;
+    fits=min.every((n,i)=>originalGrid.dimensions[i]+Math.max(0,Math.ceil((originalGrid.origin[i]-n)/pitch))+Math.max(0,Math.ceil((max[i]-originalGrid.origin[i])/pitch-originalGrid.dimensions[i]))<=maxGridAxis);
+    if(fits)break;
+    effective={...effective,strength:effective.strength*.65};
+  }
+  if(!fits)return false;
   const {grid,clay}=extendField(baseline.field,min,max),volume=clayVolume(clay,grid);
-  const result=clay.slice(),signed=new Float32Array(clay.length);
+  const result=clay.slice(),signed=new Float32Array(clay.length).fill(2*pitch);
   const tags=baseline.hasTags?new Uint8Array(clay.length):undefined;
-  const [w,h,d]=grid.dimensions;
-  let changed=false;
-  for(let y=0;y<h;y++)for(let z=0;z<d;z++)for(let x=0;x<w;x++){
-    const target:XYZ=[grid.origin[0]+(x+.5)*grid.pitch,grid.origin[1]+(y+.5)*grid.pitch,grid.origin[2]+(z+.5)*grid.pitch];
-    let warp=warps[0],weight=warp.weight(target);
-    for(let i=1;i<warps.length;i++){const v=warps[i].weight(target);if(v>weight){warp=warps[i];weight=v;}}
-    const source=weight?warp.inverse(target):target;
+  const [w,h,d]=grid.dimensions,[ow,oh,od]=originalGrid.dimensions;
+  const offset=originalGrid.origin.map((n,i)=>Math.round((n-grid.origin[i])/pitch));
+  for(let y=0;y<oh;y++)for(let z=0;z<od;z++){
+    const i=(y*od+z)*ow,j=((y+offset[1])*d+z+offset[2])*w+offset[0];
+    signed.set(baseline.band.subarray(i,i+ow),j);
+    if(tags&&baseline.tags)tags.set(baseline.tags.subarray(i,i+ow),j);
+  }
+  const lower=min.map((n,i)=>Math.max(0,Math.floor((n-grid.origin[i])/pitch)));
+  const upper=max.map((n,i)=>Math.min(grid.dimensions[i]-1,Math.ceil((n-grid.origin[i])/pitch)));
+  // Local volume compensation: shift the implicit boundary only inside the
+  // hand influence. Rank candidate crossings to match the starting voxel
+  // count; constrain the correction so it cannot overwhelm the gesture.
+  const scores:number[]=[],indices:number[]=[],weights:number[]=[],sourceTags:number[]=[];
+  let targetCount=0,rawCount=0;
+  const correctionLimit=Math.min(3*pitch,effective.radius*.22);
+  for(let y=lower[1];y<=upper[1];y++)for(let z=lower[2];z<=upper[2];z++)for(let x=lower[0];x<=upper[0];x++){
+    const p:XYZ=[grid.origin[0]+(x+.5)*pitch,grid.origin[1]+(y+.5)*pitch,grid.origin[2]+(z+.5)*pitch];
+    const a=warps[0].weight(p),b=warps[1]?.weight(p)??0,weight=Math.max(a,b);
+    if(!weight)continue;
+    let source:XYZ;
+    if(a&&b){
+      const u=warps[0].inverse(p),v=warps[1].inverse(p);
+      // Overlapping mirrored influences blend continuously, including an
+      // anchor exactly on the plane. Opposed motions vanish at the seam.
+      let mix=a/(a+b);
+      if(Math.abs(effective.anchor[axis])<1e-8){
+        const direction=Math.sign(effective.delta[axis]||effective.normal[axis]||effective.tangent[axis]||1);
+        const t=clamp(.5+p[axis]*direction/(4*pitch),0,1);
+        mix=t*t*(3-2*t);
+      }
+      source=u.map((n,i)=>n*mix+v[i]*(1-mix)) as XYZ;
+    }else source=(a?warps[0]:warps[1]).inverse(p);
     const i=voxelIndex(volume,x,y,z),distance=baseline.sampleDistance(source);
-    // Outside the support preserve exact existing occupancy, including old
-    // binary drafts whose sampled field is only an approximation.
-    const value=weight?Number(distance<=0):clay[i];
+    const score=Math.round(distance/weight/pitch*1e6)*pitch/1e6;
+    targetCount+=clay[i];rawCount+=Number(score<=0);
+    signed[i]=distance;indices.push(i);weights.push(weight);
+    if(Math.abs(score)<=correctionLimit)scores.push(score);
+    if(tags)sourceTags.push(baseline.tagAt(source));
+  }
+  let correction=0;
+  if(rawCount!==targetCount&&scores.length){
+    scores.sort((a,b)=>a-b);
+    const zero=scores.findIndex(n=>n>0),base=zero<0?scores.length:zero;
+    const desired=Math.max(0,Math.min(scores.length,base+targetCount-rawCount));
+    // Equal crossings (especially mirrored pairs) must move together.
+    let edge=desired===0?-correctionLimit:desired===scores.length?correctionLimit:(scores[desired-1]+scores[desired])/2;
+    if(desired>0&&desired<scores.length&&scores[desired-1]===scores[desired]){
+      let lo=desired-1,hi=desired;
+      while(lo>0&&scores[lo-1]===edge)lo--;
+      while(hi+1<scores.length&&scores[hi+1]===edge)hi++;
+      if(desired-lo<hi+1-desired)edge=lo? (scores[lo-1]+edge)/2:Math.max(-correctionLimit,edge-pitch/1e6);
+    }
+    correction=clamp(edge,-correctionLimit,correctionLimit);
+  }
+  let changed=false;
+  for(let n=0;n<indices.length;n++){
+    const i=indices[n],distance=signed[i]-correction*weights[n];
+    const value=Number(Math.round(signed[i]/weights[n]/pitch*1e6)*pitch/1e6<=correction);
     result[i]=value;signed[i]=value?Math.min(-1e-7,distance):Math.max(1e-7,distance);
-    if(tags&&value)tags[i]=baseline.tagAt(source);
+    if(tags)tags[i]=value?sourceTags[n]:0;
     if(value!==clay[i])changed=true;
   }
   if(!changed)return false;
-  if(!result.includes(1))throw Error('La deformación eliminaría la pieza. Reduce la intensidad.');
+  if(!result.includes(1))return false;
+
   const encoded=encodeSurfaceField(quantizeSurfaceField(clayVolume(result,grid),signed,grid.pitch));
-  const reference:SurfaceReference={grid,encoded,...(tags?{tags:encodeReferenceTags(tags)}:{})};
+  const retainedRoots=new Map<number,number>();
+  const ref=piece.surfaceReference;
+  if(ref?.roots){
+    const shift=referenceOffset(ref.grid,grid);
+    if(shift){
+      const [rw,,rd]=ref.grid.dimensions;
+      for(const [key,fraction] of decodeEdgeRoots(ref.roots,product(ref.grid.dimensions))){
+        const id=Math.floor(key/27),dir=key%27,x=id%rw,y=Math.floor(id/(rw*rd)),z=Math.floor(id/rw)%rd;
+        const ax=x+shift[0],ay=y+shift[1],az=z+shift[2],bx=ax+dir%3-1,by=ay+Math.floor(dir/9)-1,bz=az+Math.floor(dir/3)%3-1;
+        const world=(x:number,y:number,z:number):XYZ=>[grid.origin[0]+(x+.5)*pitch,grid.origin[1]+(y+.5)*pitch,grid.origin[2]+(z+.5)*pitch];
+        if(warps.some(w=>w.weight(world(ax,ay,az))||w.weight(world(bx,by,bz))))continue;
+        retainedRoots.set(edgeRootKey(w,d,ax,ay,az,bx,by,bz),fraction);
+      }
+    }
+  }
+  const reference:SurfaceReference={grid,encoded,...(tags?{tags:encodeReferenceTags(tags)}:{}),...(retainedRoots.size?{roots:encodeEdgeRoots(retainedRoots)}:{})};
   piece.grid=grid;piece.clay=result;piece.surfaceReference=reference;delete piece.baseSize;
   return true;
 }

@@ -27,7 +27,8 @@ export function reflectHandGesture(g:HandGesture,axis:number):HandGesture{
   // Rotation changes handedness under reflection. Signed axis commands remain
   // consistent because the reflected tangent is used for bend/press.
   return {...g,anchor:mirror(g.anchor),normal:mirror(g.normal),tangent:mirror(g.tangent),delta:mirror(g.delta),
-    horizontal:g.mode==='twist'||g.mode==='bend'?-g.horizontal:g.horizontal};
+    horizontal:g.mode==='twist'||g.mode==='bend'?-g.horizontal:g.horizontal,
+    vertical:g.mode==='twist'||g.mode==='bend'?-g.vertical:g.vertical};
 }
 
 export function handWarp(g:HandGesture){
@@ -36,17 +37,17 @@ export function handWarp(g:HandGesture){
   const normal=unit(g.normal,[0,0,1]);
   const fallback=unit(cross(normal,Math.abs(normal[1])<.9?[0,1,0]:[1,0,0]),[1,0,0]);
   const tangent=unit(sub(g.tangent,scale(normal,dot(g.tangent,normal))),fallback);
-  const magnitude=Math.hypot(...g.delta)*strength;
+  const magnitude=Math.min(Math.hypot(...g.delta)*strength,radius*.8);
   // Keep the inverse translation contractive, enlarging the local influence
   // when the hand drags farther. This avoids folded-over or disconnected blobs.
-  const reach=mode==='grab'?Math.max(radius,Math.min(radius*2.5,magnitude*2.6)):radius;
+  const reach=mode==='grab'?Math.max(radius,Math.min(radius*2.1,magnitude*2.6)):radius;
   const move=scale(unit(g.delta,[0,0,0]),Math.min(magnitude,reach*.38));
   const travel=clamp(Math.hypot(g.horizontal,g.vertical)*strength,0,1);
   const signed=clamp((Math.abs(g.horizontal)>=Math.abs(g.vertical)?g.horizontal:-g.vertical)*strength,-1,1);
   const pivot=sub(anchor,scale(normal,radius*.28));
   const width=clamp(.7+.3*g.falloff,.7,1);
   function weight(p:XYZ){
-    const t=clamp((1-Math.hypot(p[0]-anchor[0],p[1]-anchor[1],p[2]-anchor[2])/reach)/width,0,1);
+    const t=clamp((1-Math.sqrt((p[0]-anchor[0])**2+(p[1]-anchor[1])**2+(p[2]-anchor[2])**2)/reach)/width,0,1);
     return t*t*(3-2*t);
   }
   const axis=mode==='squeeze'?tangent:mode==='stretch'?unit(g.delta,tangent):normal;
@@ -54,8 +55,8 @@ export function handWarp(g:HandGesture){
     const w=weight(p);
     if(!w)return p;
     if(mode==='grab'){
-      let q=p;
-      for(let i=0;i<7;i++)q=sub(p,scale(move,weight(q)));
+      let q:XYZ=[...p];
+      for(let i=0;i<7;i++){const k=weight(q);q[0]=p[0]-move[0]*k;q[1]=p[1]-move[1]*k;q[2]=p[2]-move[2]*k;}
       return q;
     }
     const rel=sub(p,pivot);
@@ -73,5 +74,14 @@ export function handWarp(g:HandGesture){
     const parallel=scale(axis,dot(rel,axis));
     return add(pivot,add(scale(parallel,1/f),scale(sub(rel,parallel),Math.sqrt(f))));
   }
-  return {reach,inverse,weight,active:mode==='grab'?Math.hypot(...move)>1e-7:travel>1e-7};
+  const maxShift=mode==='grab'?Math.hypot(...move):mode==='bend'||mode==='twist'?2*Math.sin(Math.abs(signed)*(mode==='twist'?1.25:.9)/2)*(reach+radius*.28):
+    (reach+radius*.28)*(mode==='stretch'?travel*.85:1/Math.max(.46,1-travel*.54)-1);
+  const shiftMin=mode==='grab'?move.map(n=>Math.min(0,n)) as XYZ:[-maxShift,-maxShift,-maxShift] as XYZ;
+  const shiftMax=mode==='grab'?move.map(n=>Math.max(0,n)) as XYZ:[maxShift,maxShift,maxShift] as XYZ;
+  return {reach,maxShift,shiftMin,shiftMax,inverse,weight,active:mode==='grab'?Math.hypot(...move)>1e-7:travel>1e-7};
+}
+
+/** A release event reports zero pen pressure. Keep the last contact force. */
+export function handPressure(pointerType:string,pressure:number,last=1):number {
+  return pointerType==='pen'?(pressure>0?.25+.75*clamp(pressure,0,1):last):1;
 }
