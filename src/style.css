@@ -730,3 +730,6 @@ summary:hover { color: var(--text); }
 #sculpt-hand-mode-field{white-space:nowrap;gap:6px}
 #hand-radius-value{min-width:3ch;font-variant-numeric:tabular-nums}
 @media(max-width:760px){#sculpt-toolbar .sculpt-brushes{flex-wrap:wrap;overflow:visible}#sculpt-precision .precision-tools{flex-wrap:nowrap;overflow-x:auto;max-width:100%}#sculpt-hand-mode-field select{min-height:44px}}
+
+.hand-multi-hint { display:none; }
+@media (any-pointer: coarse) { .hand-multi-hint:not([hidden]) { display:block; color:var(--muted); font-size:.8rem; line-height:1.4; max-width:26rem; } }

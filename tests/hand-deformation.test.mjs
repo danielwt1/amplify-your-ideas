@@ -126,3 +126,52 @@ test('pen release retains the last pressure; mouse and touch remain at full pres
   assert.equal(handPressure('mouse',0,low),1);
   assert.equal(handPressure('touch',0,low),1);
 });
+
+test('two hands combine continuous pinch, spread, rotation and translation; contact order is irrelevant',async()=>{
+  const {twoHandGesture,handWarp,reflectHandGesture}=await import('../src/hand-deformation.ts');
+  const base={...gesture,mode:'grab',radius:.95},start=[[-.45,0,.55],[.45,0,.55]],normal=[0,0,1];
+  const g=(points)=>twoHandGesture(base,start,points,normal);
+  assert.equal(handWarp(g(start)).active,false);
+  const pinched=g([[-.22,0,.55],[.22,0,.55]]),spread=g([[-.7,0,.55],[.7,0,.55]]);
+  assert.ok(pinched.pair.logScale<0&&spread.pair.logScale>0);
+  const rotated=g([[-.32,-.32,.55],[.32,.32,.55]]);
+  assert.ok(rotated.pair.angle>.7);
+  const both=g([[-.3,-.3,.55],[.85,.55,.55]]);
+  const reversed=twoHandGesture(base,[...start].reverse(),[[.85,.55,.55],[-.3,-.3,.55]],normal);
+  assert.ok(both.pair.angle>0&&both.pair.logScale>0&&both.delta[0]>0);
+  for(const p of [[.1,.1,.55],[-.3,.2,.45],[5,5,5]]){
+    const a=handWarp(both).inverse(p),b=handWarp(reversed).inverse(p);
+    assert.ok(Math.hypot(...a.map((n,i)=>n-b[i]))<1e-9);
+    const m=v=>[-v[0],v[1],v[2]],ref=handWarp(reflectHandGesture(both,0)).inverse(m(p));
+    assert.ok(Math.hypot(...m(a).map((n,i)=>n-ref[i]))<1e-9);
+  }
+  for(const [name,gesture] of [['pinch',pinched],['spread',spread],['turn',rotated],['all',both]]){
+    const p=makeClayBase('cube',0),before=count(p);
+    assert.ok(deformClayByHand(p,gesture),name);
+    assert.ok(Math.abs(count(p)-before)/before<.01,name);
+    const field=(await import('../src/preserved-clay.ts')).preservedClayData(p);
+    assert.ok(checkSurface(claySurface(clayVolume(p.clay,p.grid),field.signed,field.refinement)),name);
+  }
+});
+
+test('two contacts on a large previously edited surface retain material and exportable geometry',async()=>{
+  const {twoHandGesture}=await import('../src/hand-deformation.ts');
+  const {prepareHandSource}=await import('../src/sculpture.ts');
+  const {preservedClayData}=await import('../src/preserved-clay.ts');
+  const {handPreview}=await import('../src/hand-preview.ts');
+  const p=makeClayBase('sphere',0,[3.6,3.4,3.5]);
+  const base={...gesture,mode:'grab',anchor:[1.8,0,0],radius:1.1,strength:.75};
+  assert.ok(deformClayByHand(p,base));
+  const n=count(p),src=prepareHandSource(p);
+  assert.ok(p.clay.length>500000);
+  const g=twoHandGesture(base,[[1.75,-.5,0],[1.75,.5,0]],[[1.75,-.75,-.3],[1.75,.75,.3]],[1,0,0]);
+  assert.ok(deformClayByHand(p,g,'none',src));
+  assert.ok(Math.abs(count(p)-n)/n<.01);
+  const data=preservedClayData(p),surface=claySurface(clayVolume(p.clay,p.grid),data.signed,data.refinement);
+  assert.ok(checkSurface(surface));
+  const gpu=handPreview(surface);
+  assert.equal(gpu.positions.length,surface.positions.length);
+  assert.deepEqual(Array.from(gpu.indices),surface.indices);
+  assert.ok(gpu.normals.every(Number.isFinite));
+  const saved=encodePieces([p]);assert.equal(encodePieces(decodePieces(saved)),saved);
+});

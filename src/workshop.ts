@@ -261,6 +261,7 @@ export function startWorkshop() {
     finishFusion.hidden = !editingFusion;
     const hands=hasBrush&&currentTool==='hands';
     get('sculpt-hand-mode-field').hidden=!hands;
+    get('hand-multi-hint').hidden=!hands;
     get('hand-radius-field').hidden=!hands;
     get('hand-radius-value').textContent=input('hand-radius').valueAsNumber.toFixed(2).replace('.',',');
     get('clay-radius-field').hidden = !hasBrush || editingFusion||hands;

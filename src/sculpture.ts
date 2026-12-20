@@ -292,12 +292,22 @@ export function prepareHandSource(piece:Piece){
   const tags=editedReferenceTags({...piece,grid,clay});
   function sampleDistance(p:XYZ){
     if(exact)return primitiveDistance(piece.shape,exact,...p);
-    const [x,y,z]=p.map((n,i)=>(n-grid.origin[i])/grid.pitch-.5);
+    const x=(p[0]-grid.origin[0])/grid.pitch-.5,y=(p[1]-grid.origin[1])/grid.pitch-.5,z=(p[2]-grid.origin[2])/grid.pitch-.5;
     const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z),dx=x-ix,dy=y-iy,dz=z-iz;
+    const {width,height,depth}=volume,values=signed!;
+    // Most inverse samples are inside the existing grid. Read the eight
+    // neighboring values directly instead of allocating and checking 8 tuples.
+    if(ix>=0&&iy>=0&&iz>=0&&ix+1<width&&iy+1<height&&iz+1<depth){
+      const i=(iy*depth+iz)*width+ix,row=width,layer=width*depth;
+      const a=values[i]+(values[i+1]-values[i])*dx,b=values[i+row]+(values[i+row+1]-values[i+row])*dx;
+      const c=values[i+layer]+(values[i+layer+1]-values[i+layer])*dx,d=values[i+layer+row]+(values[i+layer+row+1]-values[i+layer+row])*dx;
+      const q=a+(b-a)*dz,r=c+(d-c)*dz;
+      return q+(r-q)*dy;
+    }
     let result=0;
     for(let k=0;k<=1;k++)for(let j=0;j<=1;j++)for(let i=0;i<=1;i++){
       const xx=ix+i,yy=iy+j,zz=iz+k;
-      const value=xx<0||yy<0||zz<0||xx>=volume.width||yy>=volume.height||zz>=volume.depth?2*grid.pitch:signed![voxelIndex(volume,xx,yy,zz)];
+      const value=xx<0||yy<0||zz<0||xx>=width||yy>=height||zz>=depth?2*grid.pitch:values[(yy*depth+zz)*width+xx];
       result+=value*(i?dx:1-dx)*(j?dy:1-dy)*(k?dz:1-dz);
     }
     return result;
@@ -330,8 +340,9 @@ export type HandSource=ReturnType<typeof prepareHandSource>;
  */
 export function deformClayByHand(piece:Piece,gesture:HandGesture,symmetry:ClaySymmetry='none',prepared?:HandSource):boolean{
   const {radius,strength,falloff}=gesture;
-  if(!['grab','press','stretch','bend','squeeze','twist'].includes(gesture.mode)||
+  if(!['grab','press','stretch','bend','squeeze','twist','pair'].includes(gesture.mode)||
      ![...gesture.anchor,...gesture.normal,...gesture.tangent,...gesture.delta,gesture.horizontal,gesture.vertical,radius,strength,falloff].every(Number.isFinite)||
+     (gesture.mode==='pair'&&(!gesture.pair||![gesture.pair.logScale,gesture.pair.angle].every(Number.isFinite)))||
      radius<.05||radius>4||strength<0||strength>1||falloff<0||falloff>1)throw Error('Los parámetros de las manos no son válidos.');
   const axis=['x','y','z'].indexOf(symmetry);
   if(!handWarp(gesture).active)return false;
