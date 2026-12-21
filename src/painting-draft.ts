@@ -32,7 +32,8 @@ export type PaintingDraft = {
 function validStroke(value: unknown): value is Stroke {
   if (!value || typeof value !== 'object') return false;
   const { color, width, eraser, points, tool, solid, style, opacity, smoothing, tolerance } = value as Record<string, unknown>;
-  return validExtras(value as Record<string,unknown>)&&typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&
+  const diffuse=(value as Stroke).diffuse;
+  return (diffuse===undefined||(diffuse===true&&tool==='smudge'))&&validExtras(value as Record<string,unknown>)&&typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&
     typeof width === 'number' && Number.isFinite(width) && width > 0 && width <= 512 &&
     (style === undefined || isStyle(style)) && (opacity === undefined || inRange(opacity,.05,1)) &&
     (smoothing === undefined || inRange(smoothing,0,.85)) && (tolerance === undefined || inRange(tolerance,0,100)) &&

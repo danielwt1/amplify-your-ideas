@@ -616,7 +616,7 @@ summary:hover { color: var(--text); }
 }
 
 @media(max-width:760px) {
-  .paint-history { width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); justify-items:center; }
+  .paint-history { width:100%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); justify-items:center; }
   .paint-history .paint-zoom { grid-column:1/-1; }
   .paint-history #paint-layers { justify-self:center; }
   .paint-layer-panel { left:0; transform:none; }
@@ -733,3 +733,7 @@ summary:hover { color: var(--text); }
 
 .hand-multi-hint { display:none; }
 @media (any-pointer: coarse) { .hand-multi-hint:not([hidden]) { display:block; color:var(--muted); font-size:.8rem; line-height:1.4; max-width:26rem; } }
+
+@media(max-width:420px){
+  .paint-history :is(#paint-clear-all,#undo,#redo){white-space:normal;font-size:12px;padding-inline:2px;min-width:0}
+}

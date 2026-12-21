@@ -186,8 +186,9 @@
                 <label class="field">Mezcla de capa <select id="paint-layer-blend"><option value="source-over">Normal</option><option value="multiply">Multiplicar</option><option value="screen">Trama</option><option value="overlay">Superponer</option></select></label><button id="paint-layer-duplicate" type="button">Duplicar capa</button><button id="paint-layer-merge" type="button" title="Combina con la capa inferior si ambas son visibles, editables y de mezcla normal">Combinar abajo</button><div class="tool-group layer-actions" role="group" aria-label="Orden y eliminación"><button id="paint-layer-up" aria-label="Subir capa">↑</button><button id="paint-layer-down" aria-label="Bajar capa">↓</button><button id="paint-layer-delete">Eliminar capa</button></div>
               </div>
             </details>
-            <button id="undo">Deshacer</button>
-            <button id="redo">Rehacer</button>
+            <button id="undo" title="Deshacer (Ctrl/Cmd+Z)">Deshacer</button>
+            <button id="redo" title="Rehacer (Ctrl/Cmd+Mayús+Z)">Rehacer</button>
+            <button id="paint-clear-all" type="button" title="Borrar todas las capas del lienzo activo">Borrar todo</button>
           </div>
         </div>
       <div id="boards" class="boards" data-focus="0">
@@ -412,8 +413,9 @@
               </div></details>
             </div>
             <div class="tool-group sculpt-history" role="group" aria-label="Historial de escultura">
-              <button id="sculpt-undo" disabled><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h12a6 6 0 0 1 6 6"/></svg>Deshacer</button>
-              <button id="sculpt-redo" disabled><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H9a6 6 0 0 0-6 6"/></svg>Rehacer</button>
+              <button id="sculpt-undo" title="Deshacer (Ctrl/Cmd+Z)" disabled><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h12a6 6 0 0 1 6 6"/></svg>Deshacer</button>
+              <button id="sculpt-redo" title="Rehacer (Ctrl/Cmd+Mayús+Z)" disabled><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H9a6 6 0 0 0-6 6"/></svg>Rehacer</button>
+              <button id="sculpt-clear-all" type="button" title="Borrar todas las piezas del escultor activo" disabled>Borrar todo</button>
               <button id="finish-fusion" hidden>Terminar de moldear</button>
             </div>
             <div class="tool-group camera-controls" role="group" aria-label="Cámara de escultura">
