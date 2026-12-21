@@ -40,6 +40,9 @@ with sync_playwright() as playwright:
         pages = [browser.new_page(viewport={'width': 1440 if i == 0 else 390, 'height': 900},
                                   is_mobile=i != 0, has_touch=i != 0) for i in range(capacity)]
         host, *guests = pages
+        result_requests = []
+        for page in pages:
+            page.on('request', lambda request: result_requests.append(request.url) if '/rpc/shadowverse_paint_result' in request.url else None)
         link = create(host, capacity)
         for guest in guests:
             guest.goto(link)
@@ -63,17 +66,24 @@ with sync_playwright() as playwright:
         expect(host.locator('#game-online-paint-status')).to_contain_text('Esperando a los demás')
         expect(guests[0].locator('#game-online-paint-players')).to_contain_text('Anfitrión · Entregó', timeout=10000)
         expect(guests[0].locator('#game-online-paint-gallery')).to_be_hidden()
+        expect(host.locator('#game-online-paint-mix')).to_be_hidden()
         mark(guests[0], 185, 300, colors[1])
         for guest in guests:
             guest.get_by_role('button', name='Entregar mi pintura').click()
+        for page in pages:
+            expect(page.get_by_role('heading', name='Pinturas listas')).to_be_visible(timeout=12000)
+            expect(page.locator('#game-online-paint-gallery')).to_be_hidden()
+        assert not result_requests
         snapshots = []
         for page in pages:
+            page.locator('#game-online-paint-mix').click()
             expect(page.get_by_role('heading', name='Revelación')).to_be_visible(timeout=12000)
             canvas = page.get_by_label('Obra conjunta', exact=True)
             expect(canvas).to_be_visible()
             snapshots.append(canvas.evaluate('(canvas) => canvas.toDataURL()'))
             assert canvas.evaluate('(canvas) => canvas.getBoundingClientRect().width <= innerWidth')
         assert len(set(snapshots)) == 1
+        assert len(result_requests) == capacity
         assert rgba(host.get_by_label('Obra conjunta', exact=True), 185, 300)[3] > 0
         host.get_by_role('button', name='A · Anfitrión').click()
         assert rgba(host.get_by_label('A · Anfitrión'), 185, 300)[3] == 0

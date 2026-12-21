@@ -58,6 +58,7 @@ export function mountPaintingRound(actions: {
   const brush = get<HTMLButtonElement>('brush');
   const eraser = get<HTMLButtonElement>('eraser');
   const submit = get<HTMLButtonElement>('submit');
+  const mix = get<HTMLButtonElement>('mix');
   const result = get<HTMLCanvasElement>('result');
   const choices = get('views');
   const retry = get<HTMLButtonElement>('retry');
@@ -70,6 +71,7 @@ export function mountPaintingRound(actions: {
   let pendingArt: string | undefined;
   let submitError = '';
   let storageFailed = false;
+  let allDelivered = false;
   let loaded = false;
   let loading = false;
   let failed = false;
@@ -89,10 +91,21 @@ export function mountPaintingRound(actions: {
     timer = setTimeout(save, 180);
   }
 
+  function drawReveal() {
+    gallery.hidden = !allDelivered || !loaded;
+    mix.hidden = !allDelivered || loaded || failed;
+    mix.disabled = loading;
+    retry.hidden = !allDelivered || !failed;
+    if (!allDelivered) return;
+    title.textContent = loaded ? 'Revelación' : 'Pinturas listas';
+    if (!loaded && !failed) status.textContent = loading ? 'Mezclando las pinturas…' : 'Todos entregaron. Ya puedes ver la obra conjunta.';
+  }
+
   function showResult() {
-    if (loading || loaded || failed) return;
+    if (!allDelivered || loading || loaded) return;
+    failed = false;
     loading = true;
-    status.textContent = 'Preparando la revelación…';
+    drawReveal();
     const round = activeRound;
     void actions.result().then(async contributions => {
       const decoded = await Promise.allSettled(contributions.map(art => pixelsFromPng(art.png)));
@@ -122,12 +135,16 @@ export function mountPaintingRound(actions: {
     }).catch(() => {
       if (round !== activeRound) return;
       failed = true;
-      retry.hidden = false;
-      status.textContent = 'No se pudo cargar la revelación.';
-    }).finally(() => { if (round === activeRound) loading = false; });
+      status.textContent = 'No se pudo cargar la mezcla.';
+    }).finally(() => {
+      if (round !== activeRound) return;
+      loading = false;
+      drawReveal();
+    });
   }
 
-  retry.onclick = () => { retry.hidden = true; failed = false; showResult(); };
+  mix.onclick = showResult;
+  retry.onclick = showResult;
   brush.onclick = () => { tool = 'brush'; brush.ariaPressed = 'true'; eraser.ariaPressed = 'false'; };
   eraser.onclick = () => { tool = 'eraser'; brush.ariaPressed = 'false'; eraser.ariaPressed = 'true'; };
   get('undo').onclick = () => { if (editing && painting?.undo()) changed(); };
@@ -162,7 +179,6 @@ export function mountPaintingRound(actions: {
       finished = loaded = loading = failed = storageFailed = false;
       pendingArt = undefined;
       submitError = '';
-      retry.hidden = true;
       choices.replaceChildren();
       result.getContext('2d')!.clearRect(0, 0, size, size);
       const canvas = document.createElement('canvas');
@@ -177,12 +193,12 @@ export function mountPaintingRound(actions: {
         if (draft) painting.restore(decodePaintingDraft(draft).canvases[0]);
       } catch { storageFailed = true; }
     }
-    const revealed = room.phase === 'revealed';
+    allDelivered = room.phase === 'revealed';
     finished = room.players.some(player => player.slot === room.me && player.ready);
-    editing = !finished && !revealed;
-    title.textContent = revealed ? 'Revelación' : 'Tu pintura';
-    editor.hidden = revealed;
-    gallery.hidden = !revealed;
+    editing = !finished && !allDelivered;
+    if (!allDelivered) title.textContent = 'Tu pintura';
+    editor.hidden = allDelivered;
+    drawReveal();
     tools.inert = !editing || sending || !!pendingArt;
     submit.hidden = finished;
     submit.disabled = sending;
@@ -191,8 +207,7 @@ export function mountPaintingRound(actions: {
       row.textContent = `${player.name}${player.slot === room.me ? ' (tú)' : ''} · ${player.ready ? 'Entregó' : 'Pintando'}`;
       return row;
     }));
-    if (revealed) showResult();
-    else if (!sending) status.textContent = finished ? 'Tu pintura está entregada. Esperando a los demás.'
+    if (!allDelivered && !sending) status.textContent = finished ? 'Tu pintura está entregada. Esperando a los demás.'
       : submitError || (storageFailed ? 'El navegador no pudo guardar tu borrador.' : 'Las pinturas de los demás se revelan cuando todos entreguen.');
   };
 }
