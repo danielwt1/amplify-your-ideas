@@ -27,7 +27,7 @@ def rgba(canvas, x, y):
 
 
 def mark(page, x, y, color):
-    page.locator('#game-online-paint-color').fill(color)
+    page.locator('#color').fill(color)
     canvas = page.get_by_label('Mi lienzo de pintura')
     width = canvas.bounding_box()['width']
     canvas.click(position={'x': width*x/512, 'y': width*y/512})
@@ -43,28 +43,45 @@ with sync_playwright() as playwright:
         result_requests = []
         for page in pages:
             page.on('request', lambda request: result_requests.append(request.url) if '/rpc/shadowverse_paint_result' in request.url else None)
+        local = None
+        if capacity == 2:
+            host.goto(url + '#taller/pintura')
+            local_canvas = host.locator('#canvas-a')
+            local_canvas.click()
+            assert rgba(local_canvas, 256, 256)[3] > 0
+            local = local_canvas.evaluate('(canvas) => canvas.toDataURL()')
         link = create(host, capacity)
         for guest in guests:
             guest.goto(link)
             expect(guest).to_have_url(url + '#sala', timeout=15000)
             expect(guest.get_by_role('dialog')).to_have_count(0)
         for page in pages:
-            expect(page.get_by_role('heading', name='Tu pintura')).to_be_visible(timeout=12000)
+            expect(page.locator('#studio-mode-label')).to_have_text('Pintura online', timeout=12000)
+            expect(page.locator('.paint-atelier-room')).to_be_visible()
+            expect(page.locator('#paint-style')).to_be_visible()
+            expect(page.locator('#canvas-b')).to_be_hidden()
             expect(page.get_by_label('Mi lienzo de pintura')).to_have_count(1)
             expect(page.get_by_role('button', name='Pintura B', exact=True)).to_have_count(0)
             expect(page.locator('#game-online-paint-gallery')).to_be_hidden()
 
+        assert rgba(host.get_by_label('Mi lienzo de pintura'), 256, 256)[3] == 0
         colors = ['#cc2233', '#3355ee', '#117744', '#882299']
         for i, page in enumerate(pages):
             mark(page, 85 + i * 100, 100, colors[i])
             if i:
                 assert rgba(page.get_by_label('Mi lienzo de pintura'), 85, 100)[3] == 0
+        host.locator('#paint-layers summary').click()
+        host.locator('#paint-layer-add').click()
+        host.locator('#paint-layers summary').click()
+        mark(host, 85, 220, '#407721')
         host.reload()
         expect(host.get_by_label('Mi lienzo de pintura')).to_be_visible(timeout=12000)
         assert rgba(host.get_by_label('Mi lienzo de pintura'), 85, 100)[0] > 0
+        assert rgba(host.get_by_label('Mi lienzo de pintura'), 85, 220)[3] > 0
+        expect(host.locator('#paint-layer-count')).to_have_text('2')
         host.get_by_role('button', name='Entregar mi pintura').click()
         expect(host.locator('#game-online-paint-status')).to_contain_text('Esperando a los demás')
-        expect(guests[0].locator('#game-online-paint-players')).to_contain_text('Anfitrión · Entregó', timeout=10000)
+        expect(guests[0].locator('#online-paint-progress')).to_have_text(f'1 de {capacity} entregaron', timeout=10000)
         expect(guests[0].locator('#game-online-paint-gallery')).to_be_hidden()
         expect(host.locator('#game-online-paint-mix')).to_be_hidden()
         mark(guests[0], 185, 300, colors[1])
@@ -87,6 +104,10 @@ with sync_playwright() as playwright:
         assert rgba(host.get_by_label('Obra conjunta', exact=True), 185, 300)[3] > 0
         host.get_by_role('button', name='A · Anfitrión').click()
         assert rgba(host.get_by_label('A · Anfitrión'), 185, 300)[3] == 0
+        if local:
+            host.goto(url + '#taller/pintura')
+            expect(host.locator('#studio-mode-label')).to_have_text('Pintura local')
+            assert host.locator('#canvas-a').evaluate('(canvas) => canvas.toDataURL()') == local
         print(f'{capacity} players: direct join, independent edits, reconnect and synchronized blind reveal.', flush=True)
         for page in pages:
             page.close()

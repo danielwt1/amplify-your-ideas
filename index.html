@@ -82,18 +82,6 @@
           <h1 id="game-online-paint-title">Tu pintura</h1>
           <p id="game-online-paint-status" class="game-room-notice" role="status"></p>
           <ul id="game-online-paint-players" class="game-online-players" aria-label="Progreso de participantes"></ul>
-          <div id="game-online-paint-editor" class="game-online-editor">
-            <div id="game-online-paint-paper" class="game-online-paper"></div>
-            <div id="game-online-paint-tools" class="game-online-tools" role="group" aria-label="Herramientas de pintura">
-              <label>Color <input id="game-online-paint-color" type="color" value="#273a2e"></label>
-              <label>Grosor <input id="game-online-paint-width" type="range" min="1" max="65" value="16"></label>
-              <button type="button" id="game-online-paint-brush" aria-pressed="true">Pincel</button>
-              <button type="button" id="game-online-paint-eraser" aria-pressed="false">Borrador</button>
-              <button type="button" id="game-online-paint-undo">Deshacer</button>
-              <button type="button" id="game-online-paint-redo">Rehacer</button>
-            </div>
-            <button id="game-online-paint-submit" class="game-room-primary" type="button">Entregar mi pintura</button>
-          </div>
           <button id="game-online-paint-mix" class="game-room-primary" type="button" hidden>Mezclar pinturas</button>
           <button id="game-online-paint-retry" class="game-room-secondary" type="button" hidden>Reintentar mezcla</button>
           <div id="game-online-paint-gallery" hidden>
@@ -153,6 +141,10 @@
   <header class="masthead">
     <button type="button" id="game-menu-button" class="game-menu-button" title="Volver al menú" aria-label="Volver al menú">☰ <span>Menú</span></button><span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</span>
     <span id="studio-mode-label" class="studio-mode-label">Pintura local</span>
+      <div id="online-paint-actions" class="paint-project-bar" hidden>
+        <span id="online-paint-progress" role="status"></span>
+        <button id="online-paint-submit" class="primary" type="button">Entregar mi pintura</button>
+      </div>
       <div class="paint-project-bar" id="paint-project-bar">
         <div class="segmented player-picker" role="group" aria-label="Lienzo activo">
           <button id="select-a" data-participant="a" aria-pressed="true" aria-controls="canvas-a">Pintura A</button>
@@ -248,7 +240,7 @@
           </div>
         </div>
       <div id="boards" class="boards" data-focus="0">
-        <figure class="board selected"><figcaption><span class="board-index" aria-hidden="true">A</span> Lienzo A <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></div></figure>
+        <figure class="board selected"><figcaption><span id="paint-owner-slot" class="board-index" aria-hidden="true">A</span> <span id="paint-owner-label">Lienzo A</span> <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></div></figure>
         <figure class="board"><figcaption><span class="board-index" aria-hidden="true">B</span> Lienzo B <button class="board-focus" data-focus="1" aria-label="Enfocar B" title="Enfocar B">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></div></figure>
       </div>
       </div>

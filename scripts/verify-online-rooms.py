@@ -36,10 +36,15 @@ with sync_playwright() as playwright:
     expect(host.locator('#game-lobby-free')).to_be_hidden()
     expect(host.locator('#game-lobby-message')).to_have_text('El taller online de Escultura sigue pendiente.')
     old_link = host.locator('#game-invite-link').input_value()
+    host.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+    host.get_by_role('button', name='Copiar', exact=True).click()
+    expect(host.locator('#game-invite-note')).to_have_text('Enlace copiado.')
+    assert host.evaluate('navigator.clipboard.readText()') == old_link
     host.reload()
     expect(host.locator('#game-lobby-seats')).to_contain_text('Anfitrion (tú)')
+    expect(host.locator('#game-invite-link')).to_have_value(old_link)
     host.get_by_role('button', name='Renovar enlace').click()
-    expect(host.locator('#game-invite-link')).not_to_have_value('')
+    expect(host.locator('#game-invite-link')).not_to_have_value(old_link)
     link = host.locator('#game-invite-link').input_value()
     assert '#unirse?codigo=' in link and old_link != link
     guest.goto(url + '#unirse')

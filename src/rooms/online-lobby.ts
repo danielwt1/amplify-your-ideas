@@ -5,7 +5,11 @@ import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type P
 declare const __SHADOWVERSE_BACKEND_URL__: string;
 declare const __SHADOWVERSE_PUBLISHABLE_KEY__: string;
 
-type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; code?: string; guestSecret?: string };
+type Invitation = { code: string; expiresAt: number };
+type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; invitation?: Invitation; guestSecret?: string };
+const issueInvitation = (code?: string): Invitation | undefined => code ? { code, expiresAt: Date.now() + 86_400_000 } : undefined;
+const validInvitation = (value?: Invitation) => value && isOnlineInvite(value.code) && value.expiresAt > Date.now();
+export type OnlinePaintEditor = { key: string; slot: LobbyRoom['me'] };
 type EntryIdentity = { name: string; guestSecret?: string };
 const roomKey = 'shadowverse-online-room-v1';
 const guestHostKey = 'shadowverse-guest-host-v1';
@@ -27,12 +31,14 @@ function describe(error: unknown): string {
   return 'No se pudo conectar con la sala. Vuelve a intentarlo.';
 }
 
-export function mountOnlineLobby(go: (hash: string) => void) {
+export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () => void, capturePaint: () => string | undefined) {
   const url = typeof __SHADOWVERSE_BACKEND_URL__ === 'string' ? __SHADOWVERSE_BACKEND_URL__ : '';
   const key = typeof __SHADOWVERSE_PUBLISHABLE_KEY__ === 'string' ? __SHADOWVERSE_PUBLISHABLE_KEY__ : '';
   if (!url || !key) return;
 
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const deliver = get<HTMLButtonElement>('online-paint-submit');
+  const progress = get('online-paint-progress');
   const account = get<HTMLDialogElement>('game-account');
   const form = get<HTMLFormElement>('game-account-form');
   const guestDialog = get<HTMLDialogElement>('game-guest');
@@ -49,12 +55,15 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   const listing = get<HTMLButtonElement>('game-public-refresh');
   let connection: ReturnType<typeof connectAmplifyLobby> | undefined;
   let current: Seat | undefined;
-  let saved: Pick<Seat, 'privacy' | 'guestSecret'> & { id: string } | undefined;
+  let saved: Pick<Seat, 'privacy' | 'guestSecret' | 'invitation'> & { id: string } | undefined;
   try { saved = JSON.parse(sessionStorage.getItem(roomKey) ?? 'null') ?? undefined; } catch {}
   const client = () => connection ??= connectAmplifyLobby(url, key);
   let authentication: Promise<string | undefined> | undefined;
   let fetching = false;
   let mutating = false;
+  let copiedCode: string | undefined;
+  let sendingPainting = false;
+  let submission: { roomId: string; png: string; failed: boolean } | undefined;
   let pendingGuest: { target: string; secret: string } | undefined;
   let guestHostSecret: string | undefined;
   let hostRequest: { configuration: string; roomId: string } | undefined;
@@ -155,7 +164,8 @@ export function mountOnlineLobby(go: (hash: string) => void) {
 
   const remember = (seat?: Seat) => {
     current = seat;
-    saved = seat && { id: seat.room.id, privacy: seat.privacy, guestSecret: seat.guestSecret };
+    saved = seat && { id: seat.room.id, privacy: seat.privacy, guestSecret: seat.guestSecret,
+      invitation: seat.room.isHost && seat.privacy === 'private' ? seat.invitation : undefined };
     resumeButtons.forEach(button => { button.hidden = !saved; });
     try {
       if (saved) sessionStorage.setItem(roomKey, JSON.stringify(saved));
@@ -163,30 +173,57 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     } catch {}
   };
 
-  const paintingRound = mountPaintingRound({
-    async submit(png) {
-      if (!current || mutating) throw Error('No active painting round');
-      const seat = current;
-      mutating = true;
-      try {
-        const room = await (await client()).lobby.submitPainting(seat.room.id, png, seat.guestSecret);
-        if (current?.room.id === room.id) { remember({ ...seat, room }); draw(); }
-      } finally { mutating = false; }
-    },
-    async result() {
-      if (!current) throw Error('No active painting round');
-      const { room, guestSecret } = current;
-      return (await client()).lobby.paintingResult(room.id, guestSecret);
-    },
+  const editor = (): OnlinePaintEditor | undefined => {
+    const room = current?.room;
+    if (!room?.paintOnline || room.phase !== 'creating' || room.players.some(player => player.slot === room.me && player.ready)) return;
+    return { key: `shadowverse-paint-round:${room.id}:${room.round}:${room.me}`, slot: room.me };
+  };
+
+  const paintingRound = mountPaintingRound(async () => {
+    if (!current) throw Error('No active painting round');
+    const { room, guestSecret } = current;
+    return (await client()).lobby.paintingResult(room.id, guestSecret);
   });
+
+  deliver.onclick = async () => {
+    if (!current || mutating || !editor()) return;
+    const seat = current;
+    const png = submission?.roomId === seat.room.id ? submission.png : capturePaint();
+    if (!png) { progress.textContent = 'Termina el trazo antes de entregar.'; return; }
+    submission = { roomId: seat.room.id, png, failed: false };
+    sendingPainting = mutating = true;
+    draw();
+    try {
+      const room = await (await client()).lobby.submitPainting(seat.room.id, png, seat.guestSecret);
+      if (current?.room.id === room.id) remember({ ...current, room });
+      submission = undefined;
+    } catch {
+      submission = { roomId: seat.room.id, png, failed: true };
+    } finally {
+      sendingPainting = mutating = false;
+      if (location.hash === '#sala') draw();
+    }
+  };
 
   function draw() {
     if (!current) return;
-    const { room, privacy, code } = current;
+    const { room, privacy, invitation } = current;
     const painting = room.paintOnline === true && room.phase !== 'lobby';
     get('game-lobby-setup').hidden = painting;
     get('game-online-paint').hidden = !painting;
     get('game-lobby-back').textContent = '← Menú';
+    editorChanged();
+    if (editor()) {
+      const pending = submission?.roomId === room.id ? submission : undefined;
+      get('paint-workspace').inert = Boolean(pending);
+      deliver.disabled = sendingPainting;
+      deliver.textContent = pending?.failed ? 'Reintentar entrega' : 'Entregar mi pintura';
+      const ready = room.players.filter(player => player.ready).length;
+      const message = sendingPainting ? 'Entregando tu pintura…' : pending?.failed ? 'No se pudo confirmar la entrega.'
+        : `${ready} de ${room.players.length} entregaron`;
+      if (progress.textContent !== message) progress.textContent = message;
+      return;
+    }
     if (painting) { paintingRound(room); return; }
     get('game-lobby-title').textContent = 'Sala de partida';
     get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
@@ -206,10 +243,14 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     }));
     const privateHost = privacy === 'private' && room.isHost;
     get('game-lobby-invitation').hidden = !privateHost;
-    renew.hidden = !privateHost;
+    const code = privateHost && validInvitation(invitation) ? invitation?.code : undefined;
+    renew.hidden = !privateHost || room.phase !== 'lobby';
+    renew.textContent = code ? 'Renovar enlace' : 'Generar enlace';
     invite.value = code ? `${location.origin}${location.pathname}#unirse?codigo=${code}` : '';
     copy.disabled = !code;
-    get('game-invite-note').textContent = code ? 'La invitación caduca en 24 horas.' : 'Renueva el enlace para volver a compartirlo.';
+    get('game-invite-note').textContent = code
+      ? copiedCode === code ? 'Enlace copiado.' : 'El enlace vence 24 horas después de generarlo.'
+      : 'Genera un enlace para compartir esta sala.';
     leave.hidden = room.isHost || room.phase !== 'lobby';
     get('game-lobby-back').textContent = '← Menú';
     get('game-lobby-start').hidden = true;
@@ -221,13 +262,16 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     fetching = true;
     try {
       const { lobby } = await client();
-      let room = guestSecret ? await lobby.getAsGuest(id, guestSecret) : await lobby.get(id);
-      if (room.isHost && room.mode === 'painting' && room.phase === 'lobby' && !room.paintOnline) {
-        room = await lobby.enablePainting(id, guestSecret);
+      const applyRoom = (room: LobbyRoom) => {
+        if (saved?.id !== id || location.hash !== '#sala' || (current?.room.id === id && current.room.revision > room.revision)) return false;
+        remember({ room, privacy, guestSecret, invitation: saved.invitation });
+        draw();
+        return true;
+      };
+      const room = guestSecret ? await lobby.getAsGuest(id, guestSecret) : await lobby.get(id);
+      if (applyRoom(room) && room.isHost && room.mode === 'painting' && room.phase === 'lobby' && !room.paintOnline) {
+        applyRoom(await lobby.enablePainting(id, guestSecret));
       }
-      if (saved?.id !== id || location.hash !== '#sala' || (current?.room.id === id && current.room.revision > room.revision)) return;
-      remember({ room, privacy, guestSecret, code: current?.code });
-      draw();
     } catch (error) {
       if (saved?.id === id && location.hash === '#sala') lobbyStatus.textContent = describe(error);
     } finally { fetching = false; }
@@ -255,7 +299,7 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     const origin = location.hash;
     try {
       status.textContent = 'Entrando en la sala…';
-      if (current?.code !== code) {
+      if (current?.invitation?.code !== code) {
         const guestSecret = tabGuestSecret();
         let name = `Invitado ${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
         try {
@@ -301,19 +345,25 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     finally { listing.disabled = false; }
   };
   copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(invite.value); get('game-invite-note').textContent = 'Enlace copiado.'; }
+    const invitation = current?.invitation;
+    if (!invite.value || !invitation) return;
+    try { await navigator.clipboard.writeText(invite.value); copiedCode = invitation.code; get('game-invite-note').textContent = 'Enlace copiado.'; }
     catch { invite.select(); get('game-invite-note').textContent = 'Copia el enlace seleccionado.'; }
   };
   renew.onclick = async () => {
     if (!current || mutating) return;
     mutating = true;
-    const seat = current;
+    const { room, guestSecret } = current;
+    renew.disabled = true;
     try {
       const { lobby } = await client();
-      seat.code = seat.guestSecret ? await lobby.rotateAsGuest(seat.room.id, seat.guestSecret) : await lobby.rotate(seat.room.id);
-      if (current === seat) draw();
-    } catch (error) { lobbyStatus.textContent = describe(error); }
-    finally { mutating = false; }
+      const code = guestSecret ? await lobby.rotateAsGuest(room.id, guestSecret) : await lobby.rotate(room.id);
+      if (current?.room.id === room.id && current.guestSecret === guestSecret) {
+        remember({ ...current, invitation: issueInvitation(code) });
+        draw();
+      }
+    } catch (error) { get('game-invite-note').textContent = describe(error); }
+    finally { mutating = false; renew.disabled = false; }
   };
   leave.onclick = async () => {
     if (!current || mutating) return;
@@ -356,17 +406,17 @@ export function mountOnlineLobby(go: (hash: string) => void) {
             hostRequest = { configuration, roomId: crypto.randomUUID() };
           }
           const { room, inviteCode } = await lobby.createAsGuest(hostRequest.roomId, guestSecret, name, mode, match.capacity, match.privacy);
-          const playable = mode === 'painting' ? await lobby.enablePainting(room.id, guestSecret) : room;
           hostRequest = undefined;
-          return { room: playable, privacy: match.privacy, code: inviteCode, guestSecret };
+          return { room, privacy: match.privacy, invitation: issueInvitation(inviteCode), guestSecret };
         }
         const { room, inviteCode } = match.privacy === 'public'
           ? { room: await lobby.createPublic(name, mode, match.capacity), inviteCode: undefined }
           : await lobby.create(name, mode, match.capacity);
-        return { room: mode === 'painting' ? await lobby.enablePainting(room.id) : room, privacy: match.privacy, code: inviteCode };
+        return { room, privacy: match.privacy, invitation: issueInvitation(inviteCode) };
       }, configuration, true);
     },
     join,
+    editor,
     showRoom() {
       if (current) draw();
       else if (!saved) { go('#unirse'); return; }

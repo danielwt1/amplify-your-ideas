@@ -1,4 +1,4 @@
-import { mountOnlineLobby } from './rooms/online-lobby.ts';
+import { mountOnlineLobby, type OnlinePaintEditor } from './rooms/online-lobby.ts';
 import {DEFAULT_MATCH,MATCH_STORAGE_KEY,normalizeMatch,inviteCode,parseInvitation,type MatchConfig} from './match-config.ts';
 export type GameMode='paint'|'sculpt';
 type GamePage='home'|'modes'|'preferences'|'studio'|'match'|'lobby'|'join';
@@ -27,7 +27,10 @@ function read():GamePreferences {
     motion:p.motion===true,contrast:p.contrast===true,
   };}catch{return {};}
 }
-export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMode)=>void;leaveStudio:()=>void}){
+export function mountGameShell({openStudio, leaveStudio, openOnlinePaint, capturePaint}: {
+  openStudio: (mode: GameMode) => void; leaveStudio: () => void;
+  openOnlinePaint: (editor: OnlinePaintEditor) => void; capturePaint: () => string | undefined;
+}) {
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const shell=get('game-shell'),header=document.querySelector<HTMLElement>('.masthead')!,main=document.querySelector<HTMLElement>('main')!;
   const prefs=read();
@@ -76,15 +79,27 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
   };
   const go=(hash:string)=>{if(location.hash===hash)render();else location.hash=hash;};
   const enter=(mode:GameMode)=>go(routeFor(mode));
-  const online = mountOnlineLobby(go);
+  let studioKey: string | undefined;
+  const online = mountOnlineLobby(go, () => {
+    if (location.hash === '#sala' && studioKey !== online?.editor()?.key) render();
+  }, capturePaint);
   function render(){
-    const next=gameRoute(location.hash),studio=next.page==='studio';
-    if(page==='studio'&&!studio)leaveStudio();
+    const next=gameRoute(location.hash);
+    const editor = next.page === 'lobby' ? online?.editor() : undefined;
+    const nextStudioKey = editor?.key ?? (next.page === 'studio' ? next.mode : undefined);
+    const changed = studioKey !== nextStudioKey;
+    if (changed && studioKey) leaveStudio();
+    studioKey = nextStudioKey;
+    const studio = Boolean(studioKey);
     page=next.page;
     document.body.dataset.gameScreen=studio?'studio':'menu';
     shell.hidden=studio;header.hidden=!studio;main.hidden=!studio;
     header.inert=!studio;main.inert=!studio;shell.inert=studio;
     for(const [id,route] of [['game-home','home'],['game-modes','modes'],['game-preferences','preferences'],['game-match','match'],['game-lobby','lobby'],['game-join-page','join']])get(id).hidden=next.page!==route;
+    if (editor) {
+      if (changed) { openOnlinePaint(editor); online?.showRoom(); get('game-menu-button').focus({preventScroll:true}); }
+      return;
+    }
     if(studio&&next.mode){prefs.last=next.mode;save();openStudio(next.mode);get('game-menu-button').focus({preventScroll:true});return;}
     get('paint').hidden=true;get('sculpt').hidden=true;
     const resume=get<HTMLButtonElement>('game-continue');resume.hidden=!prefs.last;

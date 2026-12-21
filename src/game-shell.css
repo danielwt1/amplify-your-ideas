@@ -127,9 +127,6 @@ body.studio-shell[data-game-screen=studio]{--desk:#202520;--surface:#292f2a;--ho
 .game-invitation-row button:not(:disabled){opacity:1;cursor:pointer}
 .game-lobby-seat{overflow-wrap:anywhere;min-width:0}
 .game-room-page:has(#game-online-paint:not([hidden])){max-width:720px}
-.game-online-editor{display:grid;gap:10px}
-.game-online-editor[hidden]{display:none}
-.game-online-paper{width:min(100%,512px);margin-inline:auto}
 .game-online-canvas{display:block;width:min(100%,512px);height:auto;aspect-ratio:1;background:#fffdf7;border-radius:5px;margin-inline:auto;touch-action:none}
 .game-online-tools,.game-online-players{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .game-online-players{padding:0;list-style:none;font-size:13px;color:#e9d5b7}
