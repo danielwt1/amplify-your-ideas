@@ -52,7 +52,7 @@
         </div>
       </aside>
         <div class="paint-options">
-          <button id="compare-paint" hidden>Comparar</button>
+          <button id="paint-clean" type="button" aria-pressed="false" title="Ocultar herramientas (F)">Vista limpia</button><button id="compare-paint" aria-pressed="false">Comparar A/B</button>
           <div class="paint-adjustments tool-group" role="group" aria-label="Ajustes de la herramienta">
             <label id="paint-color-field" class="field">Color <input id="color" type="color" value="#3b4648"></label>
             <label id="paint-width-field" class="field">Grosor <input id="width" type="range" min="1" max="100" value="60"><output id="brush-size" for="width">60 px</output></label>
@@ -60,6 +60,8 @@
             <details id="paint-advanced" class="paint-popover">
               <summary>Ajustes</summary>
               <div class="paint-popover-panel">
+                <label class="field">Cursor <select id="paint-cursor-style"><option value="art">Herramienta</option><option value="precision">Precisión</option></select></label>
+                <label class="field">Superficie <select id="paint-paper"><option value="plain">Lisa</option><option value="paper">Papel</option><option value="linen">Lienzo</option></select></label>
                 <label id="paint-opacity-field" class="field">Opacidad <input id="paint-opacity" type="range" min="5" max="100" value="100"><output id="paint-opacity-value">100%</output></label>
                 <label id="paint-smoothing-field" class="field">Suavizado <input id="paint-smoothing" type="range" min="0" max="85" value="0"><output id="paint-smoothing-value">0%</output></label>
                 <label id="paint-tolerance-field" class="field" hidden>Tolerancia <input id="paint-tolerance" type="range" min="0" max="100" value="32"><output id="paint-tolerance-value">32</output></label>
@@ -103,7 +105,7 @@
             <button id="redo">Rehacer</button>
           </div>
         </div>
-      <div id="boards" class="boards">
+      <div id="boards" class="boards" data-focus="0">
         <figure class="board selected"><figcaption><span class="board-index" aria-hidden="true">A</span> Lienzo A <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></div></figure>
         <figure class="board"><figcaption><span class="board-index" aria-hidden="true">B</span> Lienzo B <button class="board-focus" data-focus="1" aria-label="Enfocar B" title="Enfocar B">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></div></figure>
       </div>
@@ -287,7 +289,9 @@
               <button id="join-workshop">Unir piezas del taller</button>
           </div>
           <div id="sculpt-toolbar" class="viewer-toolbar">
+
             <div id="sculpt-selection-bar" role="group" aria-label="Selección y montaje">
+              <label class="field" id="sculpt-finish-field">Material <select id="sculpt-finish"><option value="authors">Autores</option><option value="clay">Arcilla</option><option value="plaster">Yeso</option><option value="ceramic">Cerámica</option></select></label><button id="sculpt-assembly-toggle" aria-expanded="false" type="button">Montaje</button>
               <div class="tool-group sculpt-select-tools">
                 <button id="sculpt-select" type="button" aria-pressed="false" title="Seleccionar (V)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 7z"/></svg>Seleccionar</button>
                 <button id="sculpt-multi" type="button" aria-pressed="false" title="Activar selección múltiple"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="m5 7 2 2 3-4m5 12 2 2 3-4"/></svg>Varias</button>
@@ -308,6 +312,10 @@
                 </div>
             </div>
             <div class="tool-group sculpt-brushes" role="group" aria-label="Herramientas de arcilla">
+              <button id="sculpt-hands" data-clay-tool="hands" aria-pressed="false" title="Manos (M)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg>Manos</button>
+              <label id="sculpt-hand-mode-field" class="field" hidden>Gesto <select id="sculpt-hand-mode"><option value="grab">Agarrar</option><option value="press">Aplastar</option><option value="stretch">Estirar</option><option value="bend">Doblar</option><option value="squeeze">Comprimir</option><option value="twist">Retorcer</option></select></label>
+              <span id="hand-multi-hint" class="hand-multi-hint" hidden>Dos dedos: comprime, estira o gira. Usa Navegar para mover la cámara.</span>
+              <details id="sculpt-precision"><summary>Herramientas de precisión</summary><div class="tool-group precision-tools">
               <button id="sculpt-add" data-clay-tool="add" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 3c5 0 9 3 9 8s-3 8-8 9-9-1-10-6c-1-5 4-11 9-11Zm7 12h-6m3-3v6"/></svg>Añadir arcilla</button>
               <button id="sculpt-carve" data-clay-tool="carve" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m9 16 9-12 3 2-9 12-4 2 1-4ZM3 21h7"/></svg>Tallar</button>
               <button id="sculpt-smooth" data-clay-tool="smooth" aria-pressed="false" title="Suavizar la superficie" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M2 8c4-6 6 6 10 0s6 6 10 0M2 16c6-3 14-3 20 0M5 20h14"/></svg>Alisar</button>
@@ -315,6 +323,7 @@
               <button id="sculpt-pinch" data-clay-tool="pinch" aria-pressed="false" title="Pellizcar hacia el centro" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M3 12h6m-3-3 3 3-3 3m15-3h-6m3-3-3 3 3 3M12 3v5m0 8v5"/></svg>Pellizcar</button>
               <button id="sculpt-flatten" data-clay-tool="flatten" aria-pressed="false" title="Aplanar la superficie" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M3 18h18M3 22h18M12 2v11m-4-4 4 4 4-4"/></svg>Aplanar</button>
               <button id="sculpt-drill" data-clay-tool="drill" aria-pressed="false" title="Perforar de lado a lado con un clic (7)" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="5" ry="2.5"/><path d="M7 5v14m10-14v14M7 19c0 3 10 3 10 0M12 8v8m-3-3 3 3 3-3"/></svg>Perforar</button>
+              </div></details>
             </div>
             <div class="tool-group sculpt-history" role="group" aria-label="Historial de escultura">
               <button id="sculpt-undo" disabled><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h12a6 6 0 0 1 6 6"/></svg>Deshacer</button>
@@ -333,6 +342,7 @@
             </div>
             <div class="viewer-context">
               <span id="interaction-mode" class="mode-status" role="status">Moviendo cámara</span>
+              <label id="hand-radius-field" class="field" hidden>Zona de contacto <input id="hand-radius" type="range" min=".15" max="1.5" step=".05" value=".65"><output id="hand-radius-value">0,65</output></label>
               <label id="clay-radius-field" class="field" hidden>Tamaño del pincel <input id="clay-radius" type="range" min=".05" max=".7" step=".025" value=".3"></label>
               <label id="fusion-radius-field" class="field" hidden>Tamaño del pincel <input id="fusion-radius" type="range" min=".05" max=".7" step=".025" value=".3"></label>
               <details id="clay-settings" class="sculpt-options clay-settings" hidden>

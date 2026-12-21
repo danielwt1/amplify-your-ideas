@@ -690,3 +690,46 @@ summary:hover { color: var(--text); }
 .light-controls input[type=range]{width:min(100%,110px)}
 .light-controls output{font-variant-numeric:tabular-nums}
 @media(max-width:760px){.light-settings{grid-template-columns:1fr}.light-viewer{height:360px}.light-heading{flex-wrap:wrap}}
+
+/* The paper texture and tool feedback are presentation-only layers. */
+#boards canvas.paint-footprint {position:absolute;inset:0 auto auto 0;pointer-events:none;background:transparent;outline:0;border:0;z-index:3;opacity:.82}
+#boards[data-paper=paper] canvas:not(.selection-overlay):not(.paint-footprint){background-color:#fffdf8;background-image:repeating-linear-gradient(37deg,#78694b09 0 1px,transparent 1px 4px),repeating-linear-gradient(103deg,#9a825a08 0 1px,transparent 1px 5px)}
+#boards[data-paper=linen] canvas:not(.selection-overlay):not(.paint-footprint){background-color:#fbf5e7;background-image:repeating-linear-gradient(0deg,#78694b13 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,#78694b13 0 1px,transparent 1px 3px)}
+#boards.has-instrument canvas:not(.selection-overlay):not(.paint-footprint){cursor:none}
+.paint-instrument {position:fixed;z-index:99;pointer-events:none;width:0;height:0;transform:rotate(36deg);filter:drop-shadow(1px 1px 1px #1116)}
+.paint-instrument i {position:absolute;display:block;left:0;transform:translateX(-50%)}
+.instrument-grip {bottom:28px;width:9px;height:64px;border-radius:60% 60% 25% 25%;background:linear-gradient(90deg,#553723,#bd895a 45%,#785034)}
+.instrument-metal {bottom:11px;width:13px;height:22px;background:linear-gradient(90deg,#85878b,#e3e4e6 40%,#8b8d90);border-radius:2px}
+.instrument-tip {bottom:0;width:13px;height:16px;border-radius:20% 20% 50% 50%;background:linear-gradient(to top,var(--pigment) 0 48%,#b48b56 55%,#8b6745);box-shadow:inset 2px 0 #ffffff33}
+.paint-instrument[data-down=true] .instrument-tip {height:12px;width:16px}
+.paint-instrument[data-down=true] {opacity:.70}
+.paint-instrument:is([data-kind=pencil],[data-kind=charcoal],[data-kind=pastel]) .instrument-grip {bottom:13px;height:78px;width:8px;background:#d7ae67}
+.paint-instrument:is([data-kind=pencil],[data-kind=charcoal],[data-kind=pastel]) .instrument-metal {display:none}
+.paint-instrument:is([data-kind=pencil],[data-kind=charcoal],[data-kind=pastel]) .instrument-tip {width:8px;height:14px;clip-path:polygon(0 0,100% 0,50% 100%);background:linear-gradient(#d3ac72 0 65%,var(--pigment) 65%)}
+.paint-instrument:is([data-kind=marker],[data-kind=ink]) .instrument-grip {width:14px;height:65px;background:#30363b;bottom:15px}
+.paint-instrument:is([data-kind=marker],[data-kind=ink]) .instrument-metal {display:none}
+.paint-instrument:is([data-kind=marker],[data-kind=ink]) .instrument-tip {height:16px;width:12px;border-radius:1px;background:var(--pigment);clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%)}
+.paint-instrument[data-kind=eraser] .instrument-grip,.paint-instrument[data-kind=eraser] .instrument-metal {display:none}
+.paint-instrument[data-kind=eraser] .instrument-tip {width:20px;height:34px;background:linear-gradient(#e4a49b 0 45%,#eee6d8 45%);border-radius:4px}
+.paint-instrument:is([data-kind=smudge],[data-kind=blend],[data-kind=clone]) .instrument-tip {background:#b8a58a}
+.paint-instrument[data-kind=airbrush] .instrument-grip {background:#6b747b;width:15px;height:50px}
+#paint.clean-view .paint-toolbar,#paint.clean-view .paint-adjustments,#paint.clean-view .paint-options > :not(#paint-clean) {display:none}
+#paint.clean-view .paint-workspace {grid-template-columns: minmax(0,1fr)}
+#paint.clean-view #boards {grid-column:1}
+#sculpt-toolbar[data-mounting=false] :is(.sculpt-transform-actions,.sculpt-selection-actions){display:none}
+#sculpt-assembly-toggle {min-height:34px}
+.paint-quick {position:fixed;z-index:100;background:#2c2f33;color:#f3f4f5;border:1px solid #484c51;border-radius:10px;padding:10px;box-shadow:0 5px 24px #0006;width:220px;display:grid;gap:8px}
+.paint-quick[hidden]{display:none}.paint-quick .quick-swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}.paint-quick .quick-swatches button{height:32px;background:var(--swatch);border:1px solid #aaa6}
+
+/* Hands is the primary surface activity; precision is a secondary group. */
+#sculpt-hands[aria-pressed=true]{background:var(--selected);color:var(--action);box-shadow:inset 0 -2px var(--action)}
+#sculpt-precision{min-width:0;flex:0 1 auto}
+#sculpt-precision summary{cursor:pointer;padding:8px;color:var(--secondary);font-size:13px;white-space:nowrap}
+#sculpt-precision[open]{flex:1 1 100%}
+#sculpt-precision .precision-tools{gap:2px;flex-wrap:wrap}
+#sculpt-hand-mode-field{white-space:nowrap;gap:6px}
+#hand-radius-value{min-width:3ch;font-variant-numeric:tabular-nums}
+@media(max-width:760px){#sculpt-toolbar .sculpt-brushes{flex-wrap:wrap;overflow:visible}#sculpt-precision .precision-tools{flex-wrap:nowrap;overflow-x:auto;max-width:100%}#sculpt-hand-mode-field select{min-height:44px}}
+
+.hand-multi-hint { display:none; }
+@media (any-pointer: coarse) { .hand-multi-hint:not([hidden]) { display:block; color:var(--muted); font-size:.8rem; line-height:1.4; max-width:26rem; } }

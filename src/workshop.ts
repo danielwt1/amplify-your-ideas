@@ -1,3 +1,4 @@
+import type {HandMode} from './hand-deformation.ts';
 import {editedReferenceTags} from './surface-reference.ts';
 import {inspectPrint,type PrintReport} from './print-check.ts';
 import {preservedClayData} from './preserved-clay.ts';
@@ -15,11 +16,11 @@ import { WorkshopHistory, type WorkshopSnapshot } from './workshop-history.ts';
 import type {mountLightStudio} from './light-studio.ts';
 import { mountQuickTools } from './quick-tools.ts';
 
-type Brush = ClayBrush;
+type Brush = ClayBrush|'hands';
 type Axis = 'x' | 'y' | 'z';
 type BooleanMode = 'union' | 'difference' | 'intersection';
 const brushIds: Record<Brush, string> = {
-  add: 'sculpt-add', carve: 'sculpt-carve', smooth: 'sculpt-smooth',
+  hands:'sculpt-hands', add: 'sculpt-add', carve: 'sculpt-carve', smooth: 'sculpt-smooth',
   pull: 'sculpt-pull', pinch: 'sculpt-pinch', flatten: 'sculpt-flatten', drill: 'sculpt-drill',
 };
 const isBrush = (tool: Tool): tool is Brush => Object.hasOwn(brushIds, tool);
@@ -133,6 +134,9 @@ export function startWorkshop() {
     if (raw) editedFusion = decodePieces(raw)[0];
   } catch { status.textContent = 'No se pudo recuperar el borrador de la unión.'; }
 
+  // A restored workshop opens ready to manipulate its first piece.
+  for(const id of participants)if(pieces[id].length){selection[id]=pieces[id][0].id;selections[id]=[pieces[id][0].id];}
+  if(selection[participant])tool='hands';
   const snapshot = (id: Participant): WorkshopSnapshot => ({encoded: encodePieces(pieces[id]), selected: [...selections[id]]});
   const histories = { A: new WorkshopHistory(snapshot('A')), B: new WorkshopHistory(snapshot('B')) };
   const fusionSnapshot = (): WorkshopSnapshot => ({encoded: encodePieces(editedFusion ? [editedFusion] : []), selected: []});
@@ -219,6 +223,12 @@ export function startWorkshop() {
     syncViewerTools();
   }
 
+  const mountToggle=button('sculpt-assembly-toggle');
+  let showMounting=false;
+  let lastMountTool:Tool|undefined;
+  const finishSelect=select('sculpt-finish');
+  finishSelect.onchange=()=>viewer.setFinish(finishSelect.value as 'authors'|'clay'|'plaster'|'ceramic');
+  mountToggle.onclick=()=>{showMounting=!showMounting;syncViewerTools();};
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
     quickTools.update();
@@ -232,6 +242,14 @@ export function startWorkshop() {
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
     const hasBrush = canSculpt && isBrush(currentTool);
     const activeBrush = hasBrush && !navigating;
+    if(tool!==lastMountTool){showMounting=['translate','rotate','scale','select'].includes(tool);lastMountTool=tool;}
+    const mounting=individual()&&showMounting;
+    get('sculpt-finish-field').hidden=!individual();
+    get('sculpt-toolbar').dataset.mounting=String(mounting);
+    mountToggle.hidden=!individual();
+    mountToggle.setAttribute('aria-expanded',String(mounting));
+    mountToggle.textContent=mounting?'Ocultar montaje':'Montaje';
+
     navigation.setAttribute('aria-pressed', String(navigating));
     for (const item of brushButtons) {
       item.button.disabled = !canSculpt;
@@ -241,13 +259,19 @@ export function startWorkshop() {
     undoButton.disabled = !(editingFusion || editable) || !history.canUndo;
     redoButton.disabled = !(editingFusion || editable) || !history.canRedo;
     finishFusion.hidden = !editingFusion;
-    get('clay-radius-field').hidden = !hasBrush || editingFusion;
-    get('fusion-radius-field').hidden = !hasBrush || !editingFusion;
+    const hands=hasBrush&&currentTool==='hands';
+    get('sculpt-hand-mode-field').hidden=!hands;
+    get('hand-multi-hint').hidden=!hands;
+    get('hand-radius-field').hidden=!hands;
+    get('hand-radius-value').textContent=input('hand-radius').valueAsNumber.toFixed(2).replace('.',',');
+    get('clay-radius-field').hidden = !hasBrush || editingFusion||hands;
+    get('fusion-radius-field').hidden = !hasBrush || !editingFusion||hands;
     get('clay-settings').hidden = !hasBrush;
     get('clay-depth-field').hidden = !hasBrush || !['add','carve'].includes(currentTool);
     get('clay-depth-value').textContent = Math.round(depth.valueAsNumber*100)+'%';
     get('camera-hint').hidden = !(editable || editingFusion);
-    const labels: Record<Tool, string> = { select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
+    const handLabels:Record<HandMode,string>={grab:'Agarra y arrastra',press:'Arrastra para aplastar',stretch:'Tira para estirar',bend:'Arrastra para doblar',squeeze:'Arrastra para comprimir',twist:'Arrastra a un lado para retorcer'};
+    const labels: Record<Tool, string> = {hands:handLabels[select('sculpt-hand-mode').value as HandMode], select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
       rotate: 'Girando pieza', scale: 'Escalando pieza', add: 'Editando arcilla', carve: 'Tallando',
       smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', drill: 'Perforando de lado a lado', place: 'Colocando figura' };
     get('interaction-mode').textContent = cutActive ? 'Vista previa del corte' : booleanActive ? 'Vista previa de la operación' :
@@ -332,7 +356,7 @@ export function startWorkshop() {
     })));
   }
   function brushOptions() {
-    return {strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
+    return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
       onError: (message: string) => { status.textContent = message; },
       onBrushNoChange: () => { status.textContent = 'El trazo no cambió la superficie. Prueba mayor tamaño o intensidad, o una zona con relieve.'; }};
   }
@@ -650,7 +674,7 @@ export function startWorkshop() {
     clearPreview();
     cancelPlacement();
     showResultPane('result');
-    tool = 'orbit'; multiSelect = false;
+    tool = pieces[id].length&&selection[id]?'hands':'orbit'; multiSelect = false;
     useNavigation(false);
     status.textContent = pieces[id].length ? '' : 'Añade una figura o arcilla libre para empezar tu escultura.';
     refresh();
@@ -699,7 +723,7 @@ export function startWorkshop() {
       project.push(piece);
       setSelected([piece.id], piece.id);
       isolated = false;
-      tool = free ? 'add' : 'translate';
+      tool = 'hands';get<HTMLDetailsElement>('sculpt-precision').open=false;
       useNavigation(false);
       if (!register()) return;
       refresh();
@@ -789,11 +813,12 @@ export function startWorkshop() {
       if (selection[participant]) setSelected([selection[participant]!], selection[participant], true);
     }
     useNavigation(false);
-    status.textContent = 'Arrastra el pincel sobre la superficie seleccionada.';
+    get<HTMLDetailsElement>('sculpt-precision').open=brush!=='hands';
+    status.textContent = brush==='hands'?'Agarra el material y arrastra. Espacio permite navegar sin moldear.':'Arrastra el pincel sobre la superficie seleccionada.';
     refresh();
   }
   for (const item of brushButtons) item.button.onclick = () => selectBrush(item.brush);
-  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry]) field.oninput = refresh;
+  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry,input('hand-radius'),select('sculpt-hand-mode')]) field.oninput = refresh;
 
   chooser.onchange = () => {
     clearPreview(); cancelPlacement();
