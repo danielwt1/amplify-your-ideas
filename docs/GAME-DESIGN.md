@@ -4,7 +4,7 @@ La aplicación es un taller artístico cooperativo, no un dashboard. El jugador 
 
 ## Flujo
 
-1. Menú con una escena de taller, nombre de Shadowverse, Continuar (si hay una modalidad registrada), Partida local y Ajustes.
+1. Menú con una escena de taller, nombre de Shadowverse, Continuar taller (si hay una modalidad registrada), Nueva partida, Unirse a partida, Taller libre y Ajustes.
 2. Elección de Pintura o Escultura; inicialmente se abre el taller A/B local existente. Navegar nunca reinicia una obra. No presentar una sala real ni simular jugadores conectados.
 3. Taller: superficie de creación dominante, HUD compacto, herramientas contextuales, acceso por teclado/ratón/táctil y guardado. El modo arcilla Manos prioriza interacción directa; las herramientas de precisión sirven para refinar.
 4. Revelación: la obra final ocupa el escenario; comparar A/B, inspeccionar aportes, retocar, regresar y exportar son acciones secundarias.
@@ -39,3 +39,12 @@ La aplicación es un taller artístico cooperativo, no un dashboard. El jugador 
 - Cámara de 50–300%: por debajo de 100% se ve el papel completo alejándose; por encima se inspecciona el área de dibujo ampliada. Rueda sobre papel/mesa, botones y gesto táctil existente. Los píxeles, coordenadas de trazo, capas y borradores permanecen independientes de la vista.
 - Dentro del taller solo aparece el nombre de la modalidad, sin pestañas de cambio de modo. Para cambiar se vuelve al menú. Los enlaces directos siguen disponibles para QA y recuperación.
 - El fondo es WebP original con capas CSS, no un mundo 3D navegable. Mantener el motor 2D y reserva de GPU para Escultura.
+
+
+## Partidas: preparación del flujo online
+
+- **Taller libre** abre las dos modalidades A/B locales; Continuar taller recupera la última modalidad. La configuración online nunca borra ni reutiliza los aportes locales.
+- **Nueva partida** permite configurar Pintura/Escultura, 2/3/4 jugadores, privacidad y creación a ciegas. Se guarda una preferencia local versionada (`shadowverse-match-setup-v1`), no una entidad de sala.
+- **Preparación de sala** presenta capacidad prevista, modalidad y opciones. Antes de integrar el backend no hay jugadores conectados, plazas ocupadas, ID de sala ni enlace generado. Copiar e iniciar permanecen deshabilitados.
+- **Unirse** acepta código alfanumérico de 6–12 caracteres o una invitación de este origen con ruta `#unirse?codigo=ABC123`. La validación del formato es local y no afirma existencia, acceso o capacidad de la sala. El enlace directo abre el formulario, nunca un taller sin autorización.
+- Separar configuración de sala de su estado autoritativo: la futura integración de #18 (crear sala, invitar, entrar, capacidad, identidad y reconexión), #19 (aportes), #20 (fusión N) y #21 (rondas y revelación) deberá sustituir la vista de preparación por datos reales. Privacidad pública requerirá descubrimiento y autorización; a ciegas exigirá aislamiento del aporte hasta fijar la ronda. Los códigos de ejemplo no son invitaciones activas.

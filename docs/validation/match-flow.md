@@ -1,0 +1,7 @@
+# Preparación de partidas · validación
+
+- `npm test`: 108/108 pruebas aprobadas. `npm run build`: correcto; advertencia previa de tamaño del chunk Three.js.
+- `SCULPT_BROWSER=/ruta/chromium SCULPT_URL=http://127.0.0.1:4196/ python scripts/verify-match-flow.py`: Chromium, 1440×900, 390×844 y 320×568. Configuración de escultura, 4 participantes, pública y aportes visibles persiste tras recarga; lobby muestra los 4 puestos previstos y estados de enlace/iniciar inactivos; editar retorna a la configuración; invitación incorrecta y correcta en formato; enlace directo abre el formulario; no hay desbordamiento horizontal ni excepciones de página; borrador local intacto.
+- `python scripts/verify-game-shell.py` (mismo entorno): taller libre, dibujo, escultura, retorno y continuar sin cambios en los borradores; preferencias persistentes y navegación táctil. Ancho del lienzo 690/366/296 CSS px en las resoluciones anteriores.
+- Se inspeccionó visualmente menú, configuración y lobby en escritorio/móvil. Los formularios usan controles nativos con foco visible. Las plazas son capacidad prevista, no participantes conectados. Sin inventar enlaces, identidades ni progreso.
+- Pendiente: sala real, autorización, generación/verificación de invitaciones, presencia, reconexión, privacidad efectiva, creación a ciegas y rondas. Las opciones de configuración no pretenden que estas capacidades funcionen. No se modificaron los motores de pintura y escultura.
