@@ -12,7 +12,7 @@ export function normalizeMatch(value:unknown):MatchConfig{
 }
 export function inviteCode(value:string):string|undefined{
   const code=value.trim().toUpperCase();
-  return /^[A-Z0-9]{6,12}$/.test(code)?code:undefined;
+  return /^(?:[A-Z0-9]{6,12}|[A-F0-9]{32})$/.test(code)?code:undefined;
 }
 /** Accept only the intended route on this deployment. Never navigate to pasted URLs. */
 export function parseInvitation(value:string,origin:string):string|undefined{

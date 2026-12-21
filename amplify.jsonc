@@ -1,21 +1,11 @@
 {
   "name": "shadowverse",
-  "env": {
-    "production": {},
-    "preview": {}
-  },
-  "deploy": {
-    "install": "npm ci",
-    "build": "npm run build",
-    "output_directory": "dist"
+  "env": { "production": {}, "preview": {} },
+  "deploy": { "install": "npm ci", "build": "npm run build", "output_directory": "dist" },
+  "backend": {
+    "auth": {
+      "appName": "Shadowverse",
+      "emailAndPassword": { "enabled": true, "minPasswordLength": 12 }
+    }
   }
-  // Backend config (disabled for this --type; enable with `aws amplifygen3 local init --type fullstack`):
-  // "backend": {
-  //   "auth": {
-  //     "appName": "shadowverse",
-  //     "emailAndPassword": {
-  //       "enabled": true
-  //     }
-  //   }
-  // }
 }

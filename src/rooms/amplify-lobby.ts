@@ -1,0 +1,79 @@
+import type { Capacity, Mode, Slot } from './room.ts';
+
+export type LobbyRoom = Readonly<{
+  id: string; mode: Mode; capacity: Capacity; phase: 'lobby' | 'creating';
+  revision: number; round: number; me: Slot; isHost: boolean;
+  players: readonly Readonly<{slot: Slot; name: string; ready: boolean; hasDraft: boolean}>[];
+  previousRounds: readonly number[];
+}>;
+export type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{
+  data: unknown; error: {message: string; code?: string} | null;
+}>;
+export class LobbyError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) { super(message); this.name = 'LobbyError'; this.code = code; }
+}
+const invalid = (): never => { throw new LobbyError('invalid_response','Respuesta de sala inválida.'); };
+const object = (value: unknown): Record<string,unknown> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid();
+  return value as Record<string,unknown>;
+};
+const isSlot=(value:unknown):value is Slot=>typeof value==='string' && ['A','B','C','D'].includes(value);
+const integer=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
+export const isOnlineInvite=(value:unknown):value is string=>typeof value==='string'&&/^[A-F0-9]{32}$/.test(value);
+
+function decodeRoom(value: unknown): LobbyRoom {
+  const v=object(value);
+  if(typeof v.id!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.id)
+     ||(v.mode!=='painting'&&v.mode!=='sculpture')||(v.capacity!==2&&v.capacity!==3&&v.capacity!==4)
+     ||(v.phase!=='lobby'&&v.phase!=='creating')||!integer(v.revision)||!integer(v.round)
+     ||!isSlot(v.me)||typeof v.isHost!=='boolean'||!Array.isArray(v.players)
+     ||!Array.isArray(v.previousRounds)||!v.previousRounds.every(integer)) return invalid();
+  const players=v.players.map(raw=>{
+    const p=object(raw);
+    if(!isSlot(p.slot)||typeof p.name!=='string'||typeof p.ready!=='boolean'||typeof p.hasDraft!=='boolean')return invalid();
+    return {slot:p.slot,name:p.name,ready:p.ready,hasDraft:p.hasDraft};
+  });
+  if(!players.length||players.length>v.capacity||new Set(players.map(p=>p.slot)).size!==players.length
+     ||!players.some(p=>p.slot===v.me)) return invalid();
+  return {id:v.id,mode:v.mode,capacity:v.capacity,phase:v.phase,revision:v.revision,round:v.round,
+    me:v.me,isHost:v.isHost,players,previousRounds:[...v.previousRounds]};
+}
+
+/** No actor ID comes from this browser. Amplify supplies the authenticated session.
+ * No raw SQL, unrestricted reads or arbitrary client-side room updates. */
+export function createLobbyClient(rpc:Rpc) {
+  async function invoke(name:string,args:Record<string,unknown>) {
+    const {data,error}=await rpc('shadowverse_'+name,args);
+    if(error) throw new LobbyError(error.code??'request_failed',error.message);
+    return data;
+  }
+  return {
+    async create(name:string,mode:Mode,capacity:Capacity) {
+      const result=object(await invoke('create_room',{p_name:name,p_mode:mode,p_capacity:capacity}));
+      if(!isOnlineInvite(result.inviteCode)) return invalid();
+      return {room:decodeRoom(result.room),inviteCode:result.inviteCode};
+    },
+    async join(code:string,name:string) {
+      const normalized=code.trim().toUpperCase();
+      if(!isOnlineInvite(normalized))throw new LobbyError('invalid_invite','Código de invitación inválido.');
+      return decodeRoom(await invoke('join_room',{p_code:normalized,p_name:name}));
+    },
+    async get(id:string) {return decodeRoom(await invoke('get_room',{p_room:id}));},
+    async rotate(id:string) {
+      const token=await invoke('rotate_invite',{p_room:id});
+      if(!isOnlineInvite(token))return invalid();
+      return token;
+    },
+    async leave(id:string) {await invoke('leave_lobby',{p_room:id});},
+    async start(id:string) {return decodeRoom(await invoke('start_round',{p_room:id}));},
+  };
+}
+
+/** Lazy load only when the online lobby is opened; no SDK network activity
+ * in the existing offline studio. URL and key are public Amplify values. */
+export async function connectAmplifyLobby(url:string,key:string) {
+  const {createClient}=await import('@aws-amplifygen3/backend-client-js');
+  const backend=createClient(url,key,{db:{timeout:12000,retry:false}});
+  return {auth:backend.auth,lobby:createLobbyClient((name,args)=>backend.rpc(name,args))};
+}
