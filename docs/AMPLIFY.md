@@ -59,6 +59,8 @@ Las dos migraciones quedaron aplicadas, sin cambios de checksum ni pendientes. E
 
 La suite pasó 129 pruebas individuales con `node --test --test-isolation=none tests/*.test.mjs`. `npm test` pasó los 31 archivos y `npm run build` generó `dist` con el aviso de Vite por el tamaño del chunk del visor 3D.
 
+`scripts/verify-match-flow.py` pasó en Chromium con anchos de 1440, 390 y 320 píxeles. Verificó la configuración local, la preparación del lobby, la entrada mediante enlace, la persistencia de borradores y el retorno al taller.
+
 La verificación crea tres cuentas desechables por ejecución en el backend local. Usa sesiones independientes para comprobar registro, inicio y cierre de sesión, acceso anónimo denegado, aislamiento de salas, carrera por la última plaza, recuperación de membresía, rotación de invitaciones y arranque exclusivo del anfitrión. Las cuentas quedan en la base local. Se verificó la API de lobby y el arranque de Vite. Los botones del menú y los editores todavía carecen de integración con las salas.
 
 Para conectar el cliente, pasar al constructor SDK únicamente los valores públicos `AMPLIFY_BACKEND_URL` y `AMPLIFY_BACKEND_PUBLISHABLE_KEY` que el servicio entrega al build. Vite debe exponer exclusivamente esas dos variables. El SDK se ocupa de la sesión del usuario.
