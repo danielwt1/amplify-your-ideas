@@ -289,9 +289,13 @@ def selection_groups(page, mobile=False):
     page.goto(ORIGIN + "#taller/pintura")
     page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, '[data-shape="sphere"]')
+    click(page, "#sculpt-assembly-toggle")
+    click(page, '[data-tool="translate"]')
     reveal(page, "#pose-x").fill("-1.5")
     reveal(page, "#pose-x").press("Tab")
     click(page, '[data-shape="cube"]')
+    click(page, "#sculpt-assembly-toggle")
+    click(page, '[data-tool="translate"]')
     reveal(page, "#pose-x").fill("1.5")
     reveal(page, "#pose-x").press("Tab")
     originals = pieces(page)
@@ -370,6 +374,41 @@ def selection_groups(page, mobile=False):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     screenshot(page,"selection-groups-"+str(mobile))
     print("OK groups: viewport multiple selection, group, move center, clone independent, undo, ungroup, all, reload", "touch" if mobile else "mouse",flush=True)
+
+
+def paste_in_place(page, mobile=False):
+    page.goto(ORIGIN + "#taller/escultura")
+    page.locator(CANVAS).wait_for()
+    click(page, '[data-shape="cylinder"]')
+    click(page, "#sculpt-assembly-toggle")
+    click(page, '[data-tool="translate"]')
+    reveal(page, "#pose-x").fill("1.25")
+    reveal(page, "#pose-x").press("Tab")
+    original = pieces(page)[0]
+    click(page, "#copy-piece")
+    assert pieces(page) == [original]
+    for method in (["button"] if mobile else ["button", "keyboard"]):
+        if method == "button":
+            click(page, "#paste-piece-in-place")
+        else:
+            page.locator("#copy-piece").focus()
+            page.keyboard.press("Control+Shift+V")
+        current = pieces(page)
+        assert len(current) == 2 and current[0] == original
+        copy = current[1]
+        assert copy["id"] != original["id"]
+        assert {k:v for k,v in copy.items() if k!="id"} == {k:v for k,v in original.items() if k!="id"}
+        click(page, "#sculpt-undo")
+        assert pieces(page) == [original]
+        click(page, "#sculpt-redo")
+        assert pieces(page) == current
+        click(page, "#sculpt-undo")
+    click(page, "#paste-piece")
+    current = pieces(page)
+    assert len(current) == 2 and current[0] == original
+    assert abs(current[1]["position"][0] - original["position"][0]) > 1
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    print("OK clipboard: in-place paste, original intact, undo/redo, separated paste", "touch" if mobile else "mouse", flush=True)
 
 
 def ring_base(page):
@@ -813,7 +852,7 @@ def recognizable_fusion(page):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance", "recognizable", "ring", "groups"], default="all")
+    parser.add_argument("--suite", choices=["all", "baseline", "advanced", "mobile", "quick", "artistic", "provenance", "recognizable", "ring", "groups", "clipboard"], default="all")
     args = parser.parse_args()
     launch = {
         "args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"]
@@ -842,6 +881,8 @@ def main():
             suites.append(("torus base", ring_base, False))
         if args.suite in ["all", "groups"]:
             suites.extend([("groups desktop", lambda page: selection_groups(page), False), ("groups mobile", lambda page: selection_groups(page, True), True)])
+        if args.suite in ["all", "clipboard"]:
+            suites.extend([("clipboard desktop", paste_in_place, False), ("clipboard mobile", lambda page: paste_in_place(page, True), True)])
         failures = []
         for name, test, mobile in suites:
             page = browser.new_page(

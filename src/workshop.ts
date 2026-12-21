@@ -600,9 +600,10 @@ export function startWorkshop() {
     button('sculpt-clear-selection').disabled = disabled || Boolean(pendingBase) || !selected.length;
     get('sculpt-selection-count').textContent = selected.length === 1 ? '1 pieza' : `${selected.length} piezas`;
     const group = selected[0]?.group;
-    button('copy-piece').disabled = !selected.length || disabled;
-    button('paste-piece').disabled = !clipboard.length || disabled;
-    button('duplicate-piece').disabled = !selected.length || disabled;
+    const clipboardDisabled = disabled || Boolean(pendingBase);
+    button('copy-piece').disabled = !selected.length || clipboardDisabled;
+    button('paste-piece').disabled = button('paste-piece-in-place').disabled = !clipboard.length || clipboardDisabled;
+    button('duplicate-piece').disabled = !selected.length || clipboardDisabled;
     button('group-pieces').disabled = selected.length < 2 || disabled || Boolean(group && selected.every(piece => piece.group === group));
     button('ungroup-pieces').disabled = !selected.some(piece => piece.group) || disabled;
     button('export-selection').disabled = button('export-selection-stl').disabled = !selected.length || disabled;
@@ -871,27 +872,28 @@ export function startWorkshop() {
   button('sculpt-clear-selection').onclick = clearSelection;
 
   function copySelection() {
-    if (!individual() || cutActive || booleanActive || !selectedPieces().length) return;
+    if (!individual() || cutActive || booleanActive || pendingBase || !selectedPieces().length) return;
     clipboard = clonePieces(selectedPieces(), [0, 0, 0]);
     syncSelectionControls();
     status.textContent = `${clipboard.length} pieza(s) copiadas. Puedes pegarlas en este taller.`;
   }
-  function pastePieces(source: Piece[]) {
-    if (!individual() || cutActive || booleanActive || !source.length) return;
+  function pastePieces(source: Piece[], inPlace = false) {
+    if (!individual() || cutActive || booleanActive || pendingBase || !source.length) return;
     const project = pieces[participant];
     if (project.length + source.length > pieceLimit) { status.textContent = 'El taller admite hasta 24 piezas.'; return; }
     try {
-      const copies = clonePieces(source, source.length > 1 ? groupCopyOffset(source, project) : [.45, 0, 0]);
+      const copies = clonePieces(source, inPlace ? [0, 0, 0] : groupCopyOffset(source, project));
       project.push(...copies);
       setSelected(copies.map(piece => piece.id));
       isolated = false; tool = 'translate'; useNavigation(false);
       if (!register()) return;
       refresh(); viewer.frame();
-      status.textContent = `${copies.length} pieza(s) duplicadas. Las copias son independientes.`;
+      status.textContent = inPlace ? `${copies.length} pieza(s) pegadas en su posición original. Las copias son independientes.` : `${copies.length} pieza(s) duplicadas. Las copias son independientes.`;
     } catch (error) { status.textContent = errorText(error, 'No se pudo copiar la selección.'); }
   }
   button('copy-piece').onclick = copySelection;
   button('paste-piece').onclick = () => pastePieces(clipboard);
+  button('paste-piece-in-place').onclick = () => pastePieces(clipboard, true);
   button('duplicate-piece').onclick = () => pastePieces(selectedPieces());
   button('group-pieces').onclick = () => {
     if (!individual() || cutActive || booleanActive || pendingBase) return;
@@ -1051,7 +1053,7 @@ export function startWorkshop() {
       if (key === 'a') { selectAll(); event.preventDefault(); }
       if (key === 'g') { button(event.shiftKey ? 'ungroup-pieces' : 'group-pieces').click(); event.preventDefault(); }
       if (key === 'c' && selectedPieces().length) { copySelection(); event.preventDefault(); }
-      if (key === 'v' && clipboard.length) { pastePieces(clipboard); event.preventDefault(); }
+      if (key === 'v' && clipboard.length) { pastePieces(clipboard, event.shiftKey); event.preventDefault(); }
       if (key === 'd' && selectedPieces().length) { pastePieces(selectedPieces()); event.preventDefault(); }
     }
   });
