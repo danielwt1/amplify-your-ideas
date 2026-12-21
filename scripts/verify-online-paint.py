@@ -15,6 +15,10 @@ def create(host, capacity):
     host.get_by_label('Tu apodo').fill('Anfitrión')
     host.get_by_role('button', name='Crear sin cuenta').click()
     expect(host.locator('#game-invite-link')).not_to_have_value('')
+    expect(host.locator('#game-lobby-free')).to_be_hidden()
+    host.get_by_role('button', name='← Menú').click()
+    host.get_by_role('button', name='Volver a mi partida').click()
+    expect(host.locator('#game-invite-link')).not_to_have_value('')
     return host.locator('#game-invite-link').input_value()
 
 
@@ -44,6 +48,7 @@ with sync_playwright() as playwright:
         for page in pages:
             expect(page.get_by_role('heading', name='Tu pintura')).to_be_visible(timeout=12000)
             expect(page.get_by_label('Mi lienzo de pintura')).to_have_count(1)
+            expect(page.get_by_role('button', name='Pintura B', exact=True)).to_have_count(0)
             expect(page.locator('#game-online-paint-gallery')).to_be_hidden()
 
         colors = ['#cc2233', '#3355ee', '#117744', '#882299']

@@ -45,7 +45,7 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   const renew = get<HTMLButtonElement>('game-invite-renew');
   const leave = get<HTMLButtonElement>('game-lobby-leave');
   const invite = get<HTMLInputElement>('game-invite-link');
-  const resume = get<HTMLButtonElement>('game-online-resume');
+  const resumeButtons = [get<HTMLButtonElement>('game-online-resume'), get<HTMLButtonElement>('game-home-resume')];
   const listing = get<HTMLButtonElement>('game-public-refresh');
   let connection: ReturnType<typeof connectAmplifyLobby> | undefined;
   let current: Seat | undefined;
@@ -156,7 +156,7 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   const remember = (seat?: Seat) => {
     current = seat;
     saved = seat && { id: seat.room.id, privacy: seat.privacy, guestSecret: seat.guestSecret };
-    resume.hidden = !saved;
+    resumeButtons.forEach(button => { button.hidden = !saved; });
     try {
       if (saved) sessionStorage.setItem(roomKey, JSON.stringify(saved));
       else sessionStorage.removeItem(roomKey);
@@ -190,7 +190,8 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     if (painting) { paintingRound(room); return; }
     get('game-lobby-title').textContent = 'Sala de partida';
     get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
-    lobbyStatus.textContent = room.players.length === room.capacity ? 'La sala está completa.' : 'Esperando participantes.';
+    lobbyStatus.textContent = room.mode === 'sculpture' ? 'El taller online de Escultura sigue pendiente.'
+      : room.players.length === room.capacity ? 'La sala está completa.' : 'Esperando participantes.';
     get('game-lobby-mode').textContent = modeLabel(room.mode);
     get('game-lobby-privacy').textContent = privacy === 'public' ? 'Pública' : 'Privada';
     get('game-lobby-blind').textContent = 'A ciegas';
@@ -210,7 +211,6 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     copy.disabled = !code;
     get('game-invite-note').textContent = code ? 'La invitación caduca en 24 horas.' : 'Renueva el enlace para volver a compartirlo.';
     leave.hidden = room.isHost || room.phase !== 'lobby';
-    get('game-lobby-free').textContent = 'Abrir taller libre';
     get('game-lobby-back').textContent = '← Menú';
     get('game-lobby-start').hidden = true;
   }
@@ -221,7 +221,10 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     fetching = true;
     try {
       const { lobby } = await client();
-      const room = guestSecret ? await lobby.getAsGuest(id, guestSecret) : await lobby.get(id);
+      let room = guestSecret ? await lobby.getAsGuest(id, guestSecret) : await lobby.get(id);
+      if (room.isHost && room.mode === 'painting' && room.phase === 'lobby' && !room.paintOnline) {
+        room = await lobby.enablePainting(id, guestSecret);
+      }
       if (saved?.id !== id || location.hash !== '#sala' || (current?.room.id === id && current.room.revision > room.revision)) return;
       remember({ room, privacy, guestSecret, code: current?.code });
       draw();
@@ -326,8 +329,10 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     } catch (error) { lobbyStatus.textContent = describe(error); }
     finally { mutating = false; }
   };
-  resume.hidden = !saved;
-  resume.onclick = () => go('#sala');
+  for (const button of resumeButtons) {
+    button.hidden = !saved;
+    button.onclick = () => go('#sala');
+  }
   get('game-account-cancel').onclick = () => account.close();
   get('game-public-rooms').hidden = false;
   get('game-match-submit').textContent = 'Crear sala';
@@ -368,6 +373,5 @@ export function mountOnlineLobby(go: (hash: string) => void) {
       else lobbyStatus.textContent = 'Recuperando sala…';
       void refresh();
     },
-    openWorkshop() { return current?.room.mode === 'sculpture' ? 'sculpt' as const : 'paint' as const; },
   };
 }

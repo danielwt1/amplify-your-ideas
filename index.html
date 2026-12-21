@@ -14,10 +14,11 @@
       <div id="game-home" class="game-page">
         <h1>Crea. Comparte.<br>Descubre.</h1>
         <nav class="game-menu" aria-label="Menú principal">
-          <button id="game-continue" hidden><span>Continuar taller</span><small id="game-last-label"></small></button>
+          <button id="game-home-resume" hidden><span>Volver a mi partida</span><small>Sala online</small></button>
+          <button id="game-continue" hidden><span>Continuar taller local</span><small id="game-last-label"></small></button>
           <button id="game-new"><span>Nueva partida</span><small>Configura una sala cooperativa</small></button>
           <button id="game-join"><span>Unirse a partida</span><small>Por invitación o sala pública</small></button>
-          <button id="game-free"><span>Taller libre</span><small>Crear y combinar dos aportes locales</small></button>
+          <button id="game-free"><span>Taller libre A/B</span><small>Dos aportes en este dispositivo</small></button>
           <button id="game-settings"><span>Ajustes</span></button>
         </nav>
       </div>
@@ -75,7 +76,7 @@
         </div>
         <button id="game-lobby-start" class="game-room-primary" type="button" disabled>Iniciar partida</button>
         <button id="game-lobby-leave" class="game-room-secondary" type="button" hidden>Salir de la sala</button>
-        <button id="game-lobby-free" type="button" class="game-room-secondary">Abrir taller libre mientras tanto</button>
+        <button id="game-lobby-free" type="button" class="game-room-secondary" hidden>Abrir taller libre mientras tanto</button>
         </div>
         <section id="game-online-paint" aria-labelledby="game-online-paint-title" hidden>
           <h1 id="game-online-paint-title">Tu pintura</h1>
@@ -150,7 +151,7 @@
   </section>
   <header class="masthead">
     <button type="button" id="game-menu-button" class="game-menu-button" title="Volver al menú" aria-label="Volver al menú">☰ <span>Menú</span></button><span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</span>
-    <span id="studio-mode-label" class="studio-mode-label">Pintura</span>
+    <span id="studio-mode-label" class="studio-mode-label">Pintura local</span>
       <div class="paint-project-bar" id="paint-project-bar">
         <div class="segmented player-picker" role="group" aria-label="Lienzo activo">
           <button id="select-a" data-participant="a" aria-pressed="true" aria-controls="canvas-a">Pintura A</button>

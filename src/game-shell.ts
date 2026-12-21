@@ -109,7 +109,11 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
   form.onchange=readMatch;
   form.onsubmit=e=>{e.preventDefault();readMatch();if (online) online.create(match); else go('#sala');};
   get('game-lobby-back').onclick=()=>go(online ? '#menu' : '#nueva-partida');
-  get('game-lobby-free').onclick=()=>enter(online?.openWorkshop() ?? match.mode);
+  if (!online) {
+    const localWorkshop = get<HTMLButtonElement>('game-lobby-free');
+    localWorkshop.hidden = false;
+    localWorkshop.onclick = () => enter(match.mode);
+  }
   get<HTMLFormElement>('game-join-form').onsubmit=e=>{
     e.preventDefault();const code=parseInvitation(joinInput.value,location.origin);
     if(!code){showJoinStatus('Pega un enlace de Shadowverse o un código de invitación válido.',true);joinInput.focus();return;}

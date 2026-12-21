@@ -482,7 +482,7 @@ function showMode(sculpting: boolean) {
   document.querySelector<HTMLElement>('.sculpt-project-bar')!.hidden = !sculpting;
   paint.hidden = sculpting;
   sculpt.hidden = !sculpting;
-  modeLabel.textContent=sculpting?'Escultura':'Pintura';
+  modeLabel.textContent=sculpting?'Escultura local':'Pintura local';
   document.body.dataset.studioMode=sculpting?'sculpt':'paint';
 }
 let workshop: Promise<unknown> | undefined;

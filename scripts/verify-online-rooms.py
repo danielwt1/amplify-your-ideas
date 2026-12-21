@@ -33,6 +33,8 @@ with sync_playwright() as playwright:
         page.set_default_timeout(18000)
     create(host, 'private')
     expect(host.locator('#game-lobby-capacity')).to_have_text('1 de 2 plazas ocupadas')
+    expect(host.locator('#game-lobby-free')).to_be_hidden()
+    expect(host.locator('#game-lobby-message')).to_have_text('El taller online de Escultura sigue pendiente.')
     old_link = host.locator('#game-invite-link').input_value()
     host.reload()
     expect(host.locator('#game-lobby-seats')).to_contain_text('Anfitrion (tú)')
