@@ -37,7 +37,11 @@ const layersPanel = element<HTMLDetailsElement>('paint-layers');
 const layerName = element<HTMLInputElement>('paint-layer-name');
 const layerOpacity = element<HTMLInputElement>('paint-layer-opacity');
 function renderLayers() {
-  const project = paintings[activePainting].exportLayers();
+  const painting=paintings[activePainting];
+  element<HTMLButtonElement>('undo').disabled=!painting.canUndo;
+  element<HTMLButtonElement>('redo').disabled=!painting.canRedo;
+  element<HTMLButtonElement>('paint-clear-all').disabled=!painting.hasPaint;
+  const project = painting.exportLayers();
   const active = project.layers.find(layer=>layer.id===project.active)!;
   const list = element('paint-layer-list');
   const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.layerAction : undefined;
@@ -143,9 +147,9 @@ function setRetouch(editing:boolean){
 }
 element('paint-retouch').onclick=()=>setRetouch(true);
 element('retouch-finish').onclick=()=>{setRetouch(false);savePaintingDraft();};
-element('retouch-undo').onclick=()=>{retouch.undo();updateComposition();savePaintingDraft();};
-element('retouch-redo').onclick=()=>{retouch.redo();updateComposition();savePaintingDraft();};
-element('retouch-reset').onclick=()=>{if(!confirm('¿Eliminar los retoques de la obra conjunta? Los aportes A y B se conservan.'))return;retouch.restore([]);updateComposition();savePaintingDraft();};
+element('retouch-undo').onclick=()=>stepPaintHistory(false,true);
+element('retouch-redo').onclick=()=>stepPaintHistory(true,true);
+element('retouch-reset').onclick=()=>{if(!confirm('¿Eliminar los retoques de la obra conjunta? Los aportes A y B se conservan.'))return;if(retouch.clearAll())schedulePaintingWork();};
 const paintSources = element<HTMLInputElement>('paint-provenance');
 const paintMap = element<HTMLCanvasElement>('paint-provenance-canvas');
 const relief = element('relief');
@@ -388,7 +392,7 @@ document.addEventListener('keydown', event => {
   }
   if(event.ctrlKey||event.metaKey) {
     const key=event.key.toLowerCase();
-    if(key==='z'||key==='y') {region.clear(); if(key==='y'||event.shiftKey)paintings[activePainting].redo();else paintings[activePainting].undo();onPaintingChange();event.preventDefault();}
+    if(key==='z'||key==='y') {if(!event.repeat)stepPaintHistory(key==='y'||event.shiftKey,editingRetouch);event.preventDefault();}
     else if(paintTool==='select'&&key==='c'&&region.hasSelection()){region.copy();event.preventDefault();}
     else if(paintTool==='select'&&key==='v'&&region.hasClipboard()){region.paste();event.preventDefault();}
     else if(paintTool==='select'&&key==='d'&&region.hasSelection()){region.apply(true);event.preventDefault();}
@@ -604,13 +608,19 @@ function missingPainting(masks: Mask[]): string | undefined {
   if (missing.length) return 'Pinta algo en los lienzos A y B.';
 }
 
-element('undo').onclick = () => {
-  paintings[activePainting].undo();
-  onPaintingChange();
-};
-element('redo').onclick = () => {
-  paintings[activePainting].redo();
-  onPaintingChange();
+function stepPaintHistory(redo:boolean,retouching=false){
+  const target=retouching?retouch:paintings[activePainting];
+  if(!(redo?target.redo():target.undo()))return;
+  if(retouching)schedulePaintingWork();
+  else onPaintingChange();
+}
+element('undo').onclick=()=>stepPaintHistory(false);
+element('redo').onclick=()=>stepPaintHistory(true);
+element('paint-clear-all').onclick=()=>{
+  const painting=paintings[activePainting],author=activePainting===0?'A':'B';
+  if(painting.drawing||!painting.hasPaint)return;
+  if(!confirm('¿Borrar todas las capas del lienzo '+author+', incluidas las ocultas y bloqueadas? Puedes deshacerlo.'))return;
+  if(painting.clearAll())onPaintingChange();
 };
 element('join').onclick = () => {
   region.clear();

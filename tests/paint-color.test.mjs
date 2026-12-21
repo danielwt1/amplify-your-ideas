@@ -28,3 +28,23 @@ test('pigment blends inside brush without modifying alpha or remote pixels',()=>
   assert.deepEqual(data.slice(0,4),before.slice(0,4));
   assert.ok(data.every((p,i)=>i%4!==3||p===before[i]));
 });
+
+import {diffusePaint} from '../src/paint-pigment.ts';
+test('diffusion softens opacity at a painted edge without dark or transparent color bleed',()=>{
+  const data=new Uint8ClampedArray(21*21*4);
+  for(let i=0;i<441;i++)data.set(i%21<10?[230,60,20,255]:[0,0,255,0],i*4);
+  const before=data.slice();
+  diffusePaint(data,21,21,10,10.5,8,1);
+  for(const x of [9,10]){
+    const i=(210+x)*4;
+    assert.deepEqual([...data.slice(i,i+3)],[230,60,20]);
+    assert.ok(data[i+3]>0&&data[i+3]<255);
+  }
+  assert.deepEqual(data.slice(0,84),before.slice(0,84));
+});
+test('diffusion of a uniform layer is stable at the canvas boundary',()=>{
+  const data=Uint8ClampedArray.from({length:8*8*4},(_,i)=>[14,23,50,173][i%4]);
+  const before=data.slice();
+  diffusePaint(data,8,8,0,0,12,.75);
+  assert.deepEqual(data,before);
+});

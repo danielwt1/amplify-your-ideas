@@ -603,7 +603,8 @@ function decodeGridCells(encoded: string, count: number): Uint8Array {
   if (encoded.length !== Math.ceil(Math.ceil(count / 8) / 3) * 4) throw new Error('Unión inválida.');
   const packed = atob(encoded);
   if (packed.length !== Math.ceil(count / 8)) throw new Error('Unión inválida.');
-  const cells = Uint8Array.from({ length: count }, (_, i) => (packed.charCodeAt(i >> 3) >> (i % 8)) & 1);
+  const cells = new Uint8Array(count);
+  for(let i=0;i<count;i++)cells[i]=(packed.charCodeAt(i >> 3) >> (i % 8)) & 1;
   if (!cells.includes(1)) throw new Error('La unión está vacía.');
   return cells;
 }

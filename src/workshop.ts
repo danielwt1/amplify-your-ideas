@@ -256,6 +256,8 @@ export function startWorkshop() {
       item.button.setAttribute('aria-pressed', String(activeBrush && currentTool === item.brush));
     }
     const history = editingFusion ? fusionHistory : histories[participant];
+    button('sculpt-clear-all').hidden=!individual();
+    button('sculpt-clear-all').disabled=!canSelect||!pieces[participant].length;
     undoButton.disabled = !(editingFusion || editable) || !history.canUndo;
     redoButton.disabled = !(editingFusion || editable) || !history.canRedo;
     finishFusion.hidden = !editingFusion;
@@ -327,6 +329,7 @@ export function startWorkshop() {
         return false;
       }
       if (!fusionHistory.record(next)) return false;
+      clearedFusion=undefined;
       editedFusion = target;
       discardPendingFusion();
       saveEditedFusion();
@@ -804,7 +807,7 @@ export function startWorkshop() {
     useNavigation(false);
     refreshFusion();
   };
-  button('reset-fusion').onclick = () => { invalidateFusion(); refreshFusion(); };
+  button('reset-fusion').onclick = () => { clearedFusion=undefined; invalidateFusion(); refreshFusion(); };
   function selectBrush(brush: Brush) {
     clearPreview(); cancelPlacement();
     if (editingFusion) fusionTool = brush;
@@ -1002,6 +1005,18 @@ export function startWorkshop() {
     refresh(); viewer.frame('front');
   };
   isolateToggle.onclick = () => { isolated = !isolated; refresh(); viewer.frame(); };
+  // Restore the last edited joint work only when both source histories
+  // return to the exact frames from before clearing the workshop.
+  let clearedFusion: {A: WorkshopSnapshot; B: WorkshopSnapshot; encoded: string}|undefined;
+  button('sculpt-clear-all').onclick=()=>{
+    if(!individual()||pendingBase||cutActive||booleanActive||!pieces[participant].length)return;
+    const warning=editedFusion?' También se quitarán los retoques de la unión.':'';
+    if(!confirm('¿Borrar todas las piezas del escultor '+participant+'? Puedes deshacer el borrado de las piezas.'+warning))return;
+    if(editedFusion)clearedFusion={A:histories.A.current,B:histories.B.current,encoded:fusionHistory.current.encoded};
+    pieces[participant].length=0;
+    setSelected([]);isolated=false;tool='orbit';
+    register();refresh();
+  };
   removeButton.onclick = () => {
     const ids = new Set(selections[participant]);
     if (!ids.size) return;
@@ -1027,6 +1042,11 @@ export function startWorkshop() {
     if (!next) return;
     restoreSource(participant, next);
     invalidateFusion();
+    if(clearedFusion && histories.A.current===clearedFusion.A && histories.B.current===clearedFusion.B){
+      editedFusion=decodePieces(clearedFusion.encoded)[0];
+      fusionHistory=new WorkshopHistory(fusionSnapshot());
+      saveEditedFusion();
+    }
     if (!selection[participant]) { isolated = false; tool = 'orbit'; }
     save(participant); refresh();
   }

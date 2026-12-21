@@ -26,6 +26,8 @@ export class LayerHistory {
     const decode=(state:ArchivedState):PaintLayers=>({...state,layers:state.layers.map(layer=>({...layer,strokes:layer.strokes.map(i=>archive.operations[i])}))});
     this.past=archive.past.map(decode);this.future=archive.future.map(decode);
   }
+  get canUndo(){return this.past.length>0;}
+  get canRedo(){return this.future.length>0;}
   get current(): PaintLayers { return this.currentState; }
   replace(next: PaintLayers) { this.currentState=next; }
   record(next: PaintLayers) {

@@ -1,4 +1,4 @@
-import { blendPigment } from './paint-pigment.ts';
+import { blendPigment, diffusePaint } from './paint-pigment.ts';
 import { mirrored,type Symmetry } from './paint-color.ts';
 import { MASK_SIZE, type Mask } from './geometry.ts';
 import { colorAt, fillRegion } from './paint-fill.ts';
@@ -9,7 +9,7 @@ type Point = Readonly<{ x: number; y: number; pressure?: number }>;
 export type BrushStyle = "round" | "soft" | "pencil" | "marker" | "watercolor" | "oil" | "charcoal" | "airbrush" | "pastel" | "ink";
 const shapeTools = ['line', 'rectangle', 'ellipse', 'triangle', 'gradient'] as const;
 export type PaintTool = 'brush' | 'eraser' | 'pen' | 'clone' | 'smudge' | 'blend' | 'fill' | 'sample' | 'pan' | 'select' | (typeof shapeTools)[number];
-type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan' | 'select'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number; secondary?:string; gradient?:'linear'|'radial'; symmetry?:Symmetry; hardness?:number; flow?:number; texture?:number; cloneAnchor?:Point }>;
+type Brush = Readonly<{ color: string; width: number; eraser: boolean; tool?: Exclude<PaintTool, 'sample' | 'pan' | 'select'>; solid?: boolean; style?: BrushStyle; opacity?: number; tolerance?: number; smoothing?: number; secondary?:string; gradient?:'linear'|'radial'; symmetry?:Symmetry; hardness?:number; flow?:number; texture?:number; cloneAnchor?:Point; diffuse?:true }>;
 type PaintControls = Omit<Brush, 'tool'> & { tool: PaintTool };
 export type Stroke = Brush & { points: Point[] };
 export type PaintOperation = Stroke | RegionEdit;
@@ -54,7 +54,7 @@ export class Painting {
       }
       if (this.layer.locked || !this.layer.visible) return;
       if(settings.tool==='clone'&&(event.altKey||!this.cloneAnchor)){this.cloneAnchor=point;onSampleClone?.();return;}
-      const stroke: Stroke = { ...settings, tool: settings.tool, points: [point],...(settings.tool==='clone'?{cloneAnchor:this.cloneAnchor}: {}) };
+      const stroke: Stroke = { ...settings, ...(settings.tool==='smudge'?{diffuse:true as const}:{}), tool: settings.tool, points: [point],...(settings.tool==='clone'?{cloneAnchor:this.cloneAnchor}: {}) };
       if (stroke.tool === 'fill') {
         if (this.fill(stroke)) {
           this.commit(stroke);
@@ -87,8 +87,9 @@ export class Painting {
       for (const sample of events.length ? events : [event]) {
         const raw = this.toCanvas(sample);
         const last = stroke.points[stroke.points.length - 1];
-        const smooth = stroke.smoothing ?? 0;
+        const smooth = stroke.diffuse ? 0 : stroke.smoothing ?? 0;
         const point = { ...raw, x: raw.x * (1 - smooth) + last.x * smooth, y: raw.y * (1 - smooth) + last.y * smooth };
+        if(stroke.diffuse){this.diffuseSegment(stroke,last,point,false);continue;}
         if(stroke.tool==='clone')this.cloneMark(stroke,last,point);
         else if (ink) this.inkSegment(ink, stroke, last, point);
         else if(this.isPigment(stroke))this.pigment(stroke,point);
@@ -107,6 +108,8 @@ export class Painting {
         this.context.putImageData(before, 0, 0);
         stroke.points[1] = this.toCanvas(event, event.shiftKey ? stroke.points[0] : undefined, stroke.tool);
         this.drawStroke(stroke);
+      } else if (stroke.diffuse) {
+        this.diffuseSegment(stroke,stroke.points.at(-1)!,this.toCanvas(event),true);
       } else if (ink && stroke.points.length > 1) {
         const last = stroke.points[stroke.points.length - 1];
         const end = { ...this.toCanvas(event), pressure: last.pressure };
@@ -144,16 +147,42 @@ export class Painting {
   addStroke(points: Point[], brush: Brush): void {
     if (this.layer.locked || !this.layer.visible) return;
     const stroke = { ...brush, points: points.map(({ x, y }) => ({ x: x * CANVAS_SIZE, y: y * CANVAS_SIZE })) };
-    this.commit(stroke);
     this.drawStroke(stroke);
+    this.commit(stroke);
     this.compositeLayers();
   }
 
-  undo(): void { if (!this.active && this.history.undo()) this.rebuild(); }
-  redo(): void { if (!this.active && this.history.redo()) this.rebuild(); }
+  get canUndo(){return this.history.canUndo;}
+  get canRedo(){return this.history.canRedo;}
+  get hasPaint(){return this.state.layers.some(layer=>layer.strokes.length>0);}
+  clearAll() {
+    if(this.active||!this.hasPaint)return false;
+    const layer=newLayer('Capa 1');
+    this.history.record({active:layer.id,layers:[layer]});
+    this.rebuild();return true;
+  }
+  undo() { if(this.active||!this.history.undo())return false;this.rebuild();return true; }
+  redo() { if(this.active||!this.history.redo())return false;this.rebuild();return true; }
+
+  // A stroke list is immutable. Metadata-only changes reuse the same raster.
+  // Keep 10 recent frames plus 5 checkpoints (at most 15 MiB per painting).
+  private recent=new Map<PaintOperation[],HTMLCanvasElement>();
+  private checkpoints=new Map<PaintOperation[],HTMLCanvasElement>();
+  private remember(strokes:PaintOperation[],frame:HTMLCanvasElement){
+    if(!strokes.length)return;
+    const checkpoint=strokes.length%6===0;
+    const cache=checkpoint?this.checkpoints:this.recent;
+    if(cache.has(strokes))return;
+    const copy=document.createElement('canvas');
+    copy.width=copy.height=CANVAS_SIZE;
+    copy.getContext('2d')!.drawImage(frame,0,0);
+    cache.set(strokes,copy);
+    if(cache.size>(checkpoint?5:10))cache.delete(cache.keys().next().value!);
+  }
 
   private commit(stroke: PaintOperation): void {
     this.history.record({...this.state, layers:this.state.layers.map(layer=>layer.id===this.state.active ? {...layer,strokes:[...layer.strokes,stroke]} : layer)});
+    this.remember(this.layer.strokes,this.frame(this.layer.id));
   }
 
   exportStrokes(): readonly PaintOperation[] { return this.state.layers.flatMap(layer=>layer.strokes); }
@@ -166,7 +195,7 @@ export class Painting {
     this.restoreLayers({active:layer.id,layers:[layer]});
   }
 
-  restoreLayers(state: PaintLayers): void { this.history=new LayerHistory(state); this.rebuild(); }
+  restoreLayers(state: PaintLayers): void { this.recent.clear();this.checkpoints.clear();this.history=new LayerHistory(state); this.rebuild(); }
 
   selectLayer(id: string) {
     if (this.active || !this.state.layers.some(l=>l.id===id)) return;
@@ -231,10 +260,21 @@ export class Painting {
   }
 
   private rebuild() {
+    this.resetClone();
     this.frames.clear();
     for (const layer of this.state.layers) {
       this.context=this.frame(layer.id).getContext('2d',{willReadFrequently:true})!;
-      for(const stroke of layer.strokes) this.drawStroke(stroke);
+      const strokes=layer.strokes;
+      const cached=this.recent.get(strokes)??this.checkpoints.get(strokes);
+      if(cached){this.context.drawImage(cached,0,0);continue;}
+      let start=0;
+      for(const [prefix,frame] of this.checkpoints){
+        if(prefix.length<=start||prefix.length>strokes.length||!prefix.every((op,i)=>op===strokes[i]))continue;
+        this.context.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
+        this.context.drawImage(frame,0,0);start=prefix.length;
+      }
+      for(let i=start;i<strokes.length;i++)this.drawStroke(strokes[i]);
+      this.remember(strokes,this.frame(layer.id));
     }
     this.context=this.frame(this.state.active).getContext('2d',{willReadFrequently:true})!;
     this.compositeLayers();
@@ -314,10 +354,21 @@ export class Painting {
     ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.bezierCurveTo(b.x,b.y,c.x,c.y,d.x,d.y);ctx.stroke();ctx.restore();
   }
   private isPigment(stroke:Stroke){return stroke.tool==='smudge'||stroke.tool==='blend';}
+  private diffuseSegment(stroke:Stroke,from:Point,to:Point,finish:boolean) {
+    const distance=Math.hypot(to.x-from.x,to.y-from.y);
+    if(!Number.isFinite(distance))return;
+    const spacing=Math.max(1,stroke.width*.16,distance/1024);
+    for(let offset=spacing;offset<=distance;offset+=spacing){
+      const point={x:from.x+(to.x-from.x)*offset/distance,y:from.y+(to.y-from.y)*offset/distance};
+      this.pigment(stroke,point);stroke.points.push(point);
+    }
+    if(finish && distance%spacing>spacing*.25){this.pigment(stroke,to);stroke.points.push(to);}
+  }
   private pigment(stroke:Stroke,p:Point){
     const radius=Math.max(1,stroke.width/2),pad=Math.ceil(radius*1.6),x=Math.max(0,Math.floor(p.x-pad)),y=Math.max(0,Math.floor(p.y-pad)),r=Math.min(CANVAS_SIZE,Math.ceil(p.x+pad)),b=Math.min(CANVAS_SIZE,Math.ceil(p.y+pad));
     if(r<=x||b<=y)return;const image=this.context.getImageData(x,y,r-x,b-y);
-    blendPigment(image.data,image.width,image.height,p.x-x,p.y-y,radius,stroke.opacity??1,stroke.tool==='blend'?'blend':'smudge');
+    if(stroke.diffuse)diffusePaint(image.data,image.width,image.height,p.x-x,p.y-y,radius,stroke.opacity??1);
+    else blendPigment(image.data,image.width,image.height,p.x-x,p.y-y,radius,stroke.opacity??1,stroke.tool==='blend'?'blend':'smudge');
     this.context.putImageData(image,x,y);
   }
   private drawStroke(stroke: PaintOperation): void {
