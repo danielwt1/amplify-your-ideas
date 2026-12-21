@@ -6,7 +6,7 @@ Repositorio de trabajo para el hackathon [AWS Amplify Your Ideas](https://builde
 | --- | --- |
 | Aplicación y categoría | Shadowverse · Personal Expression |
 | Ejecución local y pruebas | Node.js 24, npm y un navegador con WebGL |
-| App pública en Amplify | Pendiente |
+| Preview en Amplify | [Abrir Shadowverse](https://preview-brky--shadowverse.amplify.app/) |
 | Video y artículo en AWS Builder Center | Pendientes |
 | Meta interna | 14 de enero de 2027, hora de Bogotá |
 
