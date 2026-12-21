@@ -1,0 +1,78 @@
+"""Check private invitations and blind painting across independent browser contexts."""
+import os
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+url = os.environ.get('SCULPT_URL', 'http://localhost:5174/')
+assert urlparse(url).hostname in ('localhost', '127.0.0.1', '::1'), 'Use the local Amplify stack.'
+
+
+def create(host, capacity):
+    host.goto(url + '#nueva-partida')
+    host.locator(f'input[name=match-capacity][value="{capacity}"]').check()
+    host.get_by_role('button', name='Crear sala', exact=True).click()
+    host.get_by_label('Tu apodo').fill('Anfitrión')
+    host.get_by_role('button', name='Crear sin cuenta').click()
+    expect(host.locator('#game-invite-link')).not_to_have_value('')
+    return host.locator('#game-invite-link').input_value()
+
+
+def rgba(canvas, x, y):
+    return canvas.evaluate('(canvas, [x,y]) => Array.from(canvas.getContext("2d").getImageData(x,y,1,1).data)', [x, y])
+
+
+def mark(page, x, y, color):
+    page.locator('#game-online-paint-color').fill(color)
+    canvas = page.get_by_label('Mi lienzo de pintura')
+    width = canvas.bounding_box()['width']
+    canvas.click(position={'x': width*x/512, 'y': width*y/512})
+    assert rgba(canvas, x,y)[3] > 0
+
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path=os.environ.get('SCULPT_BROWSER'))
+    for capacity in (2, 4):
+        pages = [browser.new_page(viewport={'width': 1440 if i == 0 else 390, 'height': 900},
+                                  is_mobile=i != 0, has_touch=i != 0) for i in range(capacity)]
+        host, *guests = pages
+        link = create(host, capacity)
+        for guest in guests:
+            guest.goto(link)
+            expect(guest).to_have_url(url + '#sala', timeout=15000)
+            expect(guest.get_by_role('dialog')).to_have_count(0)
+        for page in pages:
+            expect(page.get_by_role('heading', name='Tu pintura')).to_be_visible(timeout=12000)
+            expect(page.get_by_label('Mi lienzo de pintura')).to_have_count(1)
+            expect(page.locator('#game-online-paint-gallery')).to_be_hidden()
+
+        colors = ['#cc2233', '#3355ee', '#117744', '#882299']
+        for i, page in enumerate(pages):
+            mark(page, 85 + i * 100, 100, colors[i])
+            if i:
+                assert rgba(page.get_by_label('Mi lienzo de pintura'), 85, 100)[3] == 0
+        host.reload()
+        expect(host.get_by_label('Mi lienzo de pintura')).to_be_visible(timeout=12000)
+        assert rgba(host.get_by_label('Mi lienzo de pintura'), 85, 100)[0] > 0
+        host.get_by_role('button', name='Entregar mi pintura').click()
+        expect(host.locator('#game-online-paint-status')).to_contain_text('Esperando a los demás')
+        expect(guests[0].locator('#game-online-paint-players')).to_contain_text('Anfitrión · Entregó', timeout=10000)
+        expect(guests[0].locator('#game-online-paint-gallery')).to_be_hidden()
+        mark(guests[0], 185, 300, colors[1])
+        for guest in guests:
+            guest.get_by_role('button', name='Entregar mi pintura').click()
+        snapshots = []
+        for page in pages:
+            expect(page.get_by_role('heading', name='Revelación')).to_be_visible(timeout=12000)
+            canvas = page.get_by_label('Obra conjunta', exact=True)
+            expect(canvas).to_be_visible()
+            snapshots.append(canvas.evaluate('(canvas) => canvas.toDataURL()'))
+            assert canvas.evaluate('(canvas) => canvas.getBoundingClientRect().width <= innerWidth')
+        assert len(set(snapshots)) == 1
+        assert rgba(host.get_by_label('Obra conjunta', exact=True), 185, 300)[3] > 0
+        host.get_by_role('button', name='A · Anfitrión').click()
+        assert rgba(host.get_by_label('A · Anfitrión'), 185, 300)[3] == 0
+        print(f'{capacity} players: direct join, independent edits, reconnect and synchronized blind reveal.', flush=True)
+        for page in pages:
+            page.close()
+    browser.close()

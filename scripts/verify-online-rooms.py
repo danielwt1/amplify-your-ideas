@@ -19,6 +19,7 @@ def enter_as_guest(page, name, creating=False):
 
 def create(page, privacy):
     page.goto(url + '#nueva-partida')
+    page.locator('input[name=match-mode][value=sculpt]').check()
     page.locator(f'input[name=match-privacy][value={privacy}]').check()
     page.get_by_role('button', name='Crear sala', exact=True).click()
     enter_as_guest(page, 'Anfitrion', creating=True)
@@ -44,14 +45,13 @@ with sync_playwright() as playwright:
         guest.get_by_role('button', name='Buscar salas públicas').click()
     assert listing.value.ok
     guest.goto(link)
-    guest.get_by_role('button', name='Entrar con invitación').click()
-    enter_as_guest(guest, 'Invitado')
+    expect(guest.get_by_role('dialog')).to_have_count(0)
     expect(guest.locator('#game-lobby-capacity')).to_have_text('2 de 2 plazas ocupadas')
-    expect(guest.locator('#game-lobby-seats')).to_contain_text('Invitado (tú)')
+    expect(guest.locator('#game-lobby-seats')).to_contain_text('(tú)')
     expect(guest.locator('#game-lobby-invitation')).to_be_hidden()
     expect(host.locator('#game-lobby-capacity')).to_have_text('2 de 2 plazas ocupadas', timeout=18000)
     guest.reload()
-    expect(guest.locator('#game-lobby-seats')).to_contain_text('Invitado (tú)')
+    expect(guest.locator('#game-lobby-seats')).to_contain_text('(tú)')
     guest.get_by_role('button', name='Salir de la sala').click()
     expect(guest.get_by_role('heading', name='Unirse a partida')).to_be_visible()
 

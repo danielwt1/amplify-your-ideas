@@ -96,6 +96,7 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
     if(next.page==='join'){
       joinInput.value=next.code??'';
       showJoinStatus(next.invalidInvite?'La invitación no tiene un código válido. Puedes pegar otra.':online?'':next.code?'Invitación reconocida. La sala no se puede verificar hasta conectar el servicio online.':'El servicio de salas todavía no está conectado.',Boolean(next.invalidInvite));
+      if (next.code && online) void online.join(next.code, joinStatus);
     }
     // Focus follows screen changes without causing page scroll.
     const current=shell.querySelector<HTMLElement>('.game-page:not([hidden])');

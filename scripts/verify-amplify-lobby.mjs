@@ -129,3 +129,21 @@ for (let i = 0; i < 8; i++) {
 }
 await assert.rejects(anonymous.lobby.createAsGuest(randomUUID(), guestHostSecret, 'Guest host', 'painting', 2, 'private'), {message: 'room_creation_limit'});
 console.log('Guest hosting verified: both room types, host recovery, rotation, idempotent creation and quota.');
+
+const blindSecret = randomBytes(32).toString('hex');
+const blindRoom = await anonymous.lobby.createAsGuest(randomUUID(), blindSecret, 'Blind host', 'painting', 3, 'private');
+await assert.rejects(anonymous.lobby.enablePainting(blindRoom.room.id, wrongSecret), {code: '42501'});
+assert.equal((await anonymous.lobby.enablePainting(blindRoom.room.id, blindSecret)).paintOnline, true);
+const joiningPainter = randomBytes(32).toString('hex');
+const waiting = await anonymous.lobby.joinAsGuest({ code: blindRoom.inviteCode }, joiningPainter, 'Painter B');
+assert.equal(waiting.phase, 'lobby');
+await assert.rejects(anonymous.lobby.paintingResult(blindRoom.room.id, joiningPainter), {message: 'paint_hidden'});
+const finalPainter = randomBytes(32).toString('hex');
+const started = await anonymous.lobby.joinAsGuest({ code: blindRoom.inviteCode }, finalPainter, 'Painter C');
+assert.equal(started.phase, 'creating');
+assert.equal(started.round, 1);
+await assert.rejects(anonymous.lobby.paintingResult(blindRoom.room.id, wrongSecret), {code: '42501'});
+await assert.rejects(anonymous.lobby.paintingResult(blindRoom.room.id, finalPainter), {message: 'paint_hidden'});
+await assert.rejects(anonymous.lobby.submitPainting(blindRoom.room.id, 'wrong', wrongSecret), {code: '42501'});
+await assert.rejects(anonymous.lobby.submitPainting(blindRoom.room.id, 'wrong', finalPainter), {message: 'invalid_paint'});
+console.log('Blind painting verified: automatic start at capacity and no preview access before revelation.');

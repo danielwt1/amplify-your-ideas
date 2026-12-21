@@ -61,6 +61,7 @@
       </div>
       <div id="game-lobby" class="game-page game-room-page" hidden>
         <button id="game-lobby-back" class="game-back">← Editar configuración</button>
+        <div id="game-lobby-setup">
         <h1 id="game-lobby-title">Preparación de sala</h1>
         <div class="game-lobby-meta"><span id="game-lobby-mode"></span><span id="game-lobby-privacy"></span><span id="game-lobby-blind"></span></div>
         <div class="game-lobby-status"><span class="game-status-icon" aria-hidden="true"></span><div><strong id="game-lobby-state">Sala sin crear</strong><small id="game-lobby-message" role="status">Se habilitará con la conexión a Amplify.</small></div></div>
@@ -75,6 +76,29 @@
         <button id="game-lobby-start" class="game-room-primary" type="button" disabled>Iniciar partida</button>
         <button id="game-lobby-leave" class="game-room-secondary" type="button" hidden>Salir de la sala</button>
         <button id="game-lobby-free" type="button" class="game-room-secondary">Abrir taller libre mientras tanto</button>
+        </div>
+        <section id="game-online-paint" aria-labelledby="game-online-paint-title" hidden>
+          <h1 id="game-online-paint-title">Tu pintura</h1>
+          <p id="game-online-paint-status" class="game-room-notice" role="status"></p>
+          <ul id="game-online-paint-players" class="game-online-players" aria-label="Progreso de participantes"></ul>
+          <div id="game-online-paint-editor" class="game-online-editor">
+            <div id="game-online-paint-paper" class="game-online-paper"></div>
+            <div id="game-online-paint-tools" class="game-online-tools" role="group" aria-label="Herramientas de pintura">
+              <label>Color <input id="game-online-paint-color" type="color" value="#273a2e"></label>
+              <label>Grosor <input id="game-online-paint-width" type="range" min="1" max="65" value="16"></label>
+              <button type="button" id="game-online-paint-brush" aria-pressed="true">Pincel</button>
+              <button type="button" id="game-online-paint-eraser" aria-pressed="false">Borrador</button>
+              <button type="button" id="game-online-paint-undo">Deshacer</button>
+              <button type="button" id="game-online-paint-redo">Rehacer</button>
+            </div>
+            <button id="game-online-paint-submit" class="game-room-primary" type="button">Entregar mi pintura</button>
+          </div>
+          <div id="game-online-paint-gallery" hidden>
+            <canvas id="game-online-paint-result" class="game-online-canvas" width="512" height="512" aria-label="Pintura revelada"></canvas>
+            <div id="game-online-paint-views" class="game-online-tools" role="group" aria-label="Ver pinturas reveladas"></div>
+            <button id="game-online-paint-retry" class="game-room-secondary" type="button" hidden>Volver a cargar la revelación</button>
+          </div>
+        </section>
       </div>
       <div id="game-join-page" class="game-page game-room-page" hidden>
         <button class="game-back" data-game-back>← Menú</button>
