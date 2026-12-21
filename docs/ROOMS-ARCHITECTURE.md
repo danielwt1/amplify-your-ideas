@@ -71,8 +71,14 @@ Referencias oficiales: [Amplify backend](https://docs.aws.amazon.com/amplify/lat
 
 ## Salas públicas y privadas en el menú
 
-`20261221180000_shadowverse_public_lobby.sql` conserva las salas existentes como privadas y agrega descubrimiento de salas públicas. El listado requiere autenticación y muestra hasta 50 salas abiertas con cupo creadas en las últimas 24 horas. Devuelve ID, modo y ocupación. Las tablas privadas conservan RLS y el acceso directo sigue revocado. La entrada pública y la entrada por invitación adquieren el mismo bloqueo de fila y reutilizan la reserva de plaza. Los enlaces privados permanecen en memoria del anfitrión y se pueden renovar tras recargar.
+`20261221180000_shadowverse_public_lobby.sql` conserva las salas existentes como privadas y agrega descubrimiento de salas públicas. El listado muestra hasta 50 salas abiertas con cupo creadas en las últimas 24 horas. La migración de invitados agrega una RPC con la misma proyección mínima para visitantes. Devuelve ID, modo y ocupación. Las tablas privadas conservan RLS y el acceso directo sigue revocado. La entrada pública y la entrada por invitación adquieren el mismo bloqueo de fila y reutilizan la reserva de plaza. Los enlaces privados permanecen en memoria del anfitrión y se pueden renovar tras recargar.
 
 El menú usa registro e inicio de sesión de Better Auth a través del SDK. Actualiza las plazas cada 12 segundos mientras el lobby está visible y recupera la última sala de esa pestaña al recargar. La creación online es a ciegas en ambas modalidades. El taller compartido y la revelación online siguen pendientes.
 
 Para reproducir la validación, ejecutar `aws amplifygen3 local run` y, en otra terminal, `node scripts/verify-amplify-lobby.mjs`. Para verificar la UI con Playwright, apuntar `SCULPT_URL` a la URL local impresa por Amplify y ejecutar `python3 scripts/verify-online-rooms.py`. Las pruebas usan cuentas desechables en el backend local.
+
+### Entrada sin cuenta
+
+`20261221185236_shadowverse_guest_lobby.sql` permite a un visitante elegir un apodo y ocupar una plaza mediante el listado público o una invitación privada vigente. El anfitrión sigue usando Amplify Auth. El invitado conserva una credencial aleatoria por sala en el almacenamiento de la pestaña. PostgreSQL deriva un identificador de invitado del ID de sala y esa credencial. La credencial se envía en el cuerpo de la llamada y nunca forma parte del enlace ni de la proyección de sala. La reconexión en la misma pestaña conserva la plaza. Salir elimina la membresía y deja de autorizar esa credencial.
+
+Los RPC de invitado permiten listar, ingresar, consultar la propia sala y salir. La entrada comparte el bloqueo y la reserva de plaza con las cuentas registradas. La migración conserva la eliminación en cascada de las membresías autenticadas y las tablas privadas mantienen RLS y permisos directos revocados.

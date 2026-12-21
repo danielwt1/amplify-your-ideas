@@ -4,7 +4,8 @@ import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type P
 declare const __SHADOWVERSE_BACKEND_URL__: string;
 declare const __SHADOWVERSE_PUBLISHABLE_KEY__: string;
 
-type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; code?: string };
+type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; code?: string; guestSecret?: string };
+type EntryIdentity = { name: string; guestSecret?: string };
 const roomKey = 'shadowverse-online-room-v1';
 const modeLabel = (mode: LobbyRoom['mode']) => mode === 'painting' ? 'Pintura' : 'Escultura';
 
@@ -29,6 +30,8 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const account = get<HTMLDialogElement>('game-account');
   const form = get<HTMLFormElement>('game-account-form');
+  const guestDialog = get<HTMLDialogElement>('game-guest');
+  const guestForm = get<HTMLFormElement>('game-guest-form');
   const accountStatus = get('game-account-status');
   const lobbyStatus = get('game-lobby-message');
   const listStatus = get('game-public-status');
@@ -41,12 +44,13 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   const listing = get<HTMLButtonElement>('game-public-refresh');
   let connection: ReturnType<typeof connectAmplifyLobby> | undefined;
   let current: Seat | undefined;
-  let saved: Pick<Seat, 'privacy'> & { id: string } | undefined;
+  let saved: Pick<Seat, 'privacy' | 'guestSecret'> & { id: string } | undefined;
   try { saved = JSON.parse(sessionStorage.getItem(roomKey) ?? 'null') ?? undefined; } catch {}
   const client = () => connection ??= connectAmplifyLobby(url, key);
   let authentication: Promise<string | undefined> | undefined;
   let fetching = false;
   let mutating = false;
+  let pendingGuest: { target: string; secret: string } | undefined;
 
   const getName = async () => {
     const { auth } = await client();
@@ -98,9 +102,43 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     });
   };
 
+  async function entryIdentity(target: string): Promise<EntryIdentity | undefined> {
+    const choice = await new Promise<{ nickname: string } | 'account' | undefined>(resolve => {
+      let selection: { nickname: string } | 'account' | undefined;
+      guestForm.reset();
+      const nickname = guestForm.elements.namedItem('nickname') as HTMLInputElement;
+      nickname.oninput = () => nickname.setCustomValidity('');
+      guestDialog.onclose = () => resolve(selection);
+      guestForm.onsubmit = event => {
+        event.preventDefault();
+        const name = nickname.value.trim();
+        if (!name) {
+          nickname.setCustomValidity('Escribe un apodo.');
+          nickname.reportValidity();
+          return;
+        }
+        selection = { nickname: name };
+        guestDialog.close();
+      };
+      get('game-guest-account').onclick = () => { selection = 'account'; guestDialog.close(); };
+      get('game-guest-cancel').onclick = () => guestDialog.close();
+      guestDialog.showModal();
+    });
+    if (!choice) return;
+    if (choice === 'account') {
+      const name = await getName();
+      return name ? { name } : undefined;
+    }
+    if (pendingGuest?.target !== target) {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      pendingGuest = { target, secret: Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('') };
+    }
+    return { name: choice.nickname, guestSecret: pendingGuest.secret };
+  }
+
   const remember = (seat?: Seat) => {
     current = seat;
-    saved = seat && { id: seat.room.id, privacy: seat.privacy };
+    saved = seat && { id: seat.room.id, privacy: seat.privacy, guestSecret: seat.guestSecret };
     resume.hidden = !saved;
     try {
       if (saved) sessionStorage.setItem(roomKey, JSON.stringify(saved));
@@ -140,28 +178,29 @@ export function mountOnlineLobby(go: (hash: string) => void) {
 
   async function refresh() {
     if (!saved || fetching || mutating || location.hash !== '#sala') return;
-    const { id, privacy } = saved;
+    const { id, privacy, guestSecret } = saved;
     fetching = true;
     try {
       const { lobby } = await client();
-      const room = await lobby.get(id);
+      const room = guestSecret ? await lobby.getAsGuest(id, guestSecret) : await lobby.get(id);
       if (saved?.id !== id || location.hash !== '#sala') return;
-      remember({ room, privacy, code: current?.code });
+      remember({ room, privacy, guestSecret, code: current?.code });
       draw();
     } catch (error) {
       if (saved?.id === id && location.hash === '#sala') lobbyStatus.textContent = describe(error);
     } finally { fetching = false; }
   }
 
-  async function enter(status: HTMLElement, action: (name: string) => Promise<Seat>) {
+  async function enter(status: HTMLElement, action: (identity: EntryIdentity) => Promise<Seat>, guestTarget?: string) {
     if (mutating) return;
     mutating = true;
     const origin = location.hash;
     try {
-      const name = await getName();
-      if (!name || location.hash !== origin) return;
+      const accountName = guestTarget ? undefined : await getName();
+      const identity = guestTarget ? await entryIdentity(guestTarget) : accountName ? { name: accountName } : undefined;
+      if (!identity || location.hash !== origin) return;
       status.textContent = 'Conectando con la sala…';
-      const seat = await action(name);
+      const seat = await action(identity);
       remember(seat);
       if (location.hash === origin) go('#sala');
     } catch (error) { status.textContent = describe(error); }
@@ -170,7 +209,11 @@ export function mountOnlineLobby(go: (hash: string) => void) {
 
   function join(code: string, status: HTMLElement) {
     if (!isOnlineInvite(code)) { status.textContent = 'El código debe tener 32 caracteres hexadecimales.'; return; }
-    void enter(status, async name => ({ room: await (await client()).lobby.join(code, name), privacy: 'private' }));
+    void enter(status, async ({ name, guestSecret }) => {
+      const { lobby } = await client();
+      const room = guestSecret ? await lobby.joinAsGuest({ code }, guestSecret, name) : await lobby.join(code, name);
+      return { room, privacy: 'private', guestSecret };
+    }, code);
   }
 
   function renderList(rooms: PublicRoom[]) {
@@ -181,9 +224,11 @@ export function mountOnlineLobby(go: (hash: string) => void) {
       button.type = 'button';
       button.dataset.roomId = room.id;
       button.textContent = `${modeLabel(room.mode)} · ${room.occupied}/${room.capacity} · Unirse`;
-      button.onclick = () => void enter(listStatus, async name => ({
-        room: await (await client()).lobby.joinPublic(room.id, name), privacy: 'public',
-      }));
+      button.onclick = () => void enter(listStatus, async ({ name, guestSecret }) => {
+        const { lobby } = await client();
+        const joined = guestSecret ? await lobby.joinAsGuest({ id: room.id }, guestSecret, name) : await lobby.joinPublic(room.id, name);
+        return { room: joined, privacy: 'public', guestSecret };
+      }, room.id);
       row.append(button);
       return row;
     }));
@@ -193,9 +238,8 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   listing.onclick = async () => {
     listing.disabled = true;
     try {
-      if (!await getName() || !location.hash.startsWith('#unirse')) return;
       listStatus.textContent = 'Buscando salas…';
-      renderList(await (await client()).lobby.listPublic());
+      renderList(await (await client()).lobby.listAsVisitor());
     } catch (error) { listStatus.textContent = describe(error); }
     finally { listing.disabled = false; }
   };
@@ -217,7 +261,11 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     if (!current || mutating) return;
     mutating = true;
     try {
-      await (await client()).lobby.leave(current.room.id);
+      const { lobby } = await client();
+      const { room, guestSecret } = current;
+      if (guestSecret) await lobby.leaveAsGuest(room.id, guestSecret);
+      else await lobby.leave(room.id);
+      pendingGuest = undefined;
       remember();
       go('#unirse');
     } catch (error) { lobbyStatus.textContent = describe(error); }
@@ -238,7 +286,7 @@ export function mountOnlineLobby(go: (hash: string) => void) {
 
   return {
     create(match: MatchConfig) {
-      void enter(get('game-match-status'), async name => {
+      void enter(get('game-match-status'), async ({ name }) => {
         const { lobby } = await client();
         const mode = match.mode === 'paint' ? 'painting' : 'sculpture';
         if (match.privacy === 'public') return { room: await lobby.createPublic(name, mode, match.capacity), privacy: 'public' };

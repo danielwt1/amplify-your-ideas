@@ -20,6 +20,15 @@ def sign_up(page, name):
     expect(dialog).to_be_hidden(timeout=12000)
 
 
+def enter_as_guest(page, name):
+    dialog = page.get_by_role('dialog', name='Entrar como invitado')
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_label('Correo')).to_have_count(0)
+    dialog.get_by_label('Tu apodo').fill(name)
+    dialog.get_by_role('button', name='Entrar sin cuenta').click()
+    expect(dialog).to_be_hidden()
+
+
 def create(page, privacy):
     page.goto(url + '#nueva-partida')
     page.locator(f'input[name=match-privacy][value={privacy}]').check()
@@ -38,12 +47,12 @@ with sync_playwright() as playwright:
     link = host.locator('#game-invite-link').input_value()
     assert '#unirse?codigo=' in link
     guest.goto(url + '#unirse')
-    guest.get_by_role('button', name='Buscar salas públicas').click()
-    with guest.expect_response(lambda response: '/rpc/shadowverse_list_public_rooms' in response.url) as listing:
-        sign_up(guest, 'Invitado')
+    with guest.expect_response(lambda response: '/rpc/shadowverse_guest_list' in response.url) as listing:
+        guest.get_by_role('button', name='Buscar salas públicas').click()
     assert listing.value.ok
     guest.goto(link)
     guest.get_by_role('button', name='Entrar con invitación').click()
+    enter_as_guest(guest, 'Invitado')
     expect(guest.locator('#game-lobby-capacity')).to_have_text('2 de 2 plazas ocupadas')
     expect(guest.locator('#game-lobby-seats')).to_contain_text('Invitado (tú)')
     expect(guest.locator('#game-lobby-invitation')).to_be_hidden()
@@ -60,9 +69,10 @@ with sync_playwright() as playwright:
     expect(host.locator('#game-lobby-invitation')).to_be_hidden()
     guest.get_by_role('button', name='Buscar salas públicas').click()
     guest.locator(f'[data-room-id="{room_id}"]').click()
+    enter_as_guest(guest, 'Invitado')
     expect(guest.locator('#game-lobby-state')).to_have_text('Sala pública')
     expect(guest.locator('#game-lobby-capacity')).to_have_text('2 de 2 plazas ocupadas')
     for page in (host, guest):
         assert page.locator('#game-lobby').evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
-    print('Public directory, private link, onboarding, presence and reload verified in desktop and mobile.')
+    print('Public and private guests joined without accounts; presence and reload verified in desktop and mobile.')
     browser.close()
