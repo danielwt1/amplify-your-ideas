@@ -31,19 +31,31 @@ export type Placement = {shift: XYZ; axis: number; contact: number};
 /** Compare six directions, favor broad contact over tip-to-tip attachment.
  * A small penetration allowance is limited by the thinner source. No source
  * primitive is individually relocated and no global rotation is imposed. */
-export function chooseContact(a: Volume,b: Volume): Placement {
+export function contactCandidates(a: Volume,b: Volume): Placement[] {
   const dims=dimensions(a);
   if(dimensions(b).some((d,i)=>d!==dims[i])) throw new Error('Rejillas de montaje incompatibles.');
   const sources=[occupiedCells(a),occupiedCells(b)];
-  let best: (Placement & {score:number})|undefined;
+  const candidates: (Placement & {score:number})[]=[];
+  const lateralCandidates:typeof candidates=[];
   for(const axis of [1,0,2]) {
     const profiles=sources.map(c=>profile(c,dims,axis));
     const depth=Math.max(1,Math.min(3,Math.floor(Math.min(...profiles.map(p=>p.span))*.12)));
-    for(const sign of [1,-1]) {
+    const u=(axis+1)%3,w=(axis+2)%3;
+    const lateral: [number,number][]=[[0,0]];
+    for(const fraction of [.15,.3]) {
+      const du=Math.max(1,Math.round(dims[u]*fraction)),dw=Math.max(1,Math.round(dims[w]*fraction));
+      lateral.push([du,0],[-du,0],[0,dw],[0,-dw]);
+    }
+    for(const [du,dw] of lateral) for(const sign of [1,-1]) {
       const [left,right]=sign===1?profiles:[profiles[1],profiles[0]];
       const gaps:number[]=[];
-      for(let i=0;i<left.max.length;i++)
-        if(left.max[i]>=0&&right.max[i]>=0) gaps.push(left.max[i]-right.min[i]+1);
+      for(let i=0;i<left.max.length;i++) {
+        if(left.max[i]<0)continue;
+        const x=i%dims[u]-sign*du,y=Math.floor(i/dims[u])-sign*dw;
+        if(x<0||y<0||x>=dims[u]||y>=dims[w])continue;
+        const j=x+y*dims[u];
+        if(right.max[j]>=0)gaps.push(left.max[i]-right.min[j]+1);
+      }
       if(!gaps.length) continue;
       gaps.sort((x,y)=>x-y);
       // A robust near-extreme avoids a single protruding voxel choosing the
@@ -57,12 +69,18 @@ export function chooseContact(a: Volume,b: Volume): Placement {
       }
       const score=(contact-deep*1.5)*(axis===1?1.05:1);
       const shift:XYZ=[0,0,0]; shift[axis]=sign*distance;
-      if(!best||score>best.score) best={shift,axis,contact,score};
+      shift[u]=du;shift[w]=dw;
+      if(contact>0)(du||dw?lateralCandidates:candidates).push({shift,axis,contact,score});
     }
   }
-  if(!best||best.contact===0) throw new Error('No se encontró una zona de contacto. Prueba el encaje manual.');
-  return {shift:best.shift,axis:best.axis,contact:best.contact};
+  if(!candidates.length&&!lateralCandidates.length) throw new Error('No se encontró una zona de contacto. Prueba el encaje manual.');
+  // Preserve the established preferred centered encage. Only attempt a
+  // bounded set of lateral offsets if all centered candidates fail.
+  return [...candidates.sort((a,b)=>b.score-a.score),...lateralCandidates.sort((a,b)=>b.score-a.score).slice(0,8)]
+    .map(({shift,axis,contact})=>({shift,axis,contact}));
 }
+
+export function chooseContact(a:Volume,b:Volume):Placement{return contactCandidates(a,b)[0];}
 
 /** Translate complete sampled contributions onto one shared lattice. Padding
  * accommodates the generated seam but never crops original material. */
@@ -88,3 +106,4 @@ export function placeContact(a: Volume,b: Volume,placement: Placement,pad: numbe
   });
   return {volumes, offset:min.map(n=>n-pad) as XYZ};
 }
+

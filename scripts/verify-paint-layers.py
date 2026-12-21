@@ -15,7 +15,7 @@ def paint(page,color,selector='#canvas-a',mobile=False):
 def panel(page,open=True):
     if page.locator('#paint-layers').evaluate('el=>el.open')!=open: page.locator('#paint-layers summary').click()
 def run(page,mobile):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     paint(page,'#0000ff',mobile=mobile)
     assert pixel(page)==[0,0,255,255]
     panel(page)
@@ -75,3 +75,4 @@ with sync_playwright() as p:
         run(page,mobile);assert not errors,errors
         page.close()
     browser.close()
+

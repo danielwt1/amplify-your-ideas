@@ -165,3 +165,78 @@ test('brush footprint reflects actual add/carve cap at lower intensity', () => {
   assert.equal(brushFootprintRadius('add', .4, 0, .5), 0);
   assert.equal(brushFootprintRadius('smooth', .4, .1, .5), .4);
 });
+
+test('depth controls penetration without increasing tangent footprint; default remains identical',()=>{
+  const seed=makeClayBase('cube',0,[1.4,1.4,1.4]);
+  const origin=encodePieces([seed]);
+  const [shallow]=decodePieces(origin),[deep]=decodePieces(origin),[legacy]=decodePieces(origin),[defaultDepth]=decodePieces(origin);
+  const center=[.7,0,0], options=brush('carve',{radius:.35,normal:[1,0,0],falloff:0});
+  assert.ok(applyClayBrush(shallow,center,{...options,depth:.3}));
+  assert.ok(applyClayBrush(deep,center,{...options,depth:1.75}));
+  assert.ok(sample(shallow,[.5,0,0]));
+  assert.ok(!sample(deep,[.5,0,0]));
+  assert.ok(sample(deep,[-.5,0,0]));
+  assert.ok(sample(shallow,[.65,.48,0])&&sample(deep,[.65,.48,0]));
+  assert.ok(checkSurface(claySurface(clayVolume(shallow.clay,shallow.grid))));
+  assert.ok(checkSurface(claySurface(clayVolume(deep.clay,deep.grid))));
+  assert.ok(applyClayBrush(legacy,center,options));
+  assert.ok(applyClayBrush(defaultDepth,center,{...options,depth:1}));
+  assert.deepEqual(legacy,defaultDepth);
+  assert.throws(()=>applyClayBrush(deep,center,{...options,depth:0}),/válidos/);
+  assert.deepEqual(decodePieces(encodePieces([deep])),[deep]);
+});
+
+test('reference base cache never restores or mutates edited geometry',async()=>{
+  const {pristineSize}=await import('../src/sculpture.ts');
+  const p=makeClayBase('cone',0,[1.2,2,1.2]);
+  const saved=encodePieces([p]);
+  assert.deepEqual(pristineSize(p),[1.2,2,1.2]);
+  assert.ok(applyClayBrush(p,[.3,0,0],brush('carve',{radius:.2,normal:[1,0,0],depth:.7})));
+  assert.equal(pristineSize(p),undefined);
+  assert.equal(pristineSize(p),undefined);
+  assert.deepEqual(pristineSize(decodePieces(saved)[0]),[1.2,2,1.2]);
+});
+
+test('deep normal brush hollows a cylindrical vessel without piercing its floor; shallow detail stays local',async()=>{
+  const {stlOf}=await import('../src/mesh.ts');
+  const piece=makeClayBase('cylinder',0,[1.4,1.4,1.4]);
+  assert.ok(applyClayBrush(piece,[0,.7,0],brush('carve',{radius:.47,depth:1.8,falloff:0,normal:[0,1,0]})));
+  assert.ok(!sample(piece,[0,.2,0]));
+  assert.ok(sample(piece,[0,-.48,0]));
+  assert.ok(sample(piece,[.58,.2,0]));
+  assert.ok(checkSurface(claySurface(clayVolume(piece.clay,piece.grid))));
+  const beforeDetail=encodePieces([piece]);
+  assert.ok(applyClayBrush(piece,[.7,0,0],brush('carve',{radius:.18,depth:.35,falloff:0,normal:[1,0,0]})));
+  assert.ok(!sample(piece,[0,.2,0]));
+  assert.ok(sample(piece,[0,-.48,0]));
+  assert.ok(sample(piece,[-.58,.2,0]));
+  assert.notEqual(encodePieces([piece]),beforeDetail);
+  const restored=decodePieces(encodePieces([piece]))[0];
+  const surface=claySurface(clayVolume(piece.clay,piece.grid));
+  assert.ok(checkSurface(surface));
+  assert.deepEqual(stlOf(surface,80),stlOf(claySurface(clayVolume(restored.clay,restored.grid)),80));
+});
+
+test('straight drill makes a through-hole without growing the field or removing remote material',()=>{
+  const p=makeClayBase('cylinder',0,[1.6,2,1.6]),before=encodePieces([p]),grid=structuredClone(p.grid);
+  const opts={tool:'drill',radius:.18,strength:1,falloff:0,normal:[0,1,0]};
+  assert.equal(applyClayBrush(p,[0,1,0],opts),true);
+  assert.deepEqual(p.grid,grid);
+  for(const y of [-.9,-.5,0,.5,.9])assert.equal(sample(p,[0,y,0]),false);
+  for(const y of [-.9,0,.9])assert.equal(sample(p,[.4,y,0]),true);
+  assert.ok(checkSurface(claySurface(clayVolume(p.clay,p.grid))));
+  const saved=encodePieces([p]);assert.deepEqual(decodePieces(saved)[0],p);
+  assert.equal(applyClayBrush(p,[0,1,0],opts),false);
+  assert.notEqual(saved,before);
+  assert.equal(brushFootprintRadius('drill',.18,1,0),.18);
+});
+test('drill supports mirrored bores and rejects missing normals without changing the piece',()=>{
+  const p=makeClayBase('cube',0,[2,2,2]),before=encodePieces([p]);
+  assert.throws(()=>applyClayBrush(p,[.4,1,0],{tool:'drill',radius:.18,strength:1,falloff:0}),/superficie/);
+  assert.equal(encodePieces([p]),before);
+  assert.equal(applyClayBrush(p,[.4,1,0],{tool:'drill',radius:.18,strength:1,falloff:0,normal:[0,1,0],symmetry:'x'}),true);
+  for(const y of [-.9,0,.9]){
+    assert.equal(sample(p,[.4,y,0]),false);assert.equal(sample(p,[-.4,y,0]),false);
+    assert.equal(sample(p,[0,y,0]),true);
+  }
+});

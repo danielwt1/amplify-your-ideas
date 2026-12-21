@@ -38,3 +38,9 @@ node --test tests/rooms.test.mjs
 Casos: capacidades, autorización por actor, reingreso, concurrencia de ingresos y guardados, reintentos, conflictos, aislamiento antes de revelar, 2/3/4 jugadores en ambos modos, sello único y resultado idéntico para todos, nueva ronda. Las pruebas usan un repositorio simulado solo para verificar el contrato CAS; no prueban AWS ni transporte real.
 
 Límites adicionales: expiración de sala/invitaciones, cambio de anfitrión, abandono de ronda, política de retención e historial paginado se definen en integración. La memoria local de este modelo no es almacenamiento durable.
+
+## Integración con el menú
+
+El PR #72 incorpora una configuración local separada (`src/match-config.ts`) y preparación del lobby sin identidad ni preguntas de red. El adaptador futuro mapeará `paint` / `sculpt` a `painting` / `sculpture`, aplicará privacidad y modo a ciegas en el servidor, validará códigos y autorización y devolverá `roomView`. No se consideran implementadas las invitaciones, presencia ni sincronización hasta que existan pruebas entre clientes independientes.
+
+Validación de integración local (21-dic-2026): suite combinada del PR #72 y el dominio de #46, 121/121 pruebas aprobadas y `npm run build` correcto. No se desplegó infraestructura AWS.

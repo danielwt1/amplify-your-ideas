@@ -1,7 +1,14 @@
 import './style.css';
+import './game-shell.css';
+import './paint-atelier.css';
+import {cameraZoom,sceneScale} from './paint-camera.ts';
+import {mountGameShell,type GameMode} from './game-shell.ts';
 import type { Mask } from './geometry.ts';
+import { mountCurve } from './paint-curve.ts';
 import { mountPaintSelection } from './paint-selection.ts';
+import { swatches,validHex,rgbOf,hexOf,hslOf,hexFromHsl,type Symmetry } from './paint-color.ts';
 import { Painting, type BrushStyle, type PaintTool } from './painting.ts';
+import { composePaint,type CompositionJob } from './paint-composition-job.ts';
 import { reframePaint, mixPaint, softenPaintEdges } from './composition.ts';
 import { paintProvenance } from './provenance.ts';
 import { decodePaintingDraft } from './painting-draft.ts';
@@ -16,8 +23,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const paint = element('paint');
 const sculpt = element('sculpt');
-const paintTab = element<HTMLButtonElement>('paint-tab');
-const sculptTab = element<HTMLButtonElement>('sculpt-tab');
+const modeLabel = element('studio-mode-label');
 const paintTools = [...document.querySelectorAll<HTMLButtonElement>('[data-paint-tool]')];
 const solidShapes = element<HTMLInputElement>('solid-shapes');
 const brushWidth = element<HTMLInputElement>('width');
@@ -59,23 +65,28 @@ function renderLayers() {
     return row;
   }));
   if (focus) [...list.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.dataset.layerAction===focus)?.focus({preventScroll:true});
-  layerName.value=active.name; layerOpacity.value=String(Math.round(active.opacity*100));
+  element<HTMLSelectElement>('paint-layer-blend').value=active.blend??'source-over';(element('paint-layer-duplicate') as HTMLButtonElement).disabled=project.layers.length>=12;layerName.value=active.name; layerOpacity.value=String(Math.round(active.opacity*100));
   element('paint-layer-opacity-value').textContent=layerOpacity.value+'%';
   element('paint-layer-count').textContent=String(project.layers.length);
   element('paint-layers-owner').textContent='Capas '+(activePainting===0?'A':'B');
   (element('paint-layer-add') as HTMLButtonElement).disabled=project.layers.length>=12;
   (element('paint-layer-delete') as HTMLButtonElement).disabled=project.layers.length===1;
+  (element('paint-layer-merge') as HTMLButtonElement).disabled=!paintings[activePainting].canMergeLayer;
   const index=project.layers.indexOf(active);
   (element('paint-layer-up') as HTMLButtonElement).disabled=index===project.layers.length-1;
   (element('paint-layer-down') as HTMLButtonElement).disabled=index===0;
   viewport(activePainting).classList.toggle('layer-readonly',active.locked||!active.visible);
 }
+const secondary=element<HTMLInputElement>('paint-secondary'),hexInput=element<HTMLInputElement>('paint-hex'),rgbInput=element<HTMLInputElement>('paint-rgb'),hslInput=element<HTMLInputElement>('paint-hsl');
+const hardness=element<HTMLInputElement>('paint-hardness'),flow=element<HTMLInputElement>('paint-flow'),texture=element<HTMLInputElement>('paint-texture'),symmetry=element<HTMLSelectElement>('paint-symmetry'),gradient=element<HTMLSelectElement>('paint-gradient-kind');
+const balance=element<HTMLInputElement>('paint-balance'),blend=element<HTMLSelectElement>('paint-blend'),reliefDepth=element<HTMLInputElement>('relief-depth');
+const reliefProfile=element<HTMLSelectElement>('relief-profile'),reliefSmooth=element<HTMLInputElement>('relief-smooth');
+let favorites:string[]=[];
 let recentColors = ['#3b4648','#d47858','#2b645b','#303e72','#f6bc68'];
 let zooms = [1,1];
 const viewport = (index: number) => paintingBoards[index].querySelector<HTMLElement>('.paint-viewport')!;
 function renderPalette() {
-  const palette = element('paint-palette');
-  palette.replaceChildren(...recentColors.map(value => {
+  const render=(id:string,values:string[])=>element(id).replaceChildren(...values.map(value => {
     const button = document.createElement('button');
     button.type = 'button'; button.style.setProperty('--swatch',value);
     button.title = value; button.setAttribute('aria-label', 'Usar color ' + value);
@@ -83,6 +94,8 @@ function renderPalette() {
     button.onclick = () => { color.value = value; rememberColor(); renderPalette(); savePaintingDraft(); };
     return button;
   }));
+  render('paint-palette',recentColors);render('paint-swatches',swatches);render('paint-favorites',favorites);
+  hexInput.value=color.value;rgbInput.value=rgbOf(color.value).join(', ');hslInput.value=hslOf(color.value).map(n=>Math.round(n*10)/10).join(', ');
 }
 function rememberColor() {
   recentColors = [color.value, ...recentColors.filter(value=>value!==color.value)].slice(0,8);
@@ -93,22 +106,46 @@ function syncPaintValues() {
   element('paint-smoothing-value').textContent = smoothing.value + '%';
   element('paint-tolerance-value').textContent = tolerance.value;
 }
-function updateZoom(index: number, value: number) {
-  const node = viewport(index);
-  const canvas = node.querySelector('canvas')!;
-  const old = zooms[index];
-  const x = (node.scrollLeft + node.clientWidth / 2) / old, y = (node.scrollTop + node.clientHeight / 2) / old;
-  zooms[index] = Math.min(3, Math.max(1, value));
-  canvas.style.width = zooms[index]*100 + '%';
-  region.draw();
-  node.scrollLeft = x*zooms[index] - node.clientWidth / 2;
-  node.scrollTop = y*zooms[index] - node.clientHeight / 2;
-  element('paint-zoom-reset').textContent = Math.round(zooms[index]*100) + '%';
+function syncCamera(){
+  paint.style.setProperty('--desk-camera-scale',String(sceneScale(zooms[activePainting])));
+  element('paint-zoom-reset').textContent=Math.round(zooms[activePainting]*100)+'%';
+}
+function updateZoom(index: number, value: number, anchor?: {x:number;y:number}) {
+  if(paintings[index].drawing)return;
+  const node=viewport(index),canvas=paintings[index].canvas;
+  const bounds=node.getBoundingClientRect();
+  const ax=anchor?.x??node.clientWidth/2,ay=anchor?.y??node.clientHeight/2;
+  const x=(node.scrollLeft+ax)/Math.max(1,canvas.clientWidth),y=(node.scrollTop+ay)/Math.max(1,canvas.clientHeight);
+  const next=cameraZoom(value);zooms[index]=next;
+  paintingBoards[index].style.setProperty('--paper-distance',String(Math.min(1,next)));
+  canvas.style.width=Math.max(1,next)*100+'%';
+  // Preserve the logical paint point under the cursor while zooming within the paper.
+  const moved=node.getBoundingClientRect();
+  const nextAx=anchor?bounds.left+ax-moved.left:node.clientWidth/2;
+  const nextAy=anchor?bounds.top+ay-moved.top:node.clientHeight/2;
+  node.scrollLeft=x*canvas.clientWidth-nextAx;
+  node.scrollTop=y*canvas.clientHeight-nextAy;
+  region.draw();curve.draw();drawGuides();hidePaintCursor();syncCamera();
 }
 const paintStatus = element('paint-status');
 const composition = element('composition');
 const showPaintingPane = bindReveal(composition);
 const merged = element<HTMLCanvasElement>('mixed-painting');
+const finalPaint=document.createElement('canvas');
+const retouchCanvas=element<HTMLCanvasElement>('retouch-canvas');
+let editingRetouch=false;
+const retouch=new Painting(retouchCanvas,()=>({color:element<HTMLInputElement>('retouch-color').value,width:element<HTMLInputElement>('retouch-width').valueAsNumber,eraser:element<HTMLInputElement>('retouch-erase').checked,tool:element<HTMLInputElement>('retouch-erase').checked?'eraser':'brush',style:'round'}),()=>{schedulePaintingWork();},()=>{});
+function setRetouch(editing:boolean){
+  editingRetouch=editing;retouchCanvas.hidden=!editing;element('paint-retouch-tools').hidden=!editing;
+  element('paint-retouch').hidden=editing;
+  paintSources.disabled=editing;if(editing)paintSources.checked=false;
+  updateComposition();
+}
+element('paint-retouch').onclick=()=>setRetouch(true);
+element('retouch-finish').onclick=()=>{setRetouch(false);savePaintingDraft();};
+element('retouch-undo').onclick=()=>{retouch.undo();updateComposition();savePaintingDraft();};
+element('retouch-redo').onclick=()=>{retouch.redo();updateComposition();savePaintingDraft();};
+element('retouch-reset').onclick=()=>{if(!confirm('¿Eliminar los retoques de la obra conjunta? Los aportes A y B se conservan.'))return;retouch.restore([]);updateComposition();savePaintingDraft();};
 const paintSources = element<HTMLInputElement>('paint-provenance');
 const paintMap = element<HTMLCanvasElement>('paint-provenance-canvas');
 const relief = element('relief');
@@ -123,7 +160,8 @@ const boards = element('boards');
 const shapePicker = element<HTMLButtonElement>('shape-picker');
 const shapeMenu = element('shape-menu');
 const comparePaint = element<HTMLButtonElement>('compare-paint');
-let focusedPainting = false;
+let focusedPainting = true;
+let temporaryPan=false;
 const projectMenu = document.querySelector<HTMLDetailsElement>('.project-menu')!;
 function closeShapes(restoreFocus = false) {
   shapeMenu.hidden = true;
@@ -156,62 +194,78 @@ document.addEventListener('pointerdown', event => {
     if (target.closest('#boards canvas')) { event.stopImmediatePropagation(); event.preventDefault(); }
   }
 }, true);
-document.querySelectorAll<HTMLButtonElement>('[data-focus]').forEach(button => {
+document.querySelectorAll<HTMLButtonElement>('button[data-focus]').forEach(button => {
   button.onclick = () => {
     focusedPainting = true;
     selectPainting(Number(button.dataset.focus));
-    comparePaint.hidden = false;
+    comparePaint.setAttribute('aria-pressed','false');
     comparePaint.focus({ preventScroll: true });
   };
 });
 comparePaint.onclick = () => {
-  focusedPainting = false;
-  boards.removeAttribute('data-focus');
-  comparePaint.hidden = true;
+  focusedPainting = !focusedPainting;
+  if(focusedPainting) boards.dataset.focus=String(activePainting); else boards.removeAttribute('data-focus');
+  comparePaint.setAttribute('aria-pressed',String(!focusedPainting)); hidePaintCursor();
   chooseButtons[activePainting].focus();
 };
 
 const chooseButtons = ['select-a', 'select-b'].map(id => element<HTMLButtonElement>(id));
 const paintingBoards = [...document.querySelectorAll<HTMLElement>('#boards .board')];
+const brushSettings=()=>({
+    color: color.value, width: brushWidth.valueAsNumber, eraser: paintTool === 'eraser',
+    tool: (temporaryPan?'pan':paintTool) as PaintTool, solid: solidShapes.checked,
+    style: (paintTool === 'eraser' ? 'round' : brushStyle.value) as BrushStyle,
+    opacity: opacity.valueAsNumber / 100, smoothing: smoothing.valueAsNumber / 100,
+    tolerance: tolerance.valueAsNumber, secondary:secondary.value,gradient:gradient.value as "linear"|"radial",symmetry:symmetry.value as Symmetry,hardness:hardness.valueAsNumber/100,flow:flow.valueAsNumber/100,texture:texture.valueAsNumber/100,
+});
 const paintings = ['canvas-a', 'canvas-b'].map((id, index) => {
   const canvas = element<HTMLCanvasElement>(id);
   canvas.tabIndex=0;
   canvas.addEventListener('pointerdown', () => {
-    selectPainting(index);
+    if(index!==activePainting) selectPainting(index);
     const p=paintings[index].exportLayers();
     const l=p.layers.find(layer=>layer.id===p.active)!;
     if (paintTool!=='pan' && paintTool!=='sample' && (l.locked||!l.visible)) paintStatus.textContent='La capa está bloqueada u oculta. Elige una capa editable.';
   });
   chooseButtons[index].onclick = () => selectPainting(index);
-  return new Painting(canvas, () => ({
-    color: color.value, width: brushWidth.valueAsNumber, eraser: paintTool === 'eraser',
-    tool: paintTool, solid: solidShapes.checked,
-    style: paintTool === 'eraser' ? 'round' : brushStyle.value as BrushStyle,
-    opacity: opacity.valueAsNumber / 100, smoothing: smoothing.valueAsNumber / 100,
-    tolerance: tolerance.valueAsNumber,
-  }), onPaintingChange, sampled => {
+  return new Painting(canvas, brushSettings, onPaintingChange, sampled => {
     color.value = sampled;
     rememberColor(); renderPalette(); savePaintingDraft();
     selectTool('brush');
     paintStatus.textContent = `Color seleccionado: ${sampled}.`;
-  });
+  },()=>{paintStatus.textContent="Origen de clonación establecido. Pinta para copiar material de la capa activa.";});
 });
 
-const region = mountPaintSelection(paintings,()=>activePainting,()=>paintTool==='select',onPaintingChange,text=>{paintStatus.textContent=text;});
+const region = mountPaintSelection(paintings,()=>activePainting,()=>paintTool==='select'&&!temporaryPan,onPaintingChange,text=>{paintStatus.textContent=text;});
+const symmetryGuides=paintings.map(p=>{const c=document.createElement('canvas');c.width=c.height=512;c.className='selection-overlay';c.setAttribute('aria-hidden','true');p.canvas.parentElement!.append(c);return c;});
+function drawGuides(){
+  symmetryGuides.forEach((c,i)=>{
+    c.style.width=paintings[i].canvas.style.width||'100%';const ctx=c.getContext('2d')!;ctx.clearRect(0,0,512,512);
+    if(i!==activePainting||!['brush','eraser'].includes(paintTool)||symmetry.value==='none')return;
+    ctx.strokeStyle='#24594b88';ctx.lineWidth=1;ctx.setLineDash([5,6]);ctx.beginPath();
+    if(symmetry.value!=='vertical'){ctx.moveTo(256,0);ctx.lineTo(256,512);}
+    if(symmetry.value!=='horizontal'){ctx.moveTo(0,256);ctx.lineTo(512,256);}
+    ctx.stroke();ctx.setLineDash([]);
+  });
+}
+const curve=mountCurve(paintings,()=>activePainting,()=>paintTool==='pen'&&!temporaryPan,()=>({color:color.value,width:brushWidth.valueAsNumber,eraser:false,opacity:opacity.valueAsNumber/100}),onPaintingChange);
+element('paint-clone-reset').onclick=()=>{paintings[activePainting].resetClone();paintStatus.textContent='Toca el nuevo origen de clonación.';};
+let draftTimer: ReturnType<typeof setTimeout>|undefined;
 function savePaintingDraft() {
+  clearTimeout(draftTimer);draftTimer=undefined;
   try {
     const draft = {
       version: 1,
       canvases: paintings.map(painting => painting.exportLayers().layers.length===1 && painting.exportStrokes().every(s=>s.tool!=='region') ? painting.exportStrokes() : []),
-      layerProjects: paintings.map(painting => painting.exportLayers()),
+      layerProjects: paintings.map(painting => painting.exportLayers()),retouch:retouch.exportLayers(),
       mixed: !composition.hidden,
       smooth: smoothPaint.checked,
       fusionMode: paintFusionMode.value,
-      provenance: paintSources.checked,
+      provenance: paintSources.checked, balance:balance.valueAsNumber/100, blend:blend.value, reliefDepth:reliefDepth.valueAsNumber/100,reliefProfile:reliefProfile.value,reliefSmooth:reliefSmooth.checked,
       preferences: { style: brushStyle.value, opacity: opacity.valueAsNumber / 100, smoothing: smoothing.valueAsNumber / 100,
-        tolerance: tolerance.valueAsNumber, width: brushWidth.valueAsNumber, color: color.value, recent: recentColors },
+        tolerance: tolerance.valueAsNumber, width: brushWidth.valueAsNumber, color: color.value, recent: recentColors, secondary:secondary.value, favorites, hardness:hardness.valueAsNumber/100,flow:flow.valueAsNumber/100,texture:texture.valueAsNumber/100,symmetry:symmetry.value,gradient:gradient.value },
     };
-    const complete=JSON.stringify({...draft,histories:paintings.map(p=>p.exportHistory())});
+    const complete=JSON.stringify({...draft,histories:paintings.map(p=>p.exportHistory()),retouchHistory:retouch.exportHistory()});
     try {localStorage.setItem(paintDraftKey,complete);}
     catch {
       localStorage.setItem(paintDraftKey,JSON.stringify(draft));
@@ -223,22 +277,24 @@ function savePaintingDraft() {
 }
 
 function selectPainting(index: number) {
-  if(activePainting!==index) region.clear();
+  if(index!==0&&index!==1)return;
+  if(index!==activePainting)hidePaintCursor();
+  if(activePainting!==index) {region.clear();curve.clear();}
   activePainting = index;
-  element('paint-zoom-reset').textContent = Math.round(zooms[index]*100)+'%';
+  syncCamera();
   if (focusedPainting) boards.dataset.focus = String(index);
   chooseButtons.forEach((button, i) => {
     button.setAttribute('aria-pressed', String(i === index));
     paintingBoards[i].classList.toggle('selected', i === index);
   });
-  renderLayers(); region.sync();
+  renderLayers(); region.sync();drawGuides();
 }
 
 function selectTool(tool: PaintTool) {
-  if(paintTool!==tool) region.clear();
+  if(paintTool!==tool) {region.clear();curve.clear();}
   paintTool = tool;
   boards.dataset.tool = tool;
-  cursor.hidden = true;
+  hidePaintCursor();
   const shape = paintTools.find(button => button.dataset.paintTool === tool && shapeMenu.contains(button));
   if (shape) {
     shapePicker.querySelector('svg')?.replaceWith(shape.querySelector('svg')!.cloneNode(true));
@@ -247,9 +303,10 @@ function selectTool(tool: PaintTool) {
   shapePicker.setAttribute('aria-pressed', String(Boolean(shape)));
   for (const button of paintTools) button.setAttribute('aria-pressed', String(button.dataset.paintTool === tool));
   const closedShape = tool === 'rectangle' || tool === 'ellipse' || tool === 'triangle';
-  element('paint-color-field').hidden = tool === 'eraser' || tool === 'sample' || tool === 'pan' || tool === 'select';
+  element('paint-color-field').hidden = tool === 'smudge'||tool==='blend'||tool==='clone'||tool === 'eraser' || tool === 'sample' || tool === 'pan' || tool === 'select';
   element('paint-width-field').hidden = tool === 'sample' || tool === 'fill' || tool === 'pan' || tool === 'select' || (closedShape && solidShapes.checked);
   element('paint-solid-field').hidden = !closedShape;
+  element('paint-gradient-field').hidden=tool!=='gradient';
   element('paint-tool-hint').hidden = tool !== 'sample';
   element('paint-style-field').hidden = tool !== 'brush';
   element('paint-smoothing-field').hidden = tool !== 'brush' && tool !== 'eraser';
@@ -257,7 +314,7 @@ function selectTool(tool: PaintTool) {
   element('paint-palette-field').hidden = tool === 'eraser';
   advanced.hidden = tool === 'sample' || tool === 'pan' || tool === 'select';
   if (advanced.hidden) advanced.open = false;
-  region.sync();
+  region.sync();curve.draw();drawGuides();element('paint-clone-options').hidden=tool!=='clone';
 }
 for (const button of paintTools) {
   button.title = button.textContent?.trim() ?? '';
@@ -273,14 +330,30 @@ for (const field of [brushWidth,opacity,smoothing,tolerance]) {
 }
 brushStyle.onchange = savePaintingDraft;
 color.onchange = () => { rememberColor(); renderPalette(); savePaintingDraft(); };
+const useColor=(next:string)=>{color.value=next;color.onchange?.(new Event('change'));};
+const readTriplet=(input:HTMLInputElement)=>{const vals=input.value.split(',').map(x=>x.trim());if(vals.length!==3||vals.some(x=>!x))throw Error('Introduce tres números separados por comas.');return vals.map(Number);};
+for(const [input,convert] of [[hexInput,()=>{if(!validHex(hexInput.value))throw Error('HEX inválido.');return hexInput.value;}],[rgbInput,()=>hexOf(readTriplet(rgbInput))],[hslInput,()=>hexFromHsl(readTriplet(hslInput))]] as const){
+ input.onchange=()=>{try{useColor(convert());input.setCustomValidity('');}catch{input.setCustomValidity('Color inválido.');input.reportValidity();}};
+}
+element('paint-swap').onclick=()=>{const old=color.value;useColor(secondary.value);secondary.value=old;savePaintingDraft();};
+element('paint-favorite').onclick=()=>{favorites=favorites.includes(color.value)?favorites.filter(c=>c!==color.value):[...favorites,color.value].slice(-24);renderPalette();savePaintingDraft();};
+for(const field of [secondary,hardness,flow,texture,gradient])field.onchange=savePaintingDraft;
+symmetry.onchange=()=>{drawGuides();savePaintingDraft();};
 element('paint-zoom-in').onclick = () => updateZoom(activePainting,zooms[activePainting]+.25);
 element('paint-zoom-out').onclick = () => updateZoom(activePainting,zooms[activePainting]-.25);
 element('paint-zoom-reset').onclick = () => updateZoom(activePainting,1);
 paintingBoards.forEach((board,index) => {
   const canvas = board.querySelector('canvas')!;
+  const node=viewport(index);
+  node.addEventListener('wheel',event=>{
+    if(paintings[index].drawing || (focusedPainting && index!==activePainting))return;
+    event.preventDefault(); if(activePainting!==index)selectPainting(index);
+    const r=node.getBoundingClientRect();
+    updateZoom(index,zooms[index]*Math.exp(-event.deltaY*.002),{x:event.clientX-r.left,y:event.clientY-r.top});
+  },{passive:false});
   let drag: { id: number; x: number; y: number; left: number; top: number } | undefined;
   canvas.addEventListener('pointerdown', event => {
-    if (paintTool !== 'pan' || event.button !== 0) return;
+    if ((!temporaryPan && paintTool !== 'pan') || event.button !== 0) return;
     const node = viewport(index);
     drag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:node.scrollLeft,top:node.scrollTop};
     canvas.setPointerCapture(event.pointerId);
@@ -291,8 +364,12 @@ paintingBoards.forEach((board,index) => {
     node.scrollLeft = drag.left + drag.x - event.clientX;
     node.scrollTop = drag.top + drag.y - event.clientY;
   });
-  for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,()=>{ drag=undefined; });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,e=>{if(drag?.id===(e as PointerEvent).pointerId)drag=undefined;});
 });
+boards.addEventListener('wheel',event=>{
+  if((event.target as HTMLElement).closest('.paint-viewport')||paint.hidden||!focusedPainting||paintings[activePainting].drawing)return;
+  event.preventDefault();updateZoom(activePainting,zooms[activePainting]*Math.exp(-event.deltaY*.002));
+},{passive:false});
 document.addEventListener('keydown', event => {
   if (paint.hidden) return;
   if (event.key === 'Escape') {
@@ -301,9 +378,14 @@ document.addEventListener('keydown', event => {
     else if (advanced.open) { advanced.open = false; advanced.querySelector('summary')?.focus(); }
     else if (projectMenu.open) { closeProject(); projectMenu.querySelector('summary')?.focus(); }
     else if(paintTool==='select')region.clear();
+    else if(paintTool==='pen')curve.clear();
     return;
   }
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || event.altKey) return;
+  if(event.key.toLowerCase()==='f'&&!event.ctrlKey&&!event.metaKey){toggleClean();event.preventDefault();return;}
+  if(event.code==='Space' && !(event.target instanceof HTMLButtonElement) && !(event.target instanceof HTMLElement&&event.target.tagName==='SUMMARY')){
+    if(!paintings.some(p=>p.drawing)){temporaryPan=true;boards.dataset.tool='pan';hidePaintCursor();}event.preventDefault();return;
+  }
   if(event.ctrlKey||event.metaKey) {
     const key=event.key.toLowerCase();
     if(key==='z'||key==='y') {region.clear(); if(key==='y'||event.shiftKey)paintings[activePainting].redo();else paintings[activePainting].undo();onPaintingChange();event.preventDefault();}
@@ -322,48 +404,104 @@ for (const [key, tool] of Object.entries({ B: 'brush', E: 'eraser', G: 'fill', I
   button.title += ` (${key})`;
   button.setAttribute('aria-keyshortcuts', key);
 }
-const cursor = document.createElement('div');
-cursor.className = 'brush-cursor paint-cursor';
-cursor.hidden = true;
-boards.append(cursor);
-for (const board of paintingBoards) {
-  const canvas = board.querySelector('canvas')!;
-  canvas.addEventListener('pointermove', event => {
-    if (event.pointerType === 'touch' || (paintTool !== 'brush' && paintTool !== 'eraser')) { cursor.hidden = true; return; }
-    const bounds = canvas.getBoundingClientRect();
-    const frame = boards.getBoundingClientRect();
-    const style = paintTool === 'eraser' ? 'round' : brushStyle.value;
-    const pressure = event.pointerType === 'pen' && event.pressure > 0 ? .2 + .8 * event.pressure : 1;
-    const size = brushWidth.valueAsNumber * bounds.width / canvas.width * pressure * (style === 'pencil' ? .3 : 1);
-    cursor.style.cssText = `width:${size}px;height:${style === 'marker' ? size*.35 : size}px;left:${event.clientX-frame.left}px;top:${event.clientY-frame.top}px`;
-    cursor.dataset.style = style;
-    cursor.hidden = false;
-  });
-  canvas.addEventListener('pointerleave', () => { cursor.hidden = true; });
-}
-
+function stopTemporaryPan(){temporaryPan=false;boards.dataset.tool=paintTool;}
+window.addEventListener('keyup',event=>{if(event.code==='Space')stopTemporaryPan();});
+window.addEventListener('blur',()=>{stopTemporaryPan();hidePaintCursor();});
+const cleanButton=element('paint-clean');
+function toggleClean(){const clean=paint.classList.toggle('clean-view');cleanButton.setAttribute('aria-pressed',String(clean));cleanButton.textContent=clean?'Mostrar herramientas':'Vista limpia';}
+cleanButton.onclick=toggleClean;
+const quickPaint=document.createElement('div');quickPaint.className='paint-quick';quickPaint.hidden=true;quickPaint.setAttribute('role','group');quickPaint.setAttribute('aria-label','Paleta rápida');document.body.append(quickPaint);
+function closeQuick(){quickPaint.hidden=true;}
+function showQuick(x:number,y:number){hidePaintCursor();quickPaint.replaceChildren();const choices=document.createElement('div');choices.className='quick-swatches';
+ for(const value of [...new Set([color.value,...recentColors,...swatches])].slice(0,15)){const b=document.createElement('button');b.type='button';b.title=value;b.setAttribute('aria-label','Color '+value);b.style.setProperty('--swatch',value);b.onclick=()=>{useColor(value);selectTool('brush');closeQuick();};choices.append(b);}
+ const label=document.createElement('label');label.textContent='Grosor ';const range=document.createElement('input');range.type='range';range.min=brushWidth.min;range.max=brushWidth.max;range.value=brushWidth.value;range.oninput=()=>{brushWidth.value=range.value;syncPaintValues();};range.onchange=savePaintingDraft;label.append(range);
+ const done=document.createElement('button');done.textContent='Cerrar';done.onclick=closeQuick;quickPaint.append(choices,label,done);quickPaint.hidden=false;quickPaint.style.left=Math.max(4,Math.min(x,innerWidth-230))+'px';quickPaint.style.top=Math.max(4,Math.min(y,innerHeight-220))+'px';choices.querySelector('button')?.focus();}
+document.addEventListener('pointerdown',e=>{if(!quickPaint.hidden&&!quickPaint.contains(e.target as Node)){closeQuick();if((e.target as HTMLElement).closest('#boards canvas')){e.stopImmediatePropagation();e.preventDefault();}}},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeQuick();});
+const cursorMode=element<HTMLSelectElement>('paint-cursor-style');
+const paper=element<HTMLSelectElement>('paint-paper');
+paper.onchange=()=>{boards.dataset.paper=paper.value;try{localStorage.setItem('shadowverse-paper',paper.value);}catch{}};
+cursorMode.onchange=()=>{hidePaintCursor();try{localStorage.setItem('shadowverse-cursor',cursorMode.value);}catch{}};
+try{paper.value=localStorage.getItem('shadowverse-paper')??'plain';cursorMode.value=localStorage.getItem('shadowverse-cursor')??'art';}catch{}
+boards.dataset.paper=paper.value;
+const cursor=document.createElement('div');cursor.className='paint-instrument';cursor.hidden=true;cursor.setAttribute('aria-hidden','true');
+cursor.innerHTML='<i class="instrument-grip"></i><i class="instrument-metal"></i><i class="instrument-tip"></i>';
+document.body.append(cursor);
+const footprints=paintings.map(p=>{const c=document.createElement('canvas');c.width=c.height=512;c.className='paint-footprint';c.setAttribute('aria-hidden','true');p.canvas.parentElement!.append(c);return c;});
+function hidePaintCursor(){cursor.hidden=true;footprints.forEach(c=>c.getContext('2d')!.clearRect(0,0,512,512));boards.classList.remove('has-instrument');}
+paintingBoards.forEach((board,index)=>{
+  const p=paintings[index],canvas=p.canvas;
+  canvas.addEventListener('contextmenu',e=>{e.preventDefault();if(!p.drawing)showQuick(e.clientX,e.clientY);});
+  const touches=new Map<number,{x:number;y:number}>();let pinching=false;let distance=0;
+  const gap=()=>{const [a,b]=[...touches.values()];return a&&b?Math.hypot(b.x-a.x,b.y-a.y):0;};
+  canvas.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch')return;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(touches.size>=2){p.cancelStroke();region.clear();curve.clear();pinching=true;distance=gap();canvas.setPointerCapture(e.pointerId);e.stopImmediatePropagation();e.preventDefault();}
+  },true);
+  canvas.addEventListener('pointermove',e=>{
+    if(e.pointerType!=='touch'||!touches.has(e.pointerId))return;
+    touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pinching){const next=gap();const [a,b]=[...touches.values()];if(a&&b&&distance>0&&next>0){const r=viewport(index).getBoundingClientRect();updateZoom(index,zooms[index]*next/distance,{x:(a.x+b.x)/2-r.left,y:(a.y+b.y)/2-r.top});distance=next;}e.stopImmediatePropagation();e.preventDefault();}
+  },true);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{const ev=e as PointerEvent;if(ev.pointerType!=='touch')return;touches.delete(ev.pointerId);if(pinching){e.stopImmediatePropagation();if(!touches.size)pinching=false;}},true);
+  const overlay=footprints[index],ctx=overlay.getContext('2d')!;
+  const update=(event:PointerEvent)=>{
+    const settings=brushSettings(),tool=settings.tool;
+    if(event.pointerType==='touch'||!['brush','eraser','smudge','blend','clone'].includes(tool)||viewport(index).classList.contains('layer-readonly')){hidePaintCursor();return;}
+    const b=canvas.getBoundingClientRect(),v=viewport(index).getBoundingClientRect();
+    if(event.clientX<Math.max(b.left,v.left)||event.clientX>Math.min(b.right,v.right)||event.clientY<Math.max(b.top,v.top)||event.clientY>Math.min(b.bottom,v.bottom)){hidePaintCursor();return;}
+    const x=(event.clientX-b.left)*512/b.width,y=(event.clientY-b.top)*512/b.height;
+    const style=tool==='brush'?settings.style:tool;
+    const pressure=event.pointerType==='pen'&&event.pressure>0?.2+.8*event.pressure:1;
+    const r=settings.width/2*(tool==='brush'||tool==='eraser'?pressure:1)*(style==='pencil'?.3:1);
+    overlay.style.width=canvas.style.width||'100%';ctx.clearRect(0,0,512,512);
+    if(tool==='brush'&&!p.drawing){p.previewBrush(ctx,event,settings);}
+    ctx.save();ctx.translate(x,y);ctx.lineWidth=1/(b.width/512);ctx.strokeStyle='#fff';ctx.shadowColor='#222';ctx.shadowBlur=2;
+    ctx.beginPath();
+    if(style==='marker'){ctx.rotate(-Math.PI/5);ctx.rect(-r,-r*.35,2*r,.7*r);}
+    else ctx.ellipse(0,0,r,style==='ink'?r*.24:r,style==='ink'?-.6:0,0,Math.PI*2);
+    ctx.stroke();ctx.restore();
+    if(tool==='clone'&&p.cloneSource){const a=p.cloneSource;ctx.strokeStyle='#164d43';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(a.x-6,a.y);ctx.lineTo(a.x+6,a.y);ctx.moveTo(a.x,a.y-6);ctx.lineTo(a.x,a.y+6);ctx.stroke();}
+    cursor.hidden=cursorMode.value==='precision';cursor.dataset.kind=style;cursor.dataset.down=String(p.drawing);
+    cursor.style.setProperty('--pigment',settings.color);cursor.style.left=event.clientX+'px';cursor.style.top=event.clientY+'px';
+    boards.classList.add('has-instrument');
+  };
+  for(const event of ['pointerenter','pointermove','pointerdown','pointerup'])canvas.addEventListener(event,update as EventListener);
+  canvas.addEventListener('pointerleave',hidePaintCursor);canvas.addEventListener('pointercancel',hidePaintCursor);
+});
+window.addEventListener('scroll',hidePaintCursor,true);
 solidShapes.onchange = () => selectTool(paintTool);
 
 function showMode(sculpting: boolean) {
-  region.clear(); closeShapes(); closeProject(); advanced.open=false; layersPanel.open=false; cursor.hidden = true;
+  region.clear();curve.clear(); closeQuick();stopTemporaryPan();closeShapes(); closeProject(); advanced.open=false; layersPanel.open=false; hidePaintCursor();
   element('paint-project-bar').hidden = sculpting;
   document.querySelector<HTMLElement>('.sculpt-project-bar')!.hidden = !sculpting;
   paint.hidden = sculpting;
   sculpt.hidden = !sculpting;
-  paintTab.setAttribute('aria-pressed', String(!sculpting));
-  sculptTab.setAttribute('aria-pressed', String(sculpting));
+  modeLabel.textContent=sculpting?'Escultura':'Pintura';
+  document.body.dataset.studioMode=sculpting?'sculpt':'paint';
 }
-paintTab.onclick = () => showMode(false);
 let workshop: Promise<unknown> | undefined;
-sculptTab.onclick = () => {
-  showMode(true);
-  workshop ??= import('./workshop.ts').then(module => module.startWorkshop()).catch(() => {
-    element('sculpt-status').textContent = 'No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
-    workshop = undefined;
-  });
-};
+function openStudio(mode:GameMode) {
+  const sculpting=mode==='sculpt';
+  if(sculpting&&!paint.hidden&&draftTimer!==undefined)savePaintingDraft();
+  showMode(sculpting);
+  if(sculpting&&!workshop){
+    // Do not allow clicks on the unbound controls during the lazy import.
+    sculpt.inert=true;
+    sculpt.setAttribute('aria-busy','true');
+    workshop=import('./workshop.ts').then(module=>module.startWorkshop()).catch(()=>{
+      element('sculpt-status').textContent='No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
+      workshop=undefined;
+    }).finally(()=>{sculpt.inert=false;sculpt.removeAttribute('aria-busy');});
+  }
+}
 
-function updateComposition() {
+function compositionJob(a:ImageData,b:ImageData):CompositionJob {
+  return {a:a.data,b:b.data,width:a.width,height:a.height,creative:paintFusionMode.value==='creative',balance:balance.valueAsNumber/100,blend:blend.value as CompositionJob['blend'],smooth:smoothPaint.checked};
+}
+function updateComposition(prepared?:ReturnType<typeof composePaint>) {
+  clearTimeout(compositionTimer);compositionTimer=undefined;compositionPending=false;compositionVersion++;
   const [a, b] = paintings.map(({ canvas }) => {
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D no está disponible.');
@@ -377,21 +515,29 @@ function updateComposition() {
   });
   merged.width = a.width;
   merged.height = a.height;
-  const [sourceA, sourceB] = paintFusionMode.value === 'creative'
-    ? [reframePaint(a.data,a.width,a.height), reframePaint(b.data,b.width,b.height)] : [a.data,b.data];
-  const mixed = mixPaint(sourceA, sourceB);
-  const pixels = smoothPaint.checked ? softenPaintEdges(mixed, a.width, a.height) : mixed;
-  merged.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), a.width, a.height), 0, 0);
+  const {sourceA,sourceB,pixels}=prepared??composePaint(compositionJob(a,b));
+  element("paint-balance-value").textContent=balance.value+"%";
+  finalPaint.width=a.width;finalPaint.height=a.height;
+  const ctx=finalPaint.getContext('2d')!;ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels),a.width,a.height),0,0);
+  ctx.drawImage(retouchCanvas,0,0);
+  const result=ctx.getImageData(0,0,a.width,a.height);
+  merged.getContext('2d')?.putImageData(editingRetouch?new ImageData(new Uint8ClampedArray(pixels),a.width,a.height):result,0,0);
   merged.hidden = paintSources.checked;
   paintMap.hidden = !paintSources.checked;
   element("paint-provenance-legend").hidden = !paintSources.checked;
   if (paintSources.checked) {
     paintMap.width = a.width; paintMap.height = a.height;
-    paintMap.getContext("2d")?.putImageData(new ImageData(paintProvenance(sourceA,sourceB,pixels),a.width,a.height),0,0);
+    const map=paintProvenance(sourceA,sourceB,result.data),marks=retouchCanvas.getContext('2d')!.getImageData(0,0,a.width,a.height).data;
+    for(let i=0;i<map.length;i+=4)if(marks[i+3]){map.set([228,184,72],i);}
+    paintMap.getContext("2d")?.putImageData(new ImageData(map,a.width,a.height),0,0);
   }
-  if (!relief.hidden) reliefViewer?.update(merged, false, smoothPaint.checked);
+  if (!relief.hidden) reliefViewer?.update(finalPaint, false, reliefSmooth.checked,reliefDepth.valueAsNumber/100,reliefProfile.value as "dark"|"light"|"flat");
 }
 
+element('relief-export').onclick=()=>{
+  try{if(compositionPending)updateComposition();const result=reliefViewer?.exportSTL();if(!result)throw Error('Abre el relieve antes de exportar.');const url=URL.createObjectURL(new Blob([result.bytes],{type:'model/stl'}));const a=document.createElement('a');a.href=url;a.download='shadowverse-relieve-80mm.stl';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);element('relief-status').textContent='STL validado geométricamente. Revisa espesores y soportes en el laminador.';}
+  catch(e){element('relief-status').textContent=e instanceof Error?e.message:'No se pudo exportar el relieve.';}
+};
 element('relief-zoom-in').onclick = () => reliefViewer?.zoom(.8);
 element('relief-zoom-out').onclick = () => reliefViewer?.zoom(1.25);
 element('relief-frame').onclick = () => reliefViewer?.frame();
@@ -406,7 +552,8 @@ reliefToggle.onclick = async () => {
   openingRelief = true;
   try {
     reliefViewer ??= (await import('./relief.ts')).createRelief(element('relief-viewer'));
-    if (!relief.hidden) reliefViewer.update(merged, true, smoothPaint.checked);
+    if(compositionPending)updateComposition();
+    if (!relief.hidden) reliefViewer.update(finalPaint, true, reliefSmooth.checked,reliefDepth.valueAsNumber/100,reliefProfile.value as "dark"|"light"|"flat");
   } catch {
     element('relief-status').textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.';
   } finally {
@@ -414,13 +561,41 @@ reliefToggle.onclick = async () => {
   }
 };
 
+let compositionTimer:ReturnType<typeof setTimeout>|undefined;
+let compositionVersion=0,compositionPending=false;
+let paintWorker:Worker|undefined;
+function requestComposition(){
+  const [a,b]=paintings.map(p=>p.canvas.getContext('2d')!.getImageData(0,0,p.canvas.width,p.canvas.height));
+  try{
+    if(!paintWorker){
+      paintWorker=new Worker(new URL('./paint-composition-worker.ts',import.meta.url),{type:'module'});
+      paintWorker.onmessage=e=>{
+        if(e.data.id!==compositionVersion||!compositionPending)return;
+        if(paintings.some(p=>p.drawing)||retouch.drawing){compositionTimer=setTimeout(refreshAfterDrawing,180);return;}
+        updateComposition(e.data.error?undefined:e.data.result);
+      };
+      paintWorker.onerror=()=>{paintWorker?.terminate();paintWorker=undefined;if(compositionPending)updateComposition();};
+    }
+    paintWorker.postMessage({id:compositionVersion,job:compositionJob(a,b)});
+  }catch{updateComposition();}
+}
+function schedulePaintingWork(){
+  clearTimeout(draftTimer);draftTimer=setTimeout(savePaintingDraft,250);
+  clearTimeout(compositionTimer);
+  if(!composition.hidden){compositionPending=true;compositionVersion++;compositionTimer=setTimeout(refreshAfterDrawing,180);}
+}
+function refreshAfterDrawing(){
+  if(paintings.some(p=>p.drawing)||retouch.drawing){compositionTimer=setTimeout(refreshAfterDrawing,180);return;}
+  if(!composition.hidden)requestComposition();
+}
+window.addEventListener('pagehide',()=>{if(draftTimer!==undefined)savePaintingDraft();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&draftTimer!==undefined)savePaintingDraft();});
 function onPaintingChange() {
-  region.clear();
+  region.clear();curve.clear();
   rememberColor(); renderPalette();
   renderLayers(); region.sync();
   paintStatus.textContent = '';
-  if (!composition.hidden) updateComposition();
-  savePaintingDraft();
+  schedulePaintingWork();
 }
 
 function missingPainting(masks: Mask[]): string | undefined {
@@ -479,7 +654,28 @@ element('example').onclick = () => {
 };
 
 
-paintSources.onchange = smoothPaint.onchange = paintFusionMode.onchange = () => {
+element('paint-export').onclick=()=>{
+  try {
+    if(compositionPending)updateComposition();
+    const size=Number(element<HTMLSelectElement>('paint-export-size').value),source=element<HTMLSelectElement>('paint-export-source').value;
+    const out=document.createElement('canvas');out.width=out.height=size;const ctx=out.getContext('2d')!;
+    if(source==='a'||source==='b')ctx.drawImage(paintings[source==='a'?0:1].renderForExport(size),0,0);
+    else if(size===512)ctx.drawImage(finalPaint,0,0);
+    else{
+      const [a,b]=paintings.map(p=>p.renderForExport(size).getContext('2d')!.getImageData(0,0,size,size).data);
+      const [aa,bb]=paintFusionMode.value==='creative'?[reframePaint(a,size,size),reframePaint(b,size,size)]:[a,b];
+      const mixed=mixPaint(aa,bb,balance.valueAsNumber/100,blend.value as 'average'|'multiply'|'screen');
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(smoothPaint.checked?softenPaintEdges(mixed,size,size):mixed),size,size),0,0);
+      ctx.drawImage(retouch.renderForExport(size),0,0);
+    }
+    if(element<HTMLSelectElement>('paint-export-background').value==='paper'){
+      ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#fffdf8';ctx.fillRect(0,0,size,size);
+    }
+    out.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='shadowverse-pintura-'+size+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'image/png');
+  }catch(error){paintStatus.textContent=error instanceof Error?error.message:'No se pudo exportar la pintura.';}
+};
+balance.oninput=()=>{updateComposition();};balance.onchange=savePaintingDraft;
+reliefProfile.onchange=reliefSmooth.onchange=blend.onchange=reliefDepth.onchange=paintSources.onchange = smoothPaint.onchange = paintFusionMode.onchange = () => {
   updateComposition();
   savePaintingDraft();
 };
@@ -491,13 +687,18 @@ try {
       const p = draft.preferences;
       brushStyle.value=p.style; opacity.value=String(p.opacity*100); smoothing.value=String(p.smoothing*100);
       tolerance.value=String(p.tolerance); brushWidth.value=String(p.width); color.value=p.color; recentColors=p.recent;
+      if(p.secondary)secondary.value=p.secondary;if(p.favorites)favorites=p.favorites;
+      if(p.hardness!==undefined)hardness.value=String(p.hardness*100);if(p.flow!==undefined)flow.value=String(p.flow*100);if(p.texture!==undefined)texture.value=String(p.texture*100);
+      if(p.symmetry)symmetry.value=p.symmetry;if(p.gradient)gradient.value=p.gradient;
     }
     if (draft.layerProjects) draft.layerProjects.forEach((state,index)=>paintings[index].restoreLayers(state));
     else draft.canvases.forEach((strokes, index) => paintings[index].restore(strokes));
     draft.histories?.forEach((history,index)=>paintings[index].restoreHistory(history));
+    if(draft.retouch)retouch.restoreLayers(draft.retouch);if(draft.retouchHistory)retouch.restoreHistory(draft.retouchHistory);
     smoothPaint.checked = draft.smooth;
     paintSources.checked = draft.provenance === true;
     if (draft.fusionMode) paintFusionMode.value = draft.fusionMode;
+    if(draft.balance!==undefined)balance.value=String(draft.balance*100);if(draft.blend)blend.value=draft.blend;if(draft.reliefDepth!==undefined)reliefDepth.value=String(draft.reliefDepth*100);if(draft.reliefProfile)reliefProfile.value=draft.reliefProfile;if(draft.reliefSmooth!==undefined)reliefSmooth.checked=draft.reliefSmooth;
     if (draft.mixed) {
       updateComposition();
       composition.hidden = false;
@@ -507,8 +708,11 @@ try {
   paintStatus.textContent = 'No se pudo recuperar el borrador de pintura.';
 }
 
+element('paint-layer-duplicate').onclick=()=>withLayer(p=>p.duplicateLayer());
+element('paint-layer-merge').onclick=()=>withLayer(p=>p.mergeLayer());
+element<HTMLSelectElement>('paint-layer-blend').onchange=()=>withLayer((p,id)=>p.changeLayer(id,{blend:element<HTMLSelectElement>('paint-layer-blend').value as 'source-over'|'multiply'|'screen'|'overlay'}));
 const withLayer = (action: (painting: Painting, id: string)=>void) => {
-  region.clear();
+  region.clear();curve.clear();
   const painting=paintings[activePainting];
   action(painting,painting.exportLayers().active);
   onPaintingChange();
@@ -521,3 +725,7 @@ layerName.onchange=()=>withLayer((p,id)=>p.changeLayer(id,{name:layerName.value.
 layerOpacity.oninput=()=>{element('paint-layer-opacity-value').textContent=layerOpacity.value+'%';};
 layerOpacity.onchange=()=>withLayer((p,id)=>p.changeLayer(id,{opacity:layerOpacity.valueAsNumber/100}));
 selectTool(paintTool); syncPaintValues(); renderPalette(); renderLayers();
+
+
+// Mount after the existing draft restoration and control bindings.
+mountGameShell({openStudio,leaveStudio:()=>{stopTemporaryPan();closeQuick();closeShapes();closeProject();hidePaintCursor();if(!paint.hidden&&draftTimer!==undefined)savePaintingDraft();}});

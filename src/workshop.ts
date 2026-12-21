@@ -1,22 +1,27 @@
-import { clayVolume, decodePieces, encodePieces, joinedPiece, makeClayBase, pieceLimit, shapes, workshopFileLimit, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
+import type {HandMode} from './hand-deformation.ts';
+import {editedReferenceTags} from './surface-reference.ts';
+import {inspectPrint,type PrintReport} from './print-check.ts';
+import {preservedClayData} from './preserved-clay.ts';
+import { clayVolume, decodePieces, encodePieces, joinedPiece, makeClayBase, pieceLimit, shapes, workshopFileLimit, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { bindReveal } from './reveal.ts';
 import { mountViewer, type Tool } from './viewer.ts';
 import { surfaceProvenance } from './provenance.ts';
 import { assemble } from './assembly.ts';
 import { artisticFusion } from './artistic-fusion.ts';
-import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece } from './sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece, selectionSurface } from './sculpt-operations.ts';
 import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 import { WorkshopHistory, type WorkshopSnapshot } from './workshop-history.ts';
+import type {mountLightStudio} from './light-studio.ts';
 import { mountQuickTools } from './quick-tools.ts';
 
-type Brush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
+type Brush = ClayBrush|'hands';
 type Axis = 'x' | 'y' | 'z';
 type BooleanMode = 'union' | 'difference' | 'intersection';
 const brushIds: Record<Brush, string> = {
-  add: 'sculpt-add', carve: 'sculpt-carve', smooth: 'sculpt-smooth',
-  pull: 'sculpt-pull', pinch: 'sculpt-pinch', flatten: 'sculpt-flatten',
+  hands:'sculpt-hands', add: 'sculpt-add', carve: 'sculpt-carve', smooth: 'sculpt-smooth',
+  pull: 'sculpt-pull', pinch: 'sculpt-pinch', flatten: 'sculpt-flatten', drill: 'sculpt-drill',
 };
 const isBrush = (tool: Tool): tool is Brush => Object.hasOwn(brushIds, tool);
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
@@ -37,6 +42,7 @@ export function startWorkshop() {
   const radius = input('clay-radius');
   const strength = input('clay-strength');
   const falloff = input('clay-falloff');
+  const depth = input('clay-depth');
   const symmetry = select('clay-symmetry');
   const navigation = button('navigate');
   const gap = input('gap');
@@ -57,6 +63,7 @@ export function startWorkshop() {
   const finishFusion = button('finish-fusion');
   const saveButton = button('export-part');
   const stlButton = button('assembly-stl');
+  const printButton=button('check-print'),printReport=get('print-report');
   const roundSculpture = input('round-sculpture');
   const sculptSources = input('sculpt-provenance');
   const sourceLegend = get('sculpt-provenance-legend');
@@ -127,6 +134,9 @@ export function startWorkshop() {
     if (raw) editedFusion = decodePieces(raw)[0];
   } catch { status.textContent = 'No se pudo recuperar el borrador de la unión.'; }
 
+  // A restored workshop opens ready to manipulate its first piece.
+  for(const id of participants)if(pieces[id].length){selection[id]=pieces[id][0].id;selections[id]=[pieces[id][0].id];}
+  if(selection[participant])tool='hands';
   const snapshot = (id: Participant): WorkshopSnapshot => ({encoded: encodePieces(pieces[id]), selected: [...selections[id]]});
   const histories = { A: new WorkshopHistory(snapshot('A')), B: new WorkshopHistory(snapshot('B')) };
   const fusionSnapshot = (): WorkshopSnapshot => ({encoded: encodePieces(editedFusion ? [editedFusion] : []), selected: []});
@@ -213,6 +223,12 @@ export function startWorkshop() {
     syncViewerTools();
   }
 
+  const mountToggle=button('sculpt-assembly-toggle');
+  let showMounting=false;
+  let lastMountTool:Tool|undefined;
+  const finishSelect=select('sculpt-finish');
+  finishSelect.onchange=()=>viewer.setFinish(finishSelect.value as 'authors'|'clay'|'plaster'|'ceramic');
+  mountToggle.onclick=()=>{showMounting=!showMounting;syncViewerTools();};
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
     quickTools.update();
@@ -226,6 +242,14 @@ export function startWorkshop() {
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
     const hasBrush = canSculpt && isBrush(currentTool);
     const activeBrush = hasBrush && !navigating;
+    if(tool!==lastMountTool){showMounting=['translate','rotate','scale','select'].includes(tool);lastMountTool=tool;}
+    const mounting=individual()&&showMounting;
+    get('sculpt-finish-field').hidden=!individual();
+    get('sculpt-toolbar').dataset.mounting=String(mounting);
+    mountToggle.hidden=!individual();
+    mountToggle.setAttribute('aria-expanded',String(mounting));
+    mountToggle.textContent=mounting?'Ocultar montaje':'Montaje';
+
     navigation.setAttribute('aria-pressed', String(navigating));
     for (const item of brushButtons) {
       item.button.disabled = !canSculpt;
@@ -235,13 +259,21 @@ export function startWorkshop() {
     undoButton.disabled = !(editingFusion || editable) || !history.canUndo;
     redoButton.disabled = !(editingFusion || editable) || !history.canRedo;
     finishFusion.hidden = !editingFusion;
-    get('clay-radius-field').hidden = !hasBrush || editingFusion;
-    get('fusion-radius-field').hidden = !hasBrush || !editingFusion;
+    const hands=hasBrush&&currentTool==='hands';
+    get('sculpt-hand-mode-field').hidden=!hands;
+    get('hand-multi-hint').hidden=!hands;
+    get('hand-radius-field').hidden=!hands;
+    get('hand-radius-value').textContent=input('hand-radius').valueAsNumber.toFixed(2).replace('.',',');
+    get('clay-radius-field').hidden = !hasBrush || editingFusion||hands;
+    get('fusion-radius-field').hidden = !hasBrush || !editingFusion||hands;
     get('clay-settings').hidden = !hasBrush;
+    get('clay-depth-field').hidden = !hasBrush || !['add','carve'].includes(currentTool);
+    get('clay-depth-value').textContent = Math.round(depth.valueAsNumber*100)+'%';
     get('camera-hint').hidden = !(editable || editingFusion);
-    const labels: Record<Tool, string> = { select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
+    const handLabels:Record<HandMode,string>={grab:'Agarra y arrastra',press:'Arrastra para aplastar',stretch:'Tira para estirar',bend:'Arrastra para doblar',squeeze:'Arrastra para comprimir',twist:'Arrastra a un lado para retorcer'};
+    const labels: Record<Tool, string> = {hands:handLabels[select('sculpt-hand-mode').value as HandMode], select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
       rotate: 'Girando pieza', scale: 'Escalando pieza', add: 'Editando arcilla', carve: 'Tallando',
-      smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', place: 'Colocando figura' };
+      smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', drill: 'Perforando de lado a lado', place: 'Colocando figura' };
     get('interaction-mode').textContent = cutActive ? 'Vista previa del corte' : booleanActive ? 'Vista previa de la operación' :
       navigating || (!canSculpt && currentTool !== 'place' && currentTool !== 'select') ? labels.orbit : labels[currentTool];
   }
@@ -324,7 +356,7 @@ export function startWorkshop() {
     })));
   }
   function brushOptions() {
-    return {strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
+    return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
       onError: (message: string) => { status.textContent = message; },
       onBrushNoChange: () => { status.textContent = 'El trazo no cambió la superficie. Prueba mayor tamaño o intensidad, o una zona con relieve.'; }};
   }
@@ -332,13 +364,54 @@ export function startWorkshop() {
     return {indices: surface.indices, positions: surface.positions.map((value, i) => value * pitch + origin[i % 3])};
   }
 
+  function showRecovery(message:string, separated:boolean) {
+    get('fusion-recovery').hidden=false;
+    get('fusion-recovery-reason').textContent=message;
+    get('fusion-recovery-detail').textContent=separated
+      ? 'Vista de los aportes originales, no de una fusión. El STL no está disponible.'
+      : 'El STL no está disponible hasta que la unión sea válida.';
+    status.textContent=message;
+  }
+  function fallbackPreview(mode:string){
+    if (mode==='manual') {
+      viewer.update({entries:composedParts(),selected:null,combined:true,tool:'orbit',radius:.3});
+      viewer.frame();
+    } else viewer.showSeparated(composedParts());
+  }
+  const lightOpen=button('light-open'),lightPanel=get('light-studio');
+  let lighting:ReturnType<typeof mountLightStudio>|undefined,lightData:(()=>{surface:Surface;colors?:number[]})|undefined,openingLight=false;
+  function closeLighting(){
+    lightPanel.hidden=true;lightOpen.setAttribute('aria-expanded','false');
+    lighting?.dispose();lighting=undefined;
+  }
+  button('light-close').onclick=closeLighting;
+  lightOpen.onclick=async()=>{
+    if(!lightData||openingLight)return;
+    if(!lightPanel.hidden){closeLighting();return;}
+    openingLight=true;
+    try{
+      const {mountLightStudio}=await import('./light-studio.ts');
+      if(!lightData||!combined||editingFusion)return;
+      lightPanel.hidden=false;lightOpen.setAttribute('aria-expanded','true');
+      lighting=mountLightStudio(get('light-viewer'),lightPanel);
+      const data=lightData();lighting.update(data.surface,data.colors);
+      lightPanel.scrollIntoView({block:'nearest'});
+    }catch(error){closeLighting();status.textContent=errorText(error,'No se pudo abrir el estudio de iluminación.');}
+    finally{openingLight=false;}
+  };
   function refreshFusion() {
+    closeLighting();lightData=undefined;lightOpen.disabled=true;
     fusedSurface = undefined;
     syncViewerTools();
     stlButton.disabled = true;
+    get('fusion-recovery').hidden=true;
+    button('fusion-retry-organic').disabled=Boolean(editedFusion)||fusionModeValue()==='organic';
+    button('fusion-retry-manual').disabled=Boolean(editedFusion)||fusionModeValue()==='manual';
+    printButton.disabled=true;printReport.hidden=true;
     assembly = undefined;
     sculptSources.disabled = true;
     sourceLegend.hidden = true;
+    get('fusion-retention').hidden=true;
     sourceHint.textContent = editedFusion
       ? 'La unión fue remodelada. Restablece la unión para recuperar el mapa de aportes.'
       : 'Disponible cuando las dos obras forman una unión.';
@@ -365,7 +438,7 @@ export function startWorkshop() {
       if (editedFusion?.clay && editedFusion.grid) {
         const volume = clayVolume(editedFusion.clay, editedFusion.grid);
         connected = countComponents(volume) === 1;
-        lattice = claySurface(volume);
+        const data=preservedClayData(editedFusion);lattice = claySurface(volume,data?.signed,data?.refinement);
         pitch = editedFusion.grid.pitch;
         origin = editedFusion.position.map((value, i) => value + editedFusion!.grid!.origin[i]);
       } else {
@@ -377,24 +450,35 @@ export function startWorkshop() {
           viewer.update({ entries: composedParts(), selected: null, combined: true, tool: 'orbit', radius: .3 });
           viewer.frame();
           previousFusionInvalid = true;
-          status.textContent = 'Las obras aún están separadas. Ajusta Separación o vuelve a editar los aportes para acercarlos.';
+          showRecovery('Las obras aún están separadas. Ajusta Separación o vuelve a editar los aportes para acercarlos.',true);
           return;
         }
       }
       editFusion.disabled = false;
       const surface = !editedFusion && mode === 'manual' && roundSculpture.checked ? roundSurface(lattice) : lattice;
-      const tags = assembly?.provenance;
-      const available = Boolean(tags && assembly && pieces.A.length && pieces.B.length && connected);
+      const tags = assembly?.provenance ?? (editedFusion?editedReferenceTags(editedFusion):undefined);
+      const tagVolume=assembly?.volume??(editedFusion?.grid&&editedFusion.clay?clayVolume(editedFusion.clay,editedFusion.grid):undefined);
+      const available = Boolean(tags && tagVolume && connected);
       sculptSources.disabled = !available;
       sourceLegend.hidden = !available || !sculptSources.checked;
-      if (available) sourceHint.textContent = mode === 'hybrid'
+      if (available) sourceHint.textContent = editedFusion?
+        'A y B: material de la unión original que permanece. Amarillo: material generado o añadido. No identifica al autor del retoque.':mode === 'hybrid'
         ? 'A y B conservan material remuestreado. Morado: solapamiento; amarillo: costura nueva. No es autoría exacta de la superficie interpolada.'
         : 'Ocupación de los aportes en la rejilla de unión; los colores se interpolan en la superficie.';
-      const colors = available && sculptSources.checked && assembly && tags ? surfaceProvenance(surface, assembly.volume, tags) : undefined;
+      const colors = available && sculptSources.checked && tagVolume && tags ? surfaceProvenance(surface, tagVolume, tags) : undefined;
+      if(assembly&&'sourceCounts' in assembly&&'contributionA' in assembly&&'contributionB' in assembly&&'shared' in assembly&&'added' in assembly){
+        const f=assembly as ReturnType<typeof artisticFusion>;
+        const measure=get('fusion-retention');measure.hidden=false;
+        const percent=(n:number,d:number)=>(100*n/d).toFixed(2)+'%';
+        measure.textContent='Material remuestreado: A '+percent(f.contributionA+f.shared,f.sourceCounts[0])+' · B '+percent(f.contributionB+f.shared,f.sourceCounts[1])+' · transición '+(f.added*f.pitch**3).toFixed(4)+' u³. No es volumen exacto de la superficie.';
+      }
       const rounded = Boolean(editedFusion) || mode !== 'manual' || roundSculpture.checked;
       if (editingFusion && !editedFusion && assembly) {
         if (!pendingFusion) {
-          pendingFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch);
+          pendingFusion = joinedPiece(assembly.volume, assembly.origin, assembly.pitch,
+            'reference' in assembly&&typeof assembly.reference==='string'?assembly.reference:undefined,
+            'referenceTags' in assembly&&typeof assembly.referenceTags==='string'?assembly.referenceTags:undefined,
+            'referenceRoots' in assembly&&typeof assembly.referenceRoots==='string'?assembly.referenceRoots:undefined);
           pendingBaseline = encodePieces([pendingFusion]);
           if (pendingBaseline.length > workshopFileLimit) throw new Error('El volumen editable supera el límite de memoria.');
         }
@@ -411,16 +495,19 @@ export function startWorkshop() {
       previousFusionInvalid = false;
       if (connected && checkSurface(surface)) {
         fusedSurface = surface;
+        lightData=()=>({surface:displaySurface(surface,pitch,origin),colors:available&&tagVolume&&tags?colors??surfaceProvenance(surface,tagVolume,tags):undefined});
+        lightOpen.disabled=false;
         stlButton.disabled = false;
+        printButton.disabled=false;
         status.textContent = editedFusion
           ? 'Fusión moldeada. Restablecer unión vuelve a usar las figuras actuales de A y B.'
           : mode === 'hybrid' ? 'Nueva escultura híbrida: ajuste de escala y transición local; ambas formas conservan su material remuestreado.' :
             mode === 'organic' ? 'Fusión orgánica: conserva la escala original y une las formas mediante una transición local. Puedes seguir moldeando la obra.' :
             'Encaje manual listo. Estás viendo una sola malla.';
       } else {
-        status.textContent = editedFusion
+        showRecovery(editedFusion
           ? 'La unión tiene cortes o contactos estrechos. Añade arcilla para conectarla antes de exportar.'
-          : 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje o añade arcilla.';
+          : 'La malla está unida, pero hay un contacto demasiado estrecho para exportar. Ajusta el encaje o añade arcilla.',false);
       }
     } catch (error) {
       if (editingFusion && !editedFusion) {
@@ -431,14 +518,17 @@ export function startWorkshop() {
         editFusion.hidden = false;
         sculptSources.disabled = true; sourceLegend.hidden = true;
       }
-      // A failed artistic synthesis is not a result. Only manual alignment
-      // displays disconnected contributions in the same 3D preview.
-      if (mode === 'manual') viewer.update({ entries: composedParts(), selected: null, combined: true, tool: 'orbit', radius: .3 });
-      else viewer.showSurface();
+      // A failed synthesis must never erase the visible source contributions.
+      // The fallback is explicitly marked; export stays disabled.
+      assembly=undefined;
+      sculptSources.disabled=true;
+      sourceLegend.hidden=true;
+      get('fusion-retention').hidden=true;
+      editFusion.disabled=true;
       previousFusionInvalid = true;
-      viewer.frame();
-      status.textContent = errorText(error, 'No se pudo fusionar la escultura.') +
-        (mode === 'manual' ? '' : ' Los aportes están intactos. Prueba otro balance o modo de fusión.');
+      showRecovery(errorText(error, 'No se pudo fusionar la escultura.') +
+        (mode === 'manual' ? '' : ' Los aportes están intactos. Prueba otro balance o modo de fusión.'),true);
+      fallbackPreview(mode);
     }
   }
 
@@ -552,6 +642,7 @@ export function startWorkshop() {
     syncSelectionControls();
     syncPoseInputs();
     syncViewerTools();
+    if (!combined) {get('fusion-recovery').hidden=true;closeLighting();lightData=undefined;lightOpen.disabled=true;}
     if (combined) refreshFusion();
     else if (comparing) {
       const comparison = participants.flatMap(owner => pieces[owner].map(piece => ({participant: owner, piece, offset: owner === 'A' ? -2 : 2})));
@@ -583,7 +674,7 @@ export function startWorkshop() {
     clearPreview();
     cancelPlacement();
     showResultPane('result');
-    tool = 'orbit'; multiSelect = false;
+    tool = pieces[id].length&&selection[id]?'hands':'orbit'; multiSelect = false;
     useNavigation(false);
     status.textContent = pieces[id].length ? '' : 'Añade una figura o arcilla libre para empezar tu escultura.';
     refresh();
@@ -632,7 +723,7 @@ export function startWorkshop() {
       project.push(piece);
       setSelected([piece.id], piece.id);
       isolated = false;
-      tool = free ? 'add' : 'translate';
+      tool = 'hands';get<HTMLDetailsElement>('sculpt-precision').open=false;
       useNavigation(false);
       if (!register()) return;
       refresh();
@@ -722,11 +813,12 @@ export function startWorkshop() {
       if (selection[participant]) setSelected([selection[participant]!], selection[participant], true);
     }
     useNavigation(false);
-    status.textContent = 'Arrastra el pincel sobre la superficie seleccionada.';
+    get<HTMLDetailsElement>('sculpt-precision').open=brush!=='hands';
+    status.textContent = brush==='hands'?'Agarra el material y arrastra. Espacio permite navegar sin moldear.':'Arrastra el pincel sobre la superficie seleccionada.';
     refresh();
   }
   for (const item of brushButtons) item.button.onclick = () => selectBrush(item.brush);
-  for (const field of [fusionRadius, radius, strength, falloff, symmetry]) field.oninput = refresh;
+  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry,input('hand-radius'),select('sculpt-hand-mode')]) field.oninput = refresh;
 
   chooser.onchange = () => {
     clearPreview(); cancelPlacement();
@@ -879,6 +971,14 @@ export function startWorkshop() {
   sculptSources.onchange = saveAssemblySettings;
   gap.onchange = roundSculpture.onchange = fusionBalance.onchange = fusionStrength.onchange = changedAssemblySettings;
   fusionMode.onchange = () => { changedAssemblySettings(); viewer.frame(); };
+  button('fusion-retry-organic').onclick=()=>{
+    if(editedFusion)return;
+    fusionMode.value='organic';changedAssemblySettings();viewer.frame();
+  };
+  button('fusion-retry-manual').onclick=()=>{
+    if(editedFusion)return;
+    fusionMode.value='manual';changedAssemblySettings();viewer.frame();
+  };
   fusionBalance.oninput = () => { get('fusion-balance-value').textContent = `${(1+(.5-fusionBalance.valueAsNumber)*.6).toFixed(2)}× / ${(1+(fusionBalance.valueAsNumber-.5)*.6).toFixed(2)}×`; };
   button('zoom-in').onclick = () => viewer.zoom(.8);
   button('zoom-out').onclick = () => viewer.zoom(1.25);
@@ -973,16 +1073,32 @@ export function startWorkshop() {
     const height = input('selection-height');
     if (!selected.length || !height.reportValidity()) return;
     try {
-      const { surface } = assemble(selected.map(piece => ({ piece, offset: 0 })), { smooth: true });
-      if (!checkSurface(surface)) throw new Error('La selección no forma una malla cerrada válida.');
+      const surface = selectionSurface(selected);
+      const report=inspectPrint(surface,height.valueAsNumber);
+      if(!report.ok)throw new Error(report.errors.join(' '));
       download(new Blob([stlOf(surface, height.valueAsNumber)], {type: 'model/stl'}), 'shadowverse-seleccion.stl');
       status.textContent = 'STL descargado. Revisa el espesor y la geometría en el laminador.';
     } catch (error) { status.textContent = errorText(error, 'No se pudo exportar la selección.'); }
   };
+  function showPrintReport(report:PrintReport){
+    printReport.hidden=false;
+    const [x,y,z]=report.dimensionsMm.map(n=>n.toFixed(1));
+    printReport.textContent=report.ok
+      ? `Malla cerrada · ${x} × ${y} × ${z} mm · ${report.triangles.toLocaleString('es-CO')} triángulos. ${report.warnings.join(' ')}`
+      : report.errors.join(' ');
+  }
+  printButton.onclick=()=>{
+    const height=input('assembly-height');
+    if(!fusedSurface||!height.reportValidity())return;
+    showPrintReport(inspectPrint(fusedSurface,height.valueAsNumber));
+  };
+  input('assembly-height').addEventListener('input',()=>{printReport.hidden=true;});
   stlButton.onclick = () => {
     const height = input('assembly-height');
     if (!fusedSurface || !height.reportValidity()) return;
     try {
+      const report=inspectPrint(fusedSurface,height.valueAsNumber);showPrintReport(report);
+      if(!report.ok)throw new Error(report.errors.join(' '));
       const model = stlOf(fusedSurface, height.valueAsNumber);
       download(new Blob([model], {type: 'model/stl'}), 'shadowverse-esculturas.stl');
       status.textContent = 'STL descargado. Revisa el encaje y el espesor en el laminador.';

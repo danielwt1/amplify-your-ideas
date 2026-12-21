@@ -37,3 +37,11 @@ test('layer history archive deduplicates operations and restores undo/redo after
  const bad=structuredClone(draft);bad.histories[0].future[0].layers[0].strokes=[999];
  assert.throws(()=>decodePaintingDraft(JSON.stringify(bad)),/inválido/);
 });
+test('affine stretch, shear and reflections fit within the paper and validate on restore',()=>{
+ const rect={x:10,y:20,width:170,height:110};
+ const p=fitPlacement(rect,{x:500,y:10,scale:2,angle:43,stretch:1.8,shear:.7,flipX:true,flipY:true});
+ assert.ok(corners(rect,p).every(v=>v.x>=-1e-8&&v.y>=-1e-8&&v.x<=512+1e-8&&v.y<=512+1e-8));
+ assert.ok(contains(rect,p,p));assert.equal(contains(rect,p,{x:-1000,y:0}),false);
+ assert.ok(validRegionEdit({tool:'region',source:rect,placement:p,mode:'move'}));
+ assert.equal(validRegionEdit({tool:'region',source:rect,placement:{...p,shear:10},mode:'move'}),false);
+});

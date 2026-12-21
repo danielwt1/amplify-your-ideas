@@ -1,35 +1,18 @@
 import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { clayVolume, clayFrom, pristineSize, standardGrid, type Piece, type XYZ, type Shape } from './sculpture.ts';
+import { clayVolume, clayFrom, pristineSize, standardGrid, type Piece, type XYZ } from './sculpture.ts';
 import { occupiedBounds } from './assembly.ts';
 import { squaredDistances } from './distance-field.ts';
 import { voxelIndex, type Volume } from './geometry.ts';
+import { primitiveDistance } from './primitive-field.ts';
+import { preservedClayField } from './preserved-clay.ts';
 
 export type FieldSource = { bounds:Box3; sample:(x:number,y:number,z:number)=>number; analytic:boolean };
 
-/** Continuous implicit fields; signs are exact for the primitives. Distance
- * magnitudes are conservative approximations for non-uniform shapes. */
-export function primitiveDistance(shape:Shape, size:XYZ,x:number,y:number,z:number) {
-  const [rx,ry,rz]=size.map(n=>n/2);
-  if(shape==='cube') {
-    const a=Math.abs(x)-rx,b=Math.abs(y)-ry,c=Math.abs(z)-rz;
-    return Math.hypot(Math.max(a,0),Math.max(b,0),Math.max(c,0))+Math.min(Math.max(a,b,c),0);
-  }
-  if(shape==='sphere') {
-    const n=Math.hypot(x/rx,y/ry,z/rz);
-    const g=Math.hypot(x/(rx*rx),y/(ry*ry),z/(rz*rz));
-    return g>1e-8?(n-1)*n/g:-Math.min(rx,ry,rz);
-  }
-  const radial=Math.hypot(x/rx,z/rz);
-  if(shape==='torus')return (Math.hypot(radial-.68,y/ry*.32)-.32)*Math.min(rx,rz,ry/.32);
-  const radius=radial>1e-8?Math.hypot(x,z)/radial:Math.min(rx,rz);
-  const side=shape==='cone'?(radial-(1-y/ry)/2)*radius/Math.hypot(1,radius/(2*ry)):(radial-1)*radius;
-  const cap=Math.abs(y)-ry;
-  return Math.max(side,cap);
-}
+export { primitiveDistance } from './primitive-field.ts';
 
 /** Sample the original clay's signed distance field, with one interpolation
  * instead of repeated binary rasterization. Include outside padding. */
-function claySampler(piece:Piece) {
+function claySampler(piece:Piece,preserved?:Float32Array) {
   const grid=piece.grid??standardGrid, v=clayVolume(piece.clay??clayFrom(piece.shape),grid);
   const padded:Volume={width:v.width+2,height:v.height+2,depth:v.depth+2,
     cells:new Uint8Array((v.width+2)*(v.height+2)*(v.depth+2))};
@@ -39,6 +22,10 @@ function claySampler(piece:Piece) {
   }
   const inside=squaredDistances(padded,0),outside=squaredDistances(padded,1);
   const values=Float32Array.from(padded.cells,(c,i)=>(c?.5-Math.sqrt(inside[i]):Math.sqrt(outside[i])-.5)*grid.pitch);
+  if(preserved)for(let y=0;y<v.height;y++)for(let z=0;z<v.depth;z++){
+    const start=voxelIndex(v,0,y,z),target=voxelIndex(padded,1,y+1,z+1);
+    for(let x=0;x<v.width;x++) values[target+x]=preserved[start+x]*grid.pitch;
+  }
   return (x:number,y:number,z:number)=>{
     const fx=(x-grid.origin[0])/grid.pitch+.5,fy=(y-grid.origin[1])/grid.pitch+.5,fz=(z-grid.origin[2])/grid.pitch+.5;
     const cx=Math.max(0,Math.min(padded.width-1.000001,fx)),cy=Math.max(0,Math.min(padded.height-1.000001,fy)),cz=Math.max(0,Math.min(padded.depth-1.000001,fz));
@@ -64,8 +51,10 @@ export function fieldSource(piece:Piece):FieldSource {
     const grid=piece.grid??standardGrid, b=occupiedBounds(clayVolume(piece.clay??clayFrom(piece.shape),grid));
     const min=new Vector3(...b.min).multiplyScalar(grid.pitch).add(new Vector3(...grid.origin));
     const max=new Vector3(...b.max).addScalar(1).multiplyScalar(grid.pitch).add(new Vector3(...grid.origin));
+    const preserved=preservedClayField(piece);
     bounds=new Box3(min,max);
-    sample=claySampler(piece);
+    if(preserved)bounds.expandByScalar(grid.pitch);
+    sample=claySampler(piece,preserved);
   }
   // For edited nonuniformly scaled material use an upper distance bound:
   // a flattened axis must not inflate the seam laterally.

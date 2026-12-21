@@ -26,7 +26,7 @@ def select(page,coords,mobile):
 def set_range(page,selector,value):
     page.locator(selector).evaluate('(el,v)=>{el.value=v;el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}))}',str(value))
 def run(page,mobile):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     page.locator('#shape-picker').click();page.locator('[data-paint-tool=rectangle]').click()
     page.locator('#solid-shapes').check()
     page.locator('#color').evaluate('(el)=>{el.value="#e44b22";el.dispatchEvent(new Event("change",{bubbles:true}))}')
@@ -78,3 +78,4 @@ with sync_playwright() as p:
         errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
         run(page,mobile);assert not errors,errors; page.close()
     browser.close()
+

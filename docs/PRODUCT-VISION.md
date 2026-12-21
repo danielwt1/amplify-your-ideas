@@ -41,19 +41,19 @@ Las prioridades distinguen lo imprescindible para una experiencia completa (P0),
 | Taller 3D independiente, figuras, transformación y arcilla | Implementado en el prototipo |
 | Unión de aportes, relieve opcional, suavizado y STL | Implementado para dos aportes locales |
 | Borradores editables y recuperación local | Implementado |
-| Interfaz artística y revelación A/B | Implementado; [#16](https://github.com/danielwt1/amplify-your-ideas/issues/16) y [#17](https://github.com/danielwt1/amplify-your-ideas/issues/17) cerradas |
-| Pantalla de entrada y creación de partida | Pendiente [#44](https://github.com/danielwt1/amplify-your-ideas/issues/44) |
-| Salas online para dos a cuatro jugadores | Pendiente [#18](https://github.com/danielwt1/amplify-your-ideas/issues/18) |
-| Sincronización de aportes independientes, permisos y reconexión | Pendiente [#19](https://github.com/danielwt1/amplify-your-ideas/issues/19) |
+| Interfaz artística y revelación A/B | Implementado; [#16](https://github.com/danielwt1/amplify-your-ideas/issues/16) cerrada y [#17](https://github.com/danielwt1/amplify-your-ideas/issues/17) cerrada |
+| Pantalla de entrada y creación de partida | Menú, configuración y lobby de preparación implementados; falta conexión online [#44](https://github.com/danielwt1/amplify-your-ideas/issues/44) |
+| Salas online para dos a cuatro jugadores | Dominio implementado; falta servicio real [#18](https://github.com/danielwt1/amplify-your-ideas/issues/18) |
+| Sincronización de aportes independientes, permisos y reconexión | Reglas de dominio implementadas; falta integración [#19](https://github.com/danielwt1/amplify-your-ideas/issues/19) |
 | Composición de dos, tres o cuatro aportes | Pendiente de generalización [#20](https://github.com/danielwt1/amplify-your-ideas/issues/20) |
-| Rondas, confirmación de aportes y revelación | Pendiente [#21](https://github.com/danielwt1/amplify-your-ideas/issues/21) |
-| Estudio interactivo de luces, materiales y sombras | Pendiente [#45](https://github.com/danielwt1/amplify-your-ideas/issues/45) |
+| Rondas, confirmación de aportes y revelación | Dominio implementado; falta ejecución online [#21](https://github.com/danielwt1/amplify-your-ideas/issues/21) |
+| Estudio interactivo de luces, materiales y sombras | Implementado en el taller local [#45](https://github.com/danielwt1/amplify-your-ideas/issues/45) |
 | Museo virtual con obras públicas | Pendiente [#43](https://github.com/danielwt1/amplify-your-ideas/issues/43) |
 | Publicación y enlaces para compartir obras | Pendiente [#42](https://github.com/danielwt1/amplify-your-ideas/issues/42) |
 | Validar una impresión física creada desde la aplicación | Pendiente [#5](https://github.com/danielwt1/amplify-your-ideas/issues/5) |
 | Aplicación pública en AWS Amplify | Pendiente; ver [AMPLIFY.md](AMPLIFY.md) y [SUBMISSION.md](SUBMISSION.md) |
 
-Los estados reflejan el avance tras integrar el PR #41. El [contrato de dominio de salas](ROOMS-ARCHITECTURE.md) aporta reglas probadas de miembros, versiones y rondas; el backend y la conexión de la interfaz siguen pendientes.
+Estado tras PR #69 y #72 y la incorporación del [dominio de salas](ROOMS-ARCHITECTURE.md) de #46. El dominio no implica un backend desplegado; la demo mantiene los talleres libres y la preparación de salas. Consultar las issues para el estado posterior.
 
 ### P1 — Diferenciadores competitivos
 

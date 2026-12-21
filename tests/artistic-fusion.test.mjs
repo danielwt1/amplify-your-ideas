@@ -83,3 +83,17 @@ test('thin cylinder and two stacked cones retain recognizable geometry at all ba
   assert.ok(high.added>low.added);
   assert.equal(encodePieces([a,b,c]),original);
 });
+
+
+test('asymmetric flat assembly and stacked cones retry lateral contact without losing material', () => {
+  const a=makeClayBase('cylinder',0,[2.5,.26,.95]),disc=makeClayBase('sphere',0,[1.2,.25,.7]);
+  const b=makeClayBase('cone',0,[1.1,1.15,1.1]),c=makeClayBase('cone',0,[1.3,1.2,1.3]);
+  a.rotation=[0,.2,0];disc.position=[2.15,0,.1];b.position=[0,1.1,0];c.position=[0,0,0];
+  const original=encodePieces([a,disc,b,c]);
+  const f=artisticFusion([a,disc],[b,c],'hybrid');
+  assert.equal(f.components,1);assert.equal(f.removed,0);assert.ok(checkSurface(f.surface));
+  assert.ok(f.placement.shift.filter(x=>x!==0).length>1,'lateral placement needed');
+  assert.equal(encodePieces([a,disc,b,c]),original);
+  disc.position=[4.5,0,.1];
+  assert.throws(()=>artisticFusion([a,disc],[b,c],'hybrid'),/puente demasiado largo/);
+});

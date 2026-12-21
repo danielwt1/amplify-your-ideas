@@ -12,4 +12,4 @@ Consulta [PRODUCT-VISION.md](docs/PRODUCT-VISION.md) para entender la experienci
 
 ## Diseño del taller
 
-Antes de cambiar la interfaz de Pintura, Escultura o una ronda, lee [la guía visual](docs/STUDIO-DESIGN.md). Usa sus parámetros y estados compartidos. Mantén las herramientas dentro del espacio de creación y fuera de los píxeles exportables. En el PR muestra el flujo que cambió en escritorio y móvil, con medidas del área útil y cualquier desviación justificada. Distingue las funciones locales de las que requieren una sala real.
+Consulta [GAME-DESIGN.md](docs/GAME-DESIGN.md) para el flujo de juego, menú y revelación. Antes de cambiar la interfaz de Pintura, Escultura o una ronda, lee [la guía visual](docs/STUDIO-DESIGN.md). Usa sus parámetros y estados compartidos. Mantén las herramientas dentro del espacio de creación y fuera de los píxeles exportables. En el PR muestra el flujo que cambió en escritorio y móvil, con medidas del área útil y cualquier desviación justificada. Distingue las funciones locales de las que requieren una sala real.

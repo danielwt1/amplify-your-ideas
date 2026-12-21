@@ -1,3 +1,8 @@
+import {primitiveDistance} from './primitive-field.ts';
+import {preservedClayData} from './preserved-clay.ts';
+import {squaredDistances} from './distance-field.ts';
+import {handWarp,reflectHandGesture,type HandGesture} from './hand-deformation.ts';
+import {encodeSurfaceField,quantizeSurfaceField,editedReferenceTags,encodeReferenceTags,decodeSurfaceField,decodeReferenceTags,decodeEdgeRoots,encodeEdgeRoots,edgeRootKey,referenceOffset,type SurfaceReference} from './surface-reference.ts';
 import { occupied, voxelIndex, type Volume } from './geometry.ts';
 
 export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone' | 'torus';
@@ -15,6 +20,7 @@ export type Piece = {
   clay?: Uint8Array;
   grid?: ClayGrid;
   baseSize?: XYZ;
+  surfaceReference?:SurfaceReference;
 };
 
 export const shapes: Record<Shape, string> = { sphere: 'Esfera', cube: 'Cubo', cylinder: 'Cilindro', cone: 'Cono', torus:'Toroide' };
@@ -60,7 +66,7 @@ export function clayVolume(cells: Uint8Array, grid = standardGrid): Volume {
   return { width, height, depth, cells };
 }
 
-export function joinedPiece(volume: Volume, origin: XYZ, pitch: number): Piece {
+export function joinedPiece(volume: Volume, origin: XYZ, pitch: number, encodedReference?:string, referenceTags?:string,referenceRoots?:string): Piece {
   const sourceDimensions: XYZ = [volume.width, volume.height, volume.depth];
   if (sourceDimensions.some(value => value > maxGridAxis)) throw new Error('La unión supera el límite de detalle de arcilla.');
   const padding = sourceDimensions.map(value => Math.min(Math.ceil(.75 / pitch), Math.floor((maxGridAxis - value) / 2))) as XYZ;
@@ -73,7 +79,8 @@ export function joinedPiece(volume: Volume, origin: XYZ, pitch: number): Piece {
     const start = voxelIndex(volume, 0, y, z);
     clay.set(volume.cells.subarray(start, start + volume.width), voxelIndex(padded, padding[0], y + padding[1], z + padding[2]));
   }
-  return { ...newPiece('cube', 0), position: center, clay, grid };
+  const surfaceReference=encodedReference?{grid:{dimensions:sourceDimensions,origin:origin.map((n,i)=>n-center[i]) as XYZ,pitch},encoded:encodedReference,...(referenceTags?{tags:referenceTags}:{}),...(referenceRoots?{roots:referenceRoots}:{})}:undefined;
+  return { ...newPiece('cube', 0), position: center, clay, grid, ...(surfaceReference?{surfaceReference}:{}) };
 }
 
 export function brushClay(cells: Uint8Array, center: XYZ, radius: number, add: boolean, grid = standardGrid): boolean {
@@ -103,13 +110,15 @@ export function brushClay(cells: Uint8Array, center: XYZ, radius: number, add: b
  */
 export const detailPitch = .05;
 const maxGridAxis = 128;
-export type ClayBrush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten';
+export type ClayBrush = 'add' | 'carve' | 'smooth' | 'pull' | 'pinch' | 'flatten' | 'drill';
 export type ClaySymmetry = 'none' | 'x' | 'y' | 'z';
 export type ClayBrushOptions = {
   tool: ClayBrush;
   radius: number;
   strength: number;
   falloff: number;
+  /** Ratio of brush extent along the surface normal; 1 preserves original behavior. */
+  depth?: number;
   normal?: XYZ;
   direction?: XYZ;
   symmetry?: ClaySymmetry;
@@ -127,14 +136,18 @@ const defaultSize: Record<Shape, XYZ> = {
   cylinder: [1.28, 1.4, 1.28], cone: [1.3, 1.4, 1.3], torus:[1.4,1,1.4],
 };
 
-function baseField(shape: Shape, size: XYZ): Field {
+export function parameterGrid(size:XYZ):ClayGrid {
   if (!size.every(value => Number.isFinite(value) && value >= .1 && value <= 16)) {
     throw new Error('Las dimensiones de la arcilla deben estar entre 0,1 y 16.');
   }
   const pitch = Math.max(detailPitch, Math.max(...size) / (maxGridAxis - 18));
   // Slight padding avoids a reallocation on the first brush stroke.
   const dimensions = size.map(value => Math.min(maxGridAxis, Math.ceil(value / pitch) + 16)) as XYZ;
-  const grid = { dimensions, origin: dimensions.map(value => -value * pitch / 2) as XYZ, pitch };
+  return { dimensions, origin: dimensions.map(value => -value * pitch / 2) as XYZ, pitch };
+}
+
+function baseField(shape: Shape, size: XYZ): Field {
+  const grid=parameterGrid(size),{dimensions,pitch}=grid;
   const clay = new Uint8Array(product(dimensions));
   let index = 0;
   for (let y = 0; y < dimensions[1]; y++) {
@@ -162,9 +175,23 @@ export function makeClayBase(shape: Shape, existing: number, dimensions: XYZ = d
   return Object.assign(piece, baseField(shape, dimensions), {baseSize:[...dimensions] as XYZ});
 }
 
+// Keep only a few private immutable reference templates. Rebuilding a whole
+// parametric volume every frame just to detect a changed cell is unnecessary.
+const referenceBases = new Map<string, Field>();
+function referenceBase(shape: Shape, size: XYZ): Field {
+  const key=JSON.stringify([shape,size]);
+  const previous=referenceBases.get(key);
+  if(previous) { referenceBases.delete(key); referenceBases.set(key,previous); return previous; }
+  const template=baseField(shape,size);
+  referenceBases.set(key,template);
+  if(referenceBases.size>4)referenceBases.delete(referenceBases.keys().next().value!);
+  return template;
+}
+
 /** Recover analytic geometry only when every stored cell matches its base.
  * This also recognizes old unmodified parameterized drafts. Never undo a brush. */
 export function pristineSize(piece: Piece): XYZ | undefined {
+  if(piece.surfaceReference)return undefined;
   if(!piece.clay) return defaultSize[piece.shape].slice() as XYZ;
   if(!piece.grid) return undefined;
   const g=piece.grid;
@@ -172,7 +199,7 @@ export function pristineSize(piece: Piece): XYZ | undefined {
   const candidates=piece.baseSize?[piece.baseSize]:[inferred,inferred.map(n=>Math.round(n*10)/10) as XYZ];
   for(const size of candidates) {
     if(!size.every(n=>n>=.1&&n<=16)) continue;
-    const expected=baseField(piece.shape,size);
+    const expected=referenceBase(piece.shape,size);
     if(expected.grid.pitch!==g.pitch||expected.grid.dimensions.some((n,i)=>n!==g.dimensions[i])||
       expected.grid.origin.some((n,i)=>Math.abs(n-g.origin[i])>1e-8)) continue;
     if(expected.clay.length===piece.clay.length&&expected.clay.every((n,i)=>n===piece.clay![i])) return [...size] as XYZ;
@@ -249,11 +276,191 @@ function sampled(volume: Volume, grid: ClayGrid, x: number, y: number, z: number
   return result >= .5 ? 1 : 0;
 }
 
+/** Immutable starting field and continuous source, reused during the gesture. */
+export function prepareHandSource(piece:Piece){
+  const field=editableField(piece),{grid,clay}=field,volume=clayVolume(clay,grid);
+  const exact=pristineSize(piece);
+  let signed:Float32Array|undefined;
+  if(!exact){
+    const preserved=preservedClayData({...piece,grid,clay});
+    if(preserved)signed=Float32Array.from(preserved.signed,v=>v*grid.pitch);
+    else {
+      const inside=squaredDistances(volume,1),outside=squaredDistances(volume,0);
+      signed=Float32Array.from(clay,(v,i)=>(v?-1:1)*Math.max(.5,Math.sqrt(v?outside[i]:inside[i])-.5)*grid.pitch);
+    }
+  }
+  const tags=editedReferenceTags({...piece,grid,clay});
+  function sampleDistance(p:XYZ){
+    if(exact)return primitiveDistance(piece.shape,exact,...p);
+    const x=(p[0]-grid.origin[0])/grid.pitch-.5,y=(p[1]-grid.origin[1])/grid.pitch-.5,z=(p[2]-grid.origin[2])/grid.pitch-.5;
+    const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z),dx=x-ix,dy=y-iy,dz=z-iz;
+    const {width,height,depth}=volume,values=signed!;
+    // Most inverse samples are inside the existing grid. Read the eight
+    // neighboring values directly instead of allocating and checking 8 tuples.
+    if(ix>=0&&iy>=0&&iz>=0&&ix+1<width&&iy+1<height&&iz+1<depth){
+      const i=(iy*depth+iz)*width+ix,row=width,layer=width*depth;
+      const a=values[i]+(values[i+1]-values[i])*dx,b=values[i+row]+(values[i+row+1]-values[i+row])*dx;
+      const c=values[i+layer]+(values[i+layer+1]-values[i+layer])*dx,d=values[i+layer+row]+(values[i+layer+row+1]-values[i+layer+row])*dx;
+      const q=a+(b-a)*dz,r=c+(d-c)*dz;
+      return q+(r-q)*dy;
+    }
+    let result=0;
+    for(let k=0;k<=1;k++)for(let j=0;j<=1;j++)for(let i=0;i<=1;i++){
+      const xx=ix+i,yy=iy+j,zz=iz+k;
+      const value=xx<0||yy<0||zz<0||xx>=width||yy>=height||zz>=depth?2*grid.pitch:values[(yy*depth+zz)*width+xx];
+      result+=value*(i?dx:1-dx)*(j?dy:1-dy)*(k?dz:1-dz);
+    }
+    return result;
+  }
+  function tagAt(p:XYZ){
+    if(!tags)return 128;
+    const [x,y,z]=p.map((n,i)=>Math.floor((n-grid.origin[i])/grid.pitch));
+    return x<0||y<0||z<0||x>=volume.width||y>=volume.height||z>=volume.depth?128:tags[voxelIndex(volume,x,y,z)]||128;
+  }
+  // Cache the immutable narrow band and occupied bounds once per drag.
+  // Empty padding never needs inverse sampling.
+  const lo:XYZ=[Infinity,Infinity,Infinity],hi:XYZ=[-Infinity,-Infinity,-Infinity];
+  const band=new Float32Array(clay.length);
+  const [w,h,d]=grid.dimensions;
+  for(let y=0;y<h;y++)for(let z=0;z<d;z++)for(let x=0;x<w;x++){
+    const i=(y*d+z)*w+x;
+    const p:XYZ=[grid.origin[0]+(x+.5)*grid.pitch,grid.origin[1]+(y+.5)*grid.pitch,grid.origin[2]+(z+.5)*grid.pitch];
+    const n=exact?sampleDistance(p):signed![i];
+    band[i]=clay[i]?Math.min(-1e-7,n):Math.max(1e-7,n);
+    if(clay[i])for(let a=0;a<3;a++){lo[a]=Math.min(lo[a],p[a]);hi[a]=Math.max(hi[a],p[a]);}
+  }
+  return {field,sampleDistance,tagAt,hasTags:Boolean(tags),tags,band,lo,hi};
+
+}
+export type HandSource=ReturnType<typeof prepareHandSource>;
+
+/** Deform the continuous implicit surface with an inverse warp and derive
+ * occupancy and reference from that same field. No separate decorative mesh.
+ * The encoded reference is saved in native files and consumed by STL export.
+ */
+export function deformClayByHand(piece:Piece,gesture:HandGesture,symmetry:ClaySymmetry='none',prepared?:HandSource):boolean{
+  const {radius,strength,falloff}=gesture;
+  if(!['grab','press','stretch','bend','squeeze','twist','pair'].includes(gesture.mode)||
+     ![...gesture.anchor,...gesture.normal,...gesture.tangent,...gesture.delta,gesture.horizontal,gesture.vertical,radius,strength,falloff].every(Number.isFinite)||
+     (gesture.mode==='pair'&&(!gesture.pair||![gesture.pair.logScale,gesture.pair.angle].every(Number.isFinite)))||
+     radius<.05||radius>4||strength<0||strength>1||falloff<0||falloff>1)throw Error('Los parámetros de las manos no son válidos.');
+  const axis=['x','y','z'].indexOf(symmetry);
+  if(!handWarp(gesture).active)return false;
+  const baseline=prepared??prepareHandSource(piece);
+  const originalGrid=baseline.field.grid,pitch=originalGrid.pitch;
+  // Reserve only the occupied envelope plus a conservative displacement/band.
+  // If it cannot fit, reduce force progressively rather than aborting a drag.
+  let effective=gesture,gestures:HandGesture[]=[],warps:ReturnType<typeof handWarp>[]=[];
+  let min:XYZ=[0,0,0],max:XYZ=[0,0,0];
+  let fits=false;
+  for(let attempt=0;attempt<10;attempt++){
+    gestures=axis<0?[effective]:[effective,reflectHandGesture(effective,axis)];
+    warps=gestures.map(handWarp);
+    if(!warps[0].active)return false;
+    const reach=warps[0].reach,margin=pitch*5;
+    min=effective.anchor.map((_,i)=>Math.max(baseline.lo[i]+Math.min(...warps.map(w=>w.shiftMin[i]))-margin,Math.min(...gestures.map(g=>g.anchor[i]))-reach-pitch)) as XYZ;
+    max=effective.anchor.map((_,i)=>Math.min(baseline.hi[i]+Math.max(...warps.map(w=>w.shiftMax[i]))+margin,Math.max(...gestures.map(g=>g.anchor[i]))+reach+pitch)) as XYZ;
+    if(min.some((n,i)=>n>max[i]))return false;
+    fits=min.every((n,i)=>originalGrid.dimensions[i]+Math.max(0,Math.ceil((originalGrid.origin[i]-n)/pitch))+Math.max(0,Math.ceil((max[i]-originalGrid.origin[i])/pitch-originalGrid.dimensions[i]))<=maxGridAxis);
+    if(fits)break;
+    effective={...effective,strength:effective.strength*.65};
+  }
+  if(!fits)return false;
+  const {grid,clay}=extendField(baseline.field,min,max),volume=clayVolume(clay,grid);
+  const result=clay.slice(),signed=new Float32Array(clay.length).fill(2*pitch);
+  const tags=baseline.hasTags?new Uint8Array(clay.length):undefined;
+  const [w,h,d]=grid.dimensions,[ow,oh,od]=originalGrid.dimensions;
+  const offset=originalGrid.origin.map((n,i)=>Math.round((n-grid.origin[i])/pitch));
+  for(let y=0;y<oh;y++)for(let z=0;z<od;z++){
+    const i=(y*od+z)*ow,j=((y+offset[1])*d+z+offset[2])*w+offset[0];
+    signed.set(baseline.band.subarray(i,i+ow),j);
+    if(tags&&baseline.tags)tags.set(baseline.tags.subarray(i,i+ow),j);
+  }
+  const lower=min.map((n,i)=>Math.max(0,Math.floor((n-grid.origin[i])/pitch)));
+  const upper=max.map((n,i)=>Math.min(grid.dimensions[i]-1,Math.ceil((n-grid.origin[i])/pitch)));
+  // Local volume compensation: shift the implicit boundary only inside the
+  // hand influence. Rank candidate crossings to match the starting voxel
+  // count; constrain the correction so it cannot overwhelm the gesture.
+  const scores:number[]=[],indices:number[]=[],weights:number[]=[],sourceTags:number[]=[];
+  let targetCount=0,rawCount=0;
+  const correctionLimit=Math.min(3*pitch,effective.radius*.22);
+  for(let y=lower[1];y<=upper[1];y++)for(let z=lower[2];z<=upper[2];z++)for(let x=lower[0];x<=upper[0];x++){
+    const p:XYZ=[grid.origin[0]+(x+.5)*pitch,grid.origin[1]+(y+.5)*pitch,grid.origin[2]+(z+.5)*pitch];
+    const a=warps[0].weight(p),b=warps[1]?.weight(p)??0,weight=Math.max(a,b);
+    if(!weight)continue;
+    let source:XYZ;
+    if(a&&b){
+      const u=warps[0].inverse(p),v=warps[1].inverse(p);
+      // Overlapping mirrored influences blend continuously, including an
+      // anchor exactly on the plane. Opposed motions vanish at the seam.
+      let mix=a/(a+b);
+      if(Math.abs(effective.anchor[axis])<1e-8){
+        const direction=Math.sign(effective.delta[axis]||effective.normal[axis]||effective.tangent[axis]||1);
+        const t=clamp(.5+p[axis]*direction/(4*pitch),0,1);
+        mix=t*t*(3-2*t);
+      }
+      source=u.map((n,i)=>n*mix+v[i]*(1-mix)) as XYZ;
+    }else source=(a?warps[0]:warps[1]).inverse(p);
+    const i=voxelIndex(volume,x,y,z),distance=baseline.sampleDistance(source);
+    const score=Math.round(distance/weight/pitch*1e6)*pitch/1e6;
+    targetCount+=clay[i];rawCount+=Number(score<=0);
+    signed[i]=distance;indices.push(i);weights.push(weight);
+    if(Math.abs(score)<=correctionLimit)scores.push(score);
+    if(tags)sourceTags.push(baseline.tagAt(source));
+  }
+  let correction=0;
+  if(rawCount!==targetCount&&scores.length){
+    scores.sort((a,b)=>a-b);
+    const zero=scores.findIndex(n=>n>0),base=zero<0?scores.length:zero;
+    const desired=Math.max(0,Math.min(scores.length,base+targetCount-rawCount));
+    // Equal crossings (especially mirrored pairs) must move together.
+    let edge=desired===0?-correctionLimit:desired===scores.length?correctionLimit:(scores[desired-1]+scores[desired])/2;
+    if(desired>0&&desired<scores.length&&scores[desired-1]===scores[desired]){
+      let lo=desired-1,hi=desired;
+      while(lo>0&&scores[lo-1]===edge)lo--;
+      while(hi+1<scores.length&&scores[hi+1]===edge)hi++;
+      if(desired-lo<hi+1-desired)edge=lo? (scores[lo-1]+edge)/2:Math.max(-correctionLimit,edge-pitch/1e6);
+    }
+    correction=clamp(edge,-correctionLimit,correctionLimit);
+  }
+  let changed=false;
+  for(let n=0;n<indices.length;n++){
+    const i=indices[n],distance=signed[i]-correction*weights[n];
+    const value=Number(Math.round(signed[i]/weights[n]/pitch*1e6)*pitch/1e6<=correction);
+    result[i]=value;signed[i]=value?Math.min(-1e-7,distance):Math.max(1e-7,distance);
+    if(tags)tags[i]=value?sourceTags[n]:0;
+    if(value!==clay[i])changed=true;
+  }
+  if(!changed)return false;
+  if(!result.includes(1))return false;
+
+  const encoded=encodeSurfaceField(quantizeSurfaceField(clayVolume(result,grid),signed,grid.pitch));
+  const retainedRoots=new Map<number,number>();
+  const ref=piece.surfaceReference;
+  if(ref?.roots){
+    const shift=referenceOffset(ref.grid,grid);
+    if(shift){
+      const [rw,,rd]=ref.grid.dimensions;
+      for(const [key,fraction] of decodeEdgeRoots(ref.roots,product(ref.grid.dimensions))){
+        const id=Math.floor(key/27),dir=key%27,x=id%rw,y=Math.floor(id/(rw*rd)),z=Math.floor(id/rw)%rd;
+        const ax=x+shift[0],ay=y+shift[1],az=z+shift[2],bx=ax+dir%3-1,by=ay+Math.floor(dir/9)-1,bz=az+Math.floor(dir/3)%3-1;
+        const world=(x:number,y:number,z:number):XYZ=>[grid.origin[0]+(x+.5)*pitch,grid.origin[1]+(y+.5)*pitch,grid.origin[2]+(z+.5)*pitch];
+        if(warps.some(w=>w.weight(world(ax,ay,az))||w.weight(world(bx,by,bz))))continue;
+        retainedRoots.set(edgeRootKey(w,d,ax,ay,az,bx,by,bz),fraction);
+      }
+    }
+  }
+  const reference:SurfaceReference={grid,encoded,...(tags?{tags:encodeReferenceTags(tags)}:{}),...(retainedRoots.size?{roots:encodeEdgeRoots(retainedRoots)}:{})};
+  piece.grid=grid;piece.clay=result;piece.surfaceReference=reference;delete piece.baseSize;
+  return true;
+}
+
 /** Radius of the intersection of the brush stamp with its tangent plane.
  * Used by the viewport so low-intensity add/carve does not promise a wider cut
  * than the actual spherical cap. The voxel surface may deviate by one cell.
  */
 export function brushFootprintRadius(tool: ClayBrush, radius: number, strength: number, falloff: number): number {
+  if (tool === 'drill') return radius*(1-clamp(falloff,0,1)*.18)*Math.sqrt(clamp(strength,0,1));
   if (tool !== 'add' && tool !== 'carve') return radius;
   const s = clamp(strength, 0, 1);
   const stampRadius = radius * (1 - clamp(falloff, 0, 1) * .18);
@@ -268,7 +475,8 @@ export function brushFootprintRadius(tool: ClayBrush, radius: number, strength: 
 export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOptions): boolean {
   const { tool, radius } = options;
   if (!center.every(Number.isFinite) || !Number.isFinite(radius) || radius <= 0 || radius > 16 ||
-      !Number.isFinite(options.strength) || !Number.isFinite(options.falloff)) {
+      !Number.isFinite(options.strength) || !Number.isFinite(options.falloff) ||
+      (options.depth !== undefined && (!Number.isFinite(options.depth) || options.depth < .2 || options.depth > 2))) {
     throw new Error('Los parámetros del pincel no son válidos.');
   }
   const strength = clamp(options.strength, 0, 1);
@@ -278,12 +486,15 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
   const normal = normalized(options.normal, [0, 0, 1]);
   const direction = normalized(options.direction, normal);
   const hasNormal = Boolean(options.normal);
+  const drill=tool==='drill';
+  if(drill&&(!options.normal||!options.normal.every(Number.isFinite)||Math.hypot(...options.normal)<1e-8))throw new Error('Perfora desde una superficie de la pieza.');
   const addOrCarve = tool === 'add' || tool === 'carve';
+  const depth = addOrCarve && hasNormal ? (options.depth ?? 1) : 1;
   // A low intensity stamp penetrates a shallow cap; a hard full-intensity
   // stamp uses its full spherical footprint. For a deposit on a work plane,
   // no normal is required and intensity changes the deposit's radius.
-  const stampRadius = addOrCarve ? radius * (1 - falloff * .18) * (hasNormal ? 1 : .25 + strength * .75) : radius;
-  const offset = addOrCarve && hasNormal ? (tool === 'add' ? -1 : 1) * stampRadius * (1 - strength) : 0;
+  const stampRadius = drill?brushFootprintRadius(tool,radius,strength,falloff):addOrCarve ? radius * (1 - falloff * .18) * (hasNormal ? 1 : .25 + strength * .75) : radius;
+  const offset = addOrCarve && hasNormal ? (tool === 'add' ? -1 : 1) * stampRadius * depth * (1 - strength) : 0;
   const point = center.map((value, axis) => value + normal[axis] * offset) as XYZ;
   const stamps: Stamp[] = [{ point, normal, direction }];
   const mirror = ['x', 'y', 'z'].indexOf(options.symmetry ?? 'none');
@@ -291,10 +502,15 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     const reflect = (v: XYZ) => v.map((value, axis) => axis === mirror ? -value : value) as XYZ;
     stamps.push({ point: reflect(point), normal: reflect(normal), direction: reflect(direction) });
   }
-  const margin = stampRadius + field.grid.pitch;
-  const lower = [0, 1, 2].map(axis => Math.min(...stamps.map(stamp => stamp.point[axis])) - margin) as XYZ;
-  const upper = [0, 1, 2].map(axis => Math.max(...stamps.map(stamp => stamp.point[axis])) + margin) as XYZ;
-  if (tool !== 'carve') field = extendField(field, lower, upper);
+  const margin = stampRadius * Math.max(1,depth) + field.grid.pitch;
+  // The straight bore follows the inward normal through the selected piece.
+  // Its length spans the grid diagonal; it never extends the editable grid.
+  const boreLength=drill?Math.hypot(...field.grid.dimensions)*field.grid.pitch:0;
+  const bounds=stamps.flatMap(stamp=>drill?[stamp.point,
+    stamp.point.map((n,i)=>n-stamp.normal[i]*boreLength) as XYZ]:[stamp.point]);
+  const lower = [0, 1, 2].map(axis => Math.min(...bounds.map(point => point[axis])) - margin) as XYZ;
+  const upper = [0, 1, 2].map(axis => Math.max(...bounds.map(point => point[axis])) + margin) as XYZ;
+  if (tool !== 'carve'&&!drill) field = extendField(field, lower, upper);
   const { grid, clay } = field;
   const result = clay.slice();
   const volume = clayVolume(clay, grid);
@@ -308,14 +524,25 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     const index = voxelIndex(volume, x, y, z);
     let stamp = stamps[0], distance = Infinity;
     for (const candidate of stamps) {
-      const squared = (px - candidate.point[0]) ** 2 + (py - candidate.point[1]) ** 2 + (pz - candidate.point[2]) ** 2;
+      const dx=px-candidate.point[0],dy=py-candidate.point[1],dz=pz-candidate.point[2];
+      let squared=dx*dx+dy*dy+dz*dz;
+      if(drill){
+        const axial=dx*candidate.normal[0]+dy*candidate.normal[1]+dz*candidate.normal[2];
+        if(axial>grid.pitch*1.5||axial< -boreLength)continue;
+        squared=Math.max(0,squared-axial*axial);
+      }else if(depth!==1) {
+        const normalDistance=dx*candidate.normal[0]+dy*candidate.normal[1]+dz*candidate.normal[2];
+        // Ellipsoidal stamp: preserve the tangent-plane footprint, but scale
+        // penetration independently of radius. Clamp floating-point roundoff.
+        squared=Math.max(0,squared+normalDistance*normalDistance*(1/(depth*depth)-1));
+      }
       if (squared < distance) { stamp = candidate; distance = squared; }
     }
     if (distance > stampRadius ** 2) continue;
     const weight = influence(Math.sqrt(distance), stampRadius, falloff) * strength;
     if (weight <= 0) continue;
     let value = clay[index];
-    if (addOrCarve) {
+    if (addOrCarve||drill) {
       value = Number(tool === 'add');
     } else if (tool === 'smooth') {
       // A weighted 3x3x3 neighborhood neutralizes peaks and cavities; exposure
@@ -413,7 +640,7 @@ export function decodePieces(json: string): Piece[] {
   const identifiers = new Set<string>();
   return value.pieces.map((data: unknown) => {
     if (!data || typeof data !== 'object') throw new Error('Una pieza del archivo no es válida.');
-    const { id, shape, position, rotation, scale, clay, grid, name, group, baseSize } = data as Record<string, unknown>;
+    const { id, shape, position, rotation, scale, clay, grid, name, group, baseSize, surfaceReference } = data as Record<string, unknown>;
     if (typeof id !== 'string' || !id || id.length > 80 || identifiers.has(id) ||
         typeof shape !== 'string' || !Object.hasOwn(shapes, shape) ||
         !triple(position, 40) || !triple(rotation, Math.PI * 8) || !triple(scale, 8, .1) ||
@@ -421,6 +648,7 @@ export function decodePieces(json: string): Piece[] {
         (group !== undefined && (typeof group !== 'string' || !group.trim() || group.length > 80)) ||
         (baseSize !== undefined && !triple(baseSize,16,.1)) ||
         (grid !== undefined && typeof clay !== 'string') ||
+        (surfaceReference!==undefined&&(grid===undefined||baseSize!==undefined||!surfaceReference||typeof surfaceReference!=='object')) ||
         (grid === undefined && clay !== undefined && (typeof clay !== 'string' || clay.length !== cellCount ||
           /[^01]/.test(clay) || !clay.includes('1')))) {
       throw new Error('Una pieza del archivo no es válida.');
@@ -429,8 +657,22 @@ export function decodePieces(json: string): Piece[] {
     const metadata = { ...(triple(baseSize,16,.1)?{baseSize}:{}), ...(typeof name === 'string' ? { name } : {}), ...(typeof group === 'string' ? { group } : {}) };
     if (grid !== undefined && typeof clay === 'string') {
       const decodedGrid = decodeGrid(grid);
+      let reference:SurfaceReference|undefined;
+      if(surfaceReference!==undefined){
+        const raw=surfaceReference as Record<string,unknown>,refGrid=decodeGrid(raw.grid);
+        if(typeof raw.encoded!=='string'||!referenceOffset(refGrid,decodedGrid))throw Error('Referencia de superficie inválida.');
+        const count=refGrid.dimensions.reduce((n,v)=>n*v,1);
+        const band=decodeSurfaceField(raw.encoded,count);
+        if(raw.tags!==undefined){
+          if(typeof raw.tags!=='string')throw Error('Mapa de unión inválido.');
+          const tags=decodeReferenceTags(raw.tags,count);
+          if(tags.some((n,i)=>Boolean(n)!==(band[i]<0)))throw Error('Mapa de unión inválido.');
+        }
+        if(raw.roots!==undefined){if(typeof raw.roots!=='string')throw Error('Raíces de unión inválidas.');decodeEdgeRoots(raw.roots,count);}
+        reference={grid:refGrid,encoded:raw.encoded,...(typeof raw.roots==='string'?{roots:raw.roots}:{}),...(typeof raw.tags==='string'?{tags:raw.tags}:{})};
+      }
       return { id, shape: shape as Shape, position, rotation, scale, ...metadata, grid: decodedGrid,
-        clay: decodeGridCells(clay, decodedGrid.dimensions.reduce((product, value) => product * value, 1)) };
+        clay: decodeGridCells(clay, decodedGrid.dimensions.reduce((product, value) => product * value, 1)),...(reference?{surfaceReference:reference}:{}) };
     }
     return { id, shape: shape as Shape, position, rotation, scale, ...metadata,
       clay: typeof clay === 'string' ? Uint8Array.from(clay, Number) : undefined };
