@@ -1,0 +1,51 @@
+/* The table and light are decorative scene layers. Never draw them into a canvas. */
+.studio-mode-label { color:var(--game-sand);font-size:13px;padding-left:12px;border-left:1px solid #bca17e40;white-space:nowrap }
+body[data-game-screen=studio][data-studio-mode=paint] { background:#211e18 }
+#paint { --desk-camera-scale:1.08;--atelier-ink:#f3eadb;--atelier-frame:#ae845d;--surface:#29251f;--hover:#443a30;--rule:#ac8b633e;--text:var(--atelier-ink);--secondary:#d6c6ae;--action:#ded0ac;--on-action:#292319;--selected:#514332;--focus-ring:#f3cf91 }
+.paint-atelier {position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none;background:#211b15;isolation:isolate}
+.paint-atelier-room {position:absolute;inset:-2%;background:linear-gradient(90deg,#110e0c42,#1b160b18 45%,#100d0a42),url('/painting-table.webp') center/cover no-repeat;transform:scale(var(--desk-camera-scale));transition:transform 240ms ease-out;will-change:transform}
+.paint-atelier-light {position:absolute;inset:-20%;background:radial-gradient(ellipse at 23% 6%,#ffe1a725,transparent 55%);mix-blend-mode:screen;animation:atelier-light 18s ease-in-out infinite alternate}
+@keyframes atelier-light{from{transform:translate(-2%,-1%);opacity:.5}to{transform:translate(5%,3%);opacity:1}}
+#paint .paint-workspace,#paint .status,#paint #composition{position:relative;z-index:1}
+body[data-game-screen=studio][data-studio-mode=paint]>.masthead{position:relative;z-index:6;background:#241f19ed;border-color:#b797693b}
+body[data-game-screen=studio][data-studio-mode=paint] .masthead .primary{background:#dbc49a;color:#2b2116}
+#paint .paint-workspace{min-height:calc(100dvh - 86px);gap:12px 18px;align-content:start}
+#paint .paint-options{padding:6px 10px;background:#211e19e8;border:1px solid #ad906052;border-radius:8px;box-shadow:0 4px 15px #0004}
+#paint .paint-toolbar{background:#25211be8;border-color:#b3956b60;box-shadow:0 8px 22px #0005;padding:5px;z-index:3}
+#paint .paint-toolbar button:hover{background:#534334}
+#paint .paint-toolbar button[aria-pressed=true]{background:#63513b;color:#ffe5b4;box-shadow:inset 2px 0 #e5bb7b}
+#paint #boards{min-height:0;align-items:start;gap:16px}
+#paint #boards[data-focus]{grid-template-columns:minmax(0,1fr) minmax(90px,138px)}
+#paint #boards[data-focus] .selected {width:calc(min(100%,max(220px,calc(100dvh - 210px))) * var(--paper-distance,1));justify-self:center}
+#paint #boards:not([data-focus]) .board {width:calc(min(100%,max(220px,calc(100dvh - 210px))) * var(--paper-distance,1));justify-self:center}
+#paint #boards .board figcaption{color:#f7e4c6;text-shadow:0 2px 5px #000;background:#221b15b8;border-radius:5px;padding:2px 5px;margin-bottom:10px}
+#paint #boards .paint-viewport{border-radius:1px;outline:none;background:#fffdf8;box-shadow:0 0 0 2px #dfc29a,0 0 0 8px #6e4d30,0 1px 0 9px #b18b5e,2px 15px 24px #0009}
+#paint #boards .selected .paint-viewport{outline:1px solid var(--board-accent);outline-offset:1px}
+#paint #boards[data-focus] .board:not(.selected) .paint-viewport{box-shadow:0 0 0 1px #d8be98,0 0 0 4px #78573c,2px 4px 12px #0009}
+#paint #boards[data-focus] .board:not(.selected) canvas:not(.selection-overlay):not(.paint-footprint){width:100%!important}
+#paint #paint-status{color:#f4debf;background:#211b17cc;width:fit-content;border-radius:4px;padding:0 5px}
+#paint #composition{background:#211c17dd;border:1px solid #a7895b55;border-radius:9px;padding:12px}
+#paint.clean-view .paint-workspace{min-height:0}
+#paint.clean-view .paint-options{background:#211e19c9;width:fit-content}
+#paint.clean-view #boards .selected{width:calc(min(100%,max(220px,calc(100dvh - 145px))) * var(--paper-distance,1))}
+.game-high-contrast #paint .paint-atelier-room{filter:brightness(.35)}
+.game-high-contrast #paint .paint-atelier-light{display:none}
+.game-reduced-motion .paint-atelier-light{animation:none!important}
+@media(prefers-reduced-motion:reduce){.paint-atelier-light{animation:none}.paint-atelier-room{transition:none}}
+@media(max-width:760px){
+ .studio-mode-label{font-size:12px;padding-left:6px}
+ #paint .paint-workspace{gap:16px;min-height:0}
+ #paint #boards[data-focus],#paint #boards:not([data-focus]){grid-template-columns:minmax(0,1fr)}
+ #paint #boards[data-focus] .selected,#paint #boards:not([data-focus]) .board,#paint.clean-view #boards .selected{width:calc(100% * var(--paper-distance,1));max-width:100%}
+ #paint #boards .paint-viewport{box-shadow:0 0 0 2px #dfc29a,0 0 0 4px #6e4d30,2px 5px 12px #0009}
+ #paint .paint-toolbar{padding:3px}
+ #paint .paint-options{padding:4px 6px}
+ .paint-atelier-room{background-position:50% center}
+}
+@media(min-width:761px) and (min-height:600px){
+ #paint .paint-workspace{grid-template-rows:auto minmax(0,1fr);align-content:stretch}
+ #paint #boards{align-self:stretch;min-height:calc(100dvh - 150px)}
+ #paint #boards .board.selected{align-self:center}
+ #paint #boards:not([data-focus]) .board{align-self:center}
+ #paint.clean-view #boards{min-height:calc(100dvh - 125px)}
+}

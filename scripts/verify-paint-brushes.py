@@ -30,7 +30,7 @@ def draw(page, x, y, dx=0, dy=0, selector='#canvas-a', touch=False):
     page.mouse.up()
 
 def run(page,mobile):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     canvas=page.locator('#canvas-a')
     expect(canvas).to_be_visible()
     canvas_box=canvas.bounding_box()
@@ -63,6 +63,8 @@ def run(page,mobile):
     assert pixel(page,332,282)[3]>0
     assert pixel(page,332,306)[3]==0
     # Pan never writes paint or history; zoom only changes the CSS view.
+    # The stroke save is debounced by 250 ms; compare only committed drafts.
+    page.wait_for_timeout(350)
     before=pixels(page)
     draft=page.evaluate('localStorage.getItem("shadowverse-painting-draft-v1")')
     page.locator('#paint-zoom-in').click()
@@ -136,3 +138,4 @@ with sync_playwright() as p:
         assert not errors,errors
         page.close()
     browser.close()
+

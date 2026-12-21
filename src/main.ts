@@ -1,4 +1,8 @@
 import './style.css';
+import './game-shell.css';
+import './paint-atelier.css';
+import {cameraZoom,sceneScale} from './paint-camera.ts';
+import {mountGameShell,type GameMode} from './game-shell.ts';
 import type { Mask } from './geometry.ts';
 import { mountCurve } from './paint-curve.ts';
 import { mountPaintSelection } from './paint-selection.ts';
@@ -19,8 +23,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const paint = element('paint');
 const sculpt = element('sculpt');
-const paintTab = element<HTMLButtonElement>('paint-tab');
-const sculptTab = element<HTMLButtonElement>('sculpt-tab');
+const modeLabel = element('studio-mode-label');
 const paintTools = [...document.querySelectorAll<HTMLButtonElement>('[data-paint-tool]')];
 const solidShapes = element<HTMLInputElement>('solid-shapes');
 const brushWidth = element<HTMLInputElement>('width');
@@ -103,18 +106,26 @@ function syncPaintValues() {
   element('paint-smoothing-value').textContent = smoothing.value + '%';
   element('paint-tolerance-value').textContent = tolerance.value;
 }
+function syncCamera(){
+  paint.style.setProperty('--desk-camera-scale',String(sceneScale(zooms[activePainting])));
+  element('paint-zoom-reset').textContent=Math.round(zooms[activePainting]*100)+'%';
+}
 function updateZoom(index: number, value: number, anchor?: {x:number;y:number}) {
-  const node = viewport(index);
-  const canvas = node.querySelector('canvas')!;
-  const old = zooms[index];
-  const ax=anchor?.x??node.clientWidth/2, ay=anchor?.y??node.clientHeight/2;
-  const x = (node.scrollLeft + ax) / old, y = (node.scrollTop + ay) / old;
-  zooms[index] = Math.min(3, Math.max(1, value));
-  canvas.style.width = zooms[index]*100 + '%';
-  region.draw();curve.draw();drawGuides();hidePaintCursor();
-  node.scrollLeft = x*zooms[index] - ax;
-  node.scrollTop = y*zooms[index] - ay;
-  element('paint-zoom-reset').textContent = Math.round(zooms[index]*100) + '%';
+  if(paintings[index].drawing)return;
+  const node=viewport(index),canvas=paintings[index].canvas;
+  const bounds=node.getBoundingClientRect();
+  const ax=anchor?.x??node.clientWidth/2,ay=anchor?.y??node.clientHeight/2;
+  const x=(node.scrollLeft+ax)/Math.max(1,canvas.clientWidth),y=(node.scrollTop+ay)/Math.max(1,canvas.clientHeight);
+  const next=cameraZoom(value);zooms[index]=next;
+  paintingBoards[index].style.setProperty('--paper-distance',String(Math.min(1,next)));
+  canvas.style.width=Math.max(1,next)*100+'%';
+  // Preserve the logical paint point under the cursor while zooming within the paper.
+  const moved=node.getBoundingClientRect();
+  const nextAx=anchor?bounds.left+ax-moved.left:node.clientWidth/2;
+  const nextAy=anchor?bounds.top+ay-moved.top:node.clientHeight/2;
+  node.scrollLeft=x*canvas.clientWidth-nextAx;
+  node.scrollTop=y*canvas.clientHeight-nextAy;
+  region.draw();curve.draw();drawGuides();hidePaintCursor();syncCamera();
 }
 const paintStatus = element('paint-status');
 const composition = element('composition');
@@ -270,7 +281,7 @@ function selectPainting(index: number) {
   if(index!==activePainting)hidePaintCursor();
   if(activePainting!==index) {region.clear();curve.clear();}
   activePainting = index;
-  element('paint-zoom-reset').textContent = Math.round(zooms[index]*100)+'%';
+  syncCamera();
   if (focusedPainting) boards.dataset.focus = String(index);
   chooseButtons.forEach((button, i) => {
     button.setAttribute('aria-pressed', String(i === index));
@@ -355,6 +366,10 @@ paintingBoards.forEach((board,index) => {
   });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,e=>{if(drag?.id===(e as PointerEvent).pointerId)drag=undefined;});
 });
+boards.addEventListener('wheel',event=>{
+  if((event.target as HTMLElement).closest('.paint-viewport')||paint.hidden||!focusedPainting||paintings[activePainting].drawing)return;
+  event.preventDefault();updateZoom(activePainting,zooms[activePainting]*Math.exp(-event.deltaY*.002));
+},{passive:false});
 document.addEventListener('keydown', event => {
   if (paint.hidden) return;
   if (event.key === 'Escape') {
@@ -463,18 +478,24 @@ function showMode(sculpting: boolean) {
   document.querySelector<HTMLElement>('.sculpt-project-bar')!.hidden = !sculpting;
   paint.hidden = sculpting;
   sculpt.hidden = !sculpting;
-  paintTab.setAttribute('aria-pressed', String(!sculpting));
-  sculptTab.setAttribute('aria-pressed', String(sculpting));
+  modeLabel.textContent=sculpting?'Escultura':'Pintura';
+  document.body.dataset.studioMode=sculpting?'sculpt':'paint';
 }
-paintTab.onclick = () => showMode(false);
 let workshop: Promise<unknown> | undefined;
-sculptTab.onclick = () => {
-  showMode(true);
-  workshop ??= import('./workshop.ts').then(module => module.startWorkshop()).catch(() => {
-    element('sculpt-status').textContent = 'No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
-    workshop = undefined;
-  });
-};
+function openStudio(mode:GameMode) {
+  const sculpting=mode==='sculpt';
+  if(sculpting&&!paint.hidden&&draftTimer!==undefined)savePaintingDraft();
+  showMode(sculpting);
+  if(sculpting&&!workshop){
+    // Do not allow clicks on the unbound controls during the lazy import.
+    sculpt.inert=true;
+    sculpt.setAttribute('aria-busy','true');
+    workshop=import('./workshop.ts').then(module=>module.startWorkshop()).catch(()=>{
+      element('sculpt-status').textContent='No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
+      workshop=undefined;
+    }).finally(()=>{sculpt.inert=false;sculpt.removeAttribute('aria-busy');});
+  }
+}
 
 function compositionJob(a:ImageData,b:ImageData):CompositionJob {
   return {a:a.data,b:b.data,width:a.width,height:a.height,creative:paintFusionMode.value==='creative',balance:balance.valueAsNumber/100,blend:blend.value as CompositionJob['blend'],smooth:smoothPaint.checked};
@@ -705,3 +726,6 @@ layerOpacity.oninput=()=>{element('paint-layer-opacity-value').textContent=layer
 layerOpacity.onchange=()=>withLayer((p,id)=>p.changeLayer(id,{opacity:layerOpacity.valueAsNumber/100}));
 selectTool(paintTool); syncPaintValues(); renderPalette(); renderLayers();
 
+
+// Mount after the existing draft restoration and control bindings.
+mountGameShell({openStudio,leaveStudio:()=>{stopTemporaryPan();closeQuick();closeShapes();closeProject();hidePaintCursor();if(!paint.hidden&&draftTimer!==undefined)savePaintingDraft();}});

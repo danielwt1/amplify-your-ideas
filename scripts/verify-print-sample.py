@@ -14,11 +14,11 @@ with sync_playwright() as p:
     if os.getenv("SCULPT_BROWSER"):options["executable_path"]=os.environ["SCULPT_BROWSER"]
     browser=p.chromium.launch(**options)
     page=browser.new_page(viewport={"width":1440,"height":980},accept_downloads=True)
-    page.goto(os.getenv("SCULPT_URL","http://127.0.0.1:4196/"))
+    page.goto(os.getenv("SCULPT_URL","http://127.0.0.1:4196/") + "#taller/pintura")
     for author in ["A","B"]:
         page.evaluate("([k,v])=>localStorage.setItem(k,v)",[f"shadowverse-sculptor-{author}-v1",(fixture/f"sculptor-{author.lower()}.json").read_text()])
     page.reload()
-    page.locator("#sculpt-tab").click()
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     page.locator("#combine").click()
     page.locator("#sculpt-fusion-mode").select_option("organic")
     page.locator("#assembly-height").fill(str(report["heightMm"]))

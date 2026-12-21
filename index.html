@@ -6,13 +6,97 @@
   <meta name="theme-color" content="#202225">
   <title>Shadowverse</title>
 </head>
-<body class="studio-shell">
+<body class="studio-shell" data-game-screen="menu">
+  <section id="game-shell" class="game-shell" aria-label="Menú de Shadowverse">
+    <div class="game-atmosphere" aria-hidden="true"></div>
+    <div class="game-content">
+      <div class="game-brand"><span class="game-mark" aria-hidden="true"></span><span>Shadowverse</span></div>
+      <div id="game-home" class="game-page">
+        <h1>Crea. Comparte.<br>Descubre.</h1>
+        <nav class="game-menu" aria-label="Menú principal">
+          <button id="game-continue" hidden><span>Continuar taller</span><small id="game-last-label"></small></button>
+          <button id="game-new"><span>Nueva partida</span><small>Configura una sala cooperativa</small></button>
+          <button id="game-join"><span>Unirse a partida</span><small>Con una invitación</small></button>
+          <button id="game-free"><span>Taller libre</span><small>Crear y combinar dos aportes locales</small></button>
+          <button id="game-settings"><span>Ajustes</span></button>
+        </nav>
+      </div>
+      <div id="game-modes" class="game-page" hidden>
+        <button class="game-back" data-game-back>← Volver</button>
+        <h1 id="game-mode-title">Elige tu taller</h1>
+        <p id="game-mode-description">Cada modalidad tiene sus propias herramientas.</p>
+        <div class="game-mode-options">
+          <button data-game-mode="paint" class="game-mode-card"><span class="game-mode-art paint-mode-art" aria-hidden="true"></span><span><strong>Pintura</strong><small>Colores, pinceles y formas</small></span><span aria-hidden="true">›</span></button>
+          <button data-game-mode="sculpt" class="game-mode-card"><span class="game-mode-art sculpt-mode-art" aria-hidden="true"></span><span><strong>Escultura</strong><small>Arcilla, manos y volumen</small></span><span aria-hidden="true">›</span></button>
+        </div>
+        <p class="game-note">Taller local · Tus borradores se conservan.</p>
+      </div>
+      <div id="game-match" class="game-page game-room-page" hidden>
+        <button class="game-back" data-game-back>← Menú</button>
+        <h1>Nueva partida</h1>
+        <form id="game-match-form" class="game-room-form">
+          <fieldset class="game-fieldset"><legend>Modalidad</legend>
+            <div class="game-choice-grid game-art-choices">
+              <label class="game-choice game-art-choice"><input type="radio" name="match-mode" value="paint" checked><span class="game-choice-art game-choice-paint" aria-hidden="true"></span><strong>Pintura</strong></label>
+              <label class="game-choice game-art-choice"><input type="radio" name="match-mode" value="sculpt"><span class="game-choice-art game-choice-sculpt" aria-hidden="true"></span><strong>Escultura</strong></label>
+            </div>
+          </fieldset>
+          <fieldset class="game-fieldset"><legend>Participantes</legend>
+            <div class="game-choice-grid game-capacity-choices">
+              <label class="game-choice"><input type="radio" name="match-capacity" value="2" checked><strong>2</strong></label>
+              <label class="game-choice"><input type="radio" name="match-capacity" value="3"><strong>3</strong></label>
+              <label class="game-choice"><input type="radio" name="match-capacity" value="4"><strong>4</strong></label>
+            </div>
+          </fieldset>
+          <fieldset class="game-fieldset"><legend>Privacidad</legend>
+            <div class="game-choice-grid">
+              <label class="game-choice"><input type="radio" name="match-privacy" value="private" checked><strong>Privada</strong><small>Por invitación</small></label>
+              <label class="game-choice"><input type="radio" name="match-privacy" value="public"><strong>Pública</strong><small>Visible a otros jugadores</small></label>
+            </div>
+          </fieldset>
+          <label class="game-setting game-blind-setting"><span>Creación a ciegas<small>Ocultar aportes hasta la revelación.</small></span><input id="game-match-blind" type="checkbox" checked></label>
+          <button class="game-room-primary" type="submit">Preparar partida</button>
+          <p class="game-room-notice">La configuración se guarda en este dispositivo. Las salas online aún no están conectadas.</p>
+        </form>
+      </div>
+      <div id="game-lobby" class="game-page game-room-page" hidden>
+        <button id="game-lobby-back" class="game-back">← Editar configuración</button>
+        <h1>Preparación de sala</h1>
+        <div class="game-lobby-meta"><span id="game-lobby-mode"></span><span id="game-lobby-privacy"></span><span id="game-lobby-blind"></span></div>
+        <div class="game-lobby-status"><span class="game-status-icon" aria-hidden="true"></span><div><strong>Sala sin crear</strong><small>Se habilitará con la conexión a Amplify.</small></div></div>
+        <h2 id="game-lobby-capacity"></h2>
+        <div id="game-lobby-seats" class="game-lobby-seats" aria-label="Capacidad configurada"></div>
+        <div class="game-invitation">
+          <label for="game-invite-link">Enlace de invitación</label>
+          <div class="game-invitation-row"><input id="game-invite-link" type="text" readonly placeholder="Disponible al crear la sala" aria-describedby="game-invite-note"><button disabled type="button">Copiar</button></div>
+          <small id="game-invite-note">Todavía no existe un enlace para compartir.</small>
+        </div>
+        <button class="game-room-primary" type="button" disabled>Iniciar partida</button>
+        <button id="game-lobby-free" type="button" class="game-room-secondary">Abrir taller libre mientras tanto</button>
+      </div>
+      <div id="game-join-page" class="game-page game-room-page" hidden>
+        <button class="game-back" data-game-back>← Menú</button>
+        <h1>Unirse a partida</h1>
+        <form id="game-join-form" class="game-room-form" novalidate>
+          <label for="game-join-code" class="game-form-label">Enlace de invitación o código</label>
+          <input id="game-join-code" type="text" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Pega la invitación aquí" aria-describedby="game-join-status">
+          <button class="game-room-primary" type="submit">Comprobar invitación</button>
+          <p id="game-join-status" class="game-room-notice" role="status" aria-live="polite">El servicio de salas todavía no está conectado.</p>
+        </form>
+      </div>
+      <div id="game-preferences" class="game-page" hidden>
+        <button class="game-back" data-game-back>← Volver</button>
+        <h1>Ajustes</h1>
+        <label class="game-setting"><span>Movimiento reducido<small>Desactiva transiciones de la interfaz.</small></span><input type="checkbox" id="game-reduce-motion"></label>
+        <label class="game-setting"><span>Modo de alto contraste<small>Refuerza los límites y el texto de los controles.</small></span><input type="checkbox" id="game-high-contrast"></label>
+        <button id="game-fullscreen" class="game-back">Pantalla completa</button>
+      </div>
+      <footer class="game-footer"><span id="game-local">Taller local disponible</span><span>↑ ↓ Seleccionar · Enter Confirmar</span></footer>
+    </div>
+  </section>
   <header class="masthead">
-    <a class="brand" href="./"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</a>
-    <nav aria-label="Modo del taller">
-      <button id="paint-tab" aria-pressed="true"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m14 6 5-4 3 3-4 5m-4-4 4 4-8 8-4-4 8-8ZM6 14c-3 0-5 2-4 6 4 1 6-1 6-4"/></svg>Pintura</button>
-      <button id="sculpt-tab" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm-9 5 9 5 9-5m-9 5v10"/></svg>Escultura</button>
-    </nav>
+    <button type="button" id="game-menu-button" class="game-menu-button" title="Volver al menú" aria-label="Volver al menú">☰ <span>Menú</span></button><span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</span>
+    <span id="studio-mode-label" class="studio-mode-label">Pintura</span>
       <div class="paint-project-bar" id="paint-project-bar">
         <div class="segmented player-picker" role="group" aria-label="Lienzo activo">
           <button id="select-a" data-participant="a" aria-pressed="true" aria-controls="canvas-a">Pintura A</button>
@@ -29,6 +113,7 @@
   </header>
   <main>
     <section id="paint">
+      <div class="paint-atelier" aria-hidden="true"><div class="paint-atelier-room"></div><div class="paint-atelier-light"></div></div>
       <h1 class="sr-only">Taller de <em>pintura.</em></h1>
       <div id="paint-workspace" class="paint-workspace">
       <aside class="paint-toolbar" aria-label="Herramientas de pintura">
@@ -90,7 +175,7 @@
             <div class="tool-group"><button id="paint-region-apply" disabled>Aplicar</button><button id="paint-region-cancel" disabled>Cancelar</button></div>
           </div>
           <div class="paint-history tool-group" role="group" aria-label="Historial y ejemplo">
-            <div class="paint-zoom tool-group" role="group" aria-label="Zoom del lienzo activo"><button id="paint-zoom-out" aria-label="Alejar lienzo">−</button><button id="paint-zoom-reset" title="Restablecer zoom">100%</button><button id="paint-zoom-in" aria-label="Acercar lienzo">+</button></div>
+            <div class="paint-zoom tool-group" role="group" aria-label="Zoom del lienzo activo"><button id="paint-zoom-out" aria-label="Alejar cámara del lienzo">−</button><button id="paint-zoom-reset" title="Restablecer la distancia al lienzo (100%)">100%</button><button id="paint-zoom-in" aria-label="Acercar cámara al lienzo">+</button></div>
             <details id="paint-layers" class="paint-popover">
               <summary>Capas <span id="paint-layer-count"></span></summary>
               <div class="paint-popover-panel paint-layer-panel">

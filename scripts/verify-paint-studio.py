@@ -17,7 +17,7 @@ def draw(page,sel,coords):
 def change(page,sel,value):
     page.locator(sel).evaluate('(e,v)=>{e.value=v;e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));}',str(value))
 def run(page,mobile):
-    page.goto(os.getenv('SCULPT_URL','http://127.0.0.1:4196/'))
+    page.goto(os.getenv('SCULPT_URL','http://127.0.0.1:4196/') + "#taller/pintura")
     page.locator('#paint-advanced summary').click()
     expect(page.locator('#paint-swatches button')).to_have_count(36)
     change(page,'#paint-hex','#aabbcc')

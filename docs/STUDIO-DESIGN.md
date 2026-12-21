@@ -18,6 +18,8 @@ Conservar los SVG propios, los ajustes que ya filtra `selectTool`, el historial 
 
 ## Dirección visual
 
+El menú y el flujo de juego se definen en [GAME-DESIGN.md](GAME-DESIGN.md). La escena decorativa se limita al menú; durante la creación rigen las prioridades de superficie útil y herramientas contextuales de esta guía.
+
 Tomar de [Illustrator](https://helpx.adobe.com/illustrator/desktop/get-started/learn-the-basics/select-and-use-tools-in-the-toolbar.html) la agrupación de herramientas por función y de [Photoshop web](https://helpx.adobe.com/photoshop/web/get-set-up/learn-the-basics/workspace-overview.html) las acciones contextuales junto a la obra. Dibujar iconos propios. Reservar la personalidad de Shadowverse para el papel, los colores de cada autor y el encuentro de sus marcas al revelar.
 
 - Una mesa continua de grafito, un papel cálido, una línea fina donde cambia la superficie. Sin tarjetas por sección, fondos decorativos, marcos anidados ni gradientes en botones.
@@ -154,3 +156,7 @@ En Manos, una segunda pulsación táctil sobre el visor activa un gesto continuo
 El motor combina transformaciones continuas en el mismo campo implícito (no cambia de modo según un umbral), aplica compensación de volumen local y refleja también el ángulo de giro. Se aceleró el muestreo trilineal de formas previamente editadas; el Web Worker entrega posiciones, índices y normales en buffers transferibles, evitando copiar listas grandes y recomputar normales en el hilo principal. Si la última previsualización coincide con el gesto al soltar, se reutiliza su resultado. Para una escultura de 88×84×86 celdas, ya editada, una prueba local produjo 138.152 triángulos con volumen voxel sin variación al redondear a tres decimales y topología cerrada (131 ms de deformación y 170 ms de extracción, sin incluir preparación ni renderizado). Son mediciones de una ejecución, no una garantía de FPS. Una interacción nueva que termina antes de que el Worker entregue el resultado puede necesitar cálculo final síncrono.
 
 Prueba táctil y lápiz simulado: `SCULPT_BROWSER=/ruta/chromium SCULPT_URL=http://127.0.0.1:4196 python scripts/verify-hands-multitouch.py`. El hardware físico de lápiz/tableta y la impresión física requieren pruebas posteriores en dispositivos reales.
+
+### Escena artística de Pintura
+
+El fondo plano se sustituye por una mesa cenital con marco y luz ambiental. Respetar contraste de controles, lienzo totalmente visible al 100% en escritorio, zoom de 50–300%, independencia de píxeles y modo reducido. No mover ni animar el papel mientras haya un trazo en curso. El nombre de modalidad no es una pestaña; volver al menú para cambiar.

@@ -149,7 +149,7 @@ def screenshot(page, name):
 
 
 def regression(page, mobile=False):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, ".project-menu summary")
     click(page, "#example")
     click(page, "#join")
@@ -165,7 +165,7 @@ def regression(page, mobile=False):
     click(page, "#show-relief")
     expect(page.locator("#relief-viewer canvas")).to_be_visible()
     click(page, "#show-relief")
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     expect(page.locator(CANVAS)).to_be_visible()
     click(page, '[data-shape="cylinder"]')
     a = pieces(page)
@@ -201,7 +201,7 @@ def regression(page, mobile=False):
     assert_clay_visible(page)
     assert pieces(page) == a and pieces(page, "B") == b
     page.reload()
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, "#combine")
     expect(page.locator("#assembly-stl")).to_be_disabled(timeout=30000)
     assert float(reveal(page, "#assembly-b-y").input_value()) == 4
@@ -223,7 +223,7 @@ def regression(page, mobile=False):
 
 
 def artistic_composition(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, ".project-menu summary")
     click(page, "#example")
     click(page, "#join")
@@ -233,7 +233,7 @@ def artistic_composition(page):
     assert page.locator("#mixed-painting").evaluate("c=>c.toDataURL()") != raw
     reveal(page, "#paint-fusion-mode").select_option("creative")
     assert page.locator("#mixed-painting").evaluate("c=>c.toDataURL()") == raw
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, '[data-shape="cube"]')
     a=pieces(page)
     click(page, "#work-b")
@@ -278,7 +278,7 @@ def artistic_composition(page):
     assert unchanged.value.path().read_bytes()==organic.value.path().read_bytes()
     expect(page.locator("#reset-fusion")).to_be_hidden()
     page.reload()
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, "#combine")
     assert page.locator("#sculpt-fusion-mode").input_value()=="organic"
     expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)
@@ -286,8 +286,8 @@ def artistic_composition(page):
 
 
 def selection_groups(page, mobile=False):
-    page.goto(ORIGIN)
-    click(page, "#sculpt-tab")
+    page.goto(ORIGIN + "#taller/pintura")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, '[data-shape="sphere"]')
     reveal(page, "#pose-x").fill("-1.5")
     reveal(page, "#pose-x").press("Tab")
@@ -362,7 +362,7 @@ def selection_groups(page, mobile=False):
     click(page, "#sculpt-clear-selection")
     expect(page.locator("#sculpt-selection-count")).to_have_text("0 piezas")
     page.reload()
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, "#sculpt-select-all")
     expect(page.locator("#sculpt-selection-count")).to_have_text("4 piezas")
     assert pieces(page)[:2]==moved
@@ -373,8 +373,8 @@ def selection_groups(page, mobile=False):
 
 
 def ring_base(page):
-    page.goto(ORIGIN)
-    click(page, "#sculpt-tab")
+    page.goto(ORIGIN + "#taller/pintura")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     reveal(page, "#base-size-x").fill("2")
     reveal(page, "#base-size-y").fill(".8")
     reveal(page, "#base-size-z").fill("2")
@@ -392,15 +392,15 @@ def ring_base(page):
     click(page, "#sculpt-redo")
     assert pieces(page) == edited
     page.reload()
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     assert pieces(page) == edited
     assert_clay_visible(page)
     print("OK torus: custom dimensions, editable surface, undo/redo and reload",flush=True)
 
 
 def advanced(page):
-    page.goto(ORIGIN)
-    click(page, "#sculpt-tab")
+    page.goto(ORIGIN + "#taller/pintura")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     expect(page.locator(CANVAS)).to_be_visible()
     click(page, "#free-clay")
     assert len(pieces(page)) == 1 and pieces(page)[0].get("clay")
@@ -499,7 +499,7 @@ def advanced(page):
     click(page, "#sculpt-redo")
     assert pieces(page) == fragments
     page.reload()
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     assert pieces(page) == fragments
 
     # A clean separate project for robust overlapping boolean preview.
@@ -548,8 +548,8 @@ def advanced(page):
 
 
 def quick_tools(page):
-    page.goto(ORIGIN)
-    click(page, "#sculpt-tab")
+    page.goto(ORIGIN + "#taller/pintura")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, "#free-clay")
     click(page, "#front-view")
     canvas = page.locator(CANVAS)
@@ -607,8 +607,8 @@ def quick_tools(page):
 
 
 def mobile_workshop(page):
-    page.goto(ORIGIN)
-    click(page, "#sculpt-tab")
+    page.goto(ORIGIN + "#taller/pintura")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, "#free-clay")
     assert len(pieces(page)) == 1
     click(page, "#quick-tools-trigger")
@@ -639,7 +639,7 @@ def mobile_workshop(page):
 
 
 def provenance(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, ".project-menu summary")
     click(page, "#example")
     click(page, "#join")
@@ -667,7 +667,7 @@ def provenance(page):
     click(page,"#paint-provenance")
     page.reload()
     expect(page.locator("#paint-provenance-canvas")).to_be_visible()
-    click(page, "#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page, '[data-shape="cube"]')
     a = pieces(page)
     click(page, "#work-b")
@@ -718,7 +718,7 @@ def provenance(page):
     expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
     assert pieces(page)==a and pieces(page,"B")==b
     page.reload()
-    click(page,"#sculpt-tab")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     click(page,"#combine")
     expect(page.locator("#sculpt-provenance")).to_be_checked()
     expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
@@ -727,8 +727,8 @@ def provenance(page):
 
 
 def recognizable_fusion(page):
-    page.goto(ORIGIN)
-    click(page, "#sculpt-tab")
+    page.goto(ORIGIN + "#taller/pintura")
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     def base(shape, dimensions):
         for axis, value in zip("xyz", dimensions):
             reveal(page, "#base-size-"+axis).fill(str(value))
@@ -793,7 +793,7 @@ def recognizable_fusion(page):
         if during:
             click(page,"#edit-fusion")
         page.reload()
-        click(page,"#sculpt-tab")
+        page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
         click(page,"#combine")
         expect(page.locator("#sculpt-provenance-legend")).to_be_visible()
         assert not fusion(page)
