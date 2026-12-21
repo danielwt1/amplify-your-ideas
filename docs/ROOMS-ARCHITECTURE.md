@@ -68,3 +68,11 @@ Se utiliza el backend administrado de Amplify Gen 3, no AppSync/DynamoDB de Gen 
 5. Prueba end-to-end desde dispositivos distintos. Mantener abiertas #18, #19, #20, #21 y #44.
 
 Referencias oficiales: [Amplify backend](https://docs.aws.amazon.com/amplify/latest/userguide/deploy-backend.html), [RPC](https://docs.aws.amazon.com/amplify/latest/userguide/backend-data-api-rpc.html), [seguridad de datos](https://docs.aws.amazon.com/amplify/latest/userguide/backend-rls.html), [migraciones](https://docs.aws.amazon.com/amplify/latest/userguide/backend-data.html).
+
+## Salas públicas y privadas en el menú
+
+`20261221180000_shadowverse_public_lobby.sql` conserva las salas existentes como privadas y agrega descubrimiento de salas públicas. El listado requiere autenticación y muestra hasta 50 salas abiertas con cupo creadas en las últimas 24 horas. Devuelve ID, modo y ocupación. Las tablas privadas conservan RLS y el acceso directo sigue revocado. La entrada pública y la entrada por invitación adquieren el mismo bloqueo de fila y reutilizan la reserva de plaza. Los enlaces privados permanecen en memoria del anfitrión y se pueden renovar tras recargar.
+
+El menú usa registro e inicio de sesión de Better Auth a través del SDK. Actualiza las plazas cada 12 segundos mientras el lobby está visible y recupera la última sala de esa pestaña al recargar. La creación online es a ciegas en ambas modalidades. El taller compartido y la revelación online siguen pendientes.
+
+Para reproducir la validación, ejecutar `aws amplifygen3 local run` y, en otra terminal, `node scripts/verify-amplify-lobby.mjs`. Para verificar la UI con Playwright, apuntar `SCULPT_URL` a la URL local impresa por Amplify y ejecutar `python3 scripts/verify-online-rooms.py`. Las pruebas usan cuentas desechables en el backend local.

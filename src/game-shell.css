@@ -117,3 +117,12 @@ body.studio-shell[data-game-screen=studio]{--desk:#202520;--surface:#292f2a;--ho
 .game-content:has(.game-room-page:not([hidden])) .game-footer{padding-top:24px}
 @media(max-height:830px) and (min-width:681px){.game-content:has(#game-home:not([hidden])){padding-top:35px;padding-bottom:30px}.game-content:has(#game-home:not([hidden])) .game-brand{margin-bottom:36px}.game-menu button{padding-block:9px}}
 @media(max-width:680px){.game-content:has(#game-home:not([hidden])) .game-brand{margin-bottom:30px}.game-room-page h1{font-size:32px}.game-room-page{max-width:100%}.game-room-form{gap:12px}.game-choice-art{height:64px}.game-lobby-seats{gap:6px}.game-lobby-seat{padding:8px}}
+.game-account{width:min(440px,calc(100% - 32px));padding:24px;background:#20251e;color:#f4e6d1;border:1px solid #d5b88d66;border-radius:6px}
+.game-account::backdrop{background:#10140ed4}
+.game-account h2{margin:0 0 16px}
+.game-account .game-form-label{display:grid;gap:6px;margin:0}
+.game-account input{padding:10px;min-height:44px;background:#151a15;color:#f4e6d1;border:1px solid #d5b88d66;border-radius:5px;font:inherit;width:100%}
+.game-public-list{display:grid;gap:8px;list-style:none;padding:0;margin:8px 0 0}
+.game-public-list .game-room-secondary{margin-top:0;text-align:left}
+.game-invitation-row button:not(:disabled){opacity:1;cursor:pointer}
+.game-lobby-seat{overflow-wrap:anywhere;min-width:0}

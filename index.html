@@ -16,7 +16,7 @@
         <nav class="game-menu" aria-label="Menú principal">
           <button id="game-continue" hidden><span>Continuar taller</span><small id="game-last-label"></small></button>
           <button id="game-new"><span>Nueva partida</span><small>Configura una sala cooperativa</small></button>
-          <button id="game-join"><span>Unirse a partida</span><small>Con una invitación</small></button>
+          <button id="game-join"><span>Unirse a partida</span><small>Por invitación o sala pública</small></button>
           <button id="game-free"><span>Taller libre</span><small>Crear y combinar dos aportes locales</small></button>
           <button id="game-settings"><span>Ajustes</span></button>
         </nav>
@@ -55,23 +55,25 @@
             </div>
           </fieldset>
           <label class="game-setting game-blind-setting"><span>Creación a ciegas<small>Ocultar aportes hasta la revelación.</small></span><input id="game-match-blind" type="checkbox" checked></label>
-          <button class="game-room-primary" type="submit">Preparar partida</button>
-          <p class="game-room-notice">La configuración se guarda en este dispositivo. Las salas online aún no están conectadas.</p>
+          <button id="game-match-submit" class="game-room-primary" type="submit">Preparar partida</button>
+          <p id="game-match-status" role="status" class="game-room-notice">La configuración se guarda en este dispositivo. Las salas online aún no están conectadas.</p>
         </form>
       </div>
       <div id="game-lobby" class="game-page game-room-page" hidden>
         <button id="game-lobby-back" class="game-back">← Editar configuración</button>
-        <h1>Preparación de sala</h1>
+        <h1 id="game-lobby-title">Preparación de sala</h1>
         <div class="game-lobby-meta"><span id="game-lobby-mode"></span><span id="game-lobby-privacy"></span><span id="game-lobby-blind"></span></div>
-        <div class="game-lobby-status"><span class="game-status-icon" aria-hidden="true"></span><div><strong>Sala sin crear</strong><small>Se habilitará con la conexión a Amplify.</small></div></div>
+        <div class="game-lobby-status"><span class="game-status-icon" aria-hidden="true"></span><div><strong id="game-lobby-state">Sala sin crear</strong><small id="game-lobby-message" role="status">Se habilitará con la conexión a Amplify.</small></div></div>
         <h2 id="game-lobby-capacity"></h2>
         <div id="game-lobby-seats" class="game-lobby-seats" aria-label="Capacidad configurada"></div>
-        <div class="game-invitation">
+        <div id="game-lobby-invitation" class="game-invitation">
           <label for="game-invite-link">Enlace de invitación</label>
-          <div class="game-invitation-row"><input id="game-invite-link" type="text" readonly placeholder="Disponible al crear la sala" aria-describedby="game-invite-note"><button disabled type="button">Copiar</button></div>
+          <div class="game-invitation-row"><input id="game-invite-link" type="text" readonly placeholder="Disponible al crear la sala" aria-describedby="game-invite-note"><button id="game-invite-copy" disabled type="button">Copiar</button></div>
+          <button id="game-invite-renew" class="game-room-secondary" hidden type="button">Renovar enlace</button>
           <small id="game-invite-note">Todavía no existe un enlace para compartir.</small>
         </div>
-        <button class="game-room-primary" type="button" disabled>Iniciar partida</button>
+        <button id="game-lobby-start" class="game-room-primary" type="button" disabled>Iniciar partida</button>
+        <button id="game-lobby-leave" class="game-room-secondary" type="button" hidden>Salir de la sala</button>
         <button id="game-lobby-free" type="button" class="game-room-secondary">Abrir taller libre mientras tanto</button>
       </div>
       <div id="game-join-page" class="game-page game-room-page" hidden>
@@ -80,9 +82,16 @@
         <form id="game-join-form" class="game-room-form" novalidate>
           <label for="game-join-code" class="game-form-label">Enlace de invitación o código</label>
           <input id="game-join-code" type="text" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Pega la invitación aquí" aria-describedby="game-join-status">
-          <button class="game-room-primary" type="submit">Comprobar invitación</button>
+          <button id="game-join-submit" class="game-room-primary" type="submit">Comprobar invitación</button>
           <p id="game-join-status" class="game-room-notice" role="status" aria-live="polite">El servicio de salas todavía no está conectado.</p>
         </form>
+        <section id="game-public-rooms" aria-labelledby="game-public-title" hidden>
+          <button id="game-online-resume" class="game-room-secondary" type="button" hidden>Volver a mi sala</button>
+          <h2 id="game-public-title">Salas públicas</h2>
+          <button id="game-public-refresh" class="game-room-secondary" type="button">Buscar salas públicas</button>
+          <p id="game-public-status" class="game-room-notice" role="status"></p>
+          <ul id="game-public-list" class="game-public-list"></ul>
+        </section>
       </div>
       <div id="game-preferences" class="game-page" hidden>
         <button class="game-back" data-game-back>← Volver</button>
@@ -91,6 +100,18 @@
         <label class="game-setting"><span>Modo de alto contraste<small>Refuerza los límites y el texto de los controles.</small></span><input type="checkbox" id="game-high-contrast"></label>
         <button id="game-fullscreen" class="game-back">Pantalla completa</button>
       </div>
+      <dialog id="game-account" class="game-room-page game-account" aria-labelledby="game-account-title">
+        <h2 id="game-account-title">Tu cuenta de Shadowverse</h2>
+        <form id="game-account-form" class="game-room-form">
+          <label class="game-form-label">Correo<input name="email" type="email" autocomplete="email" required></label>
+          <label class="game-form-label">Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+          <label class="game-form-label">Nombre para una cuenta nueva<input name="name" type="text" maxlength="40" autocomplete="nickname"></label>
+          <button class="game-room-primary" type="submit" value="signin">Iniciar sesión</button>
+          <button class="game-room-secondary" type="submit" value="signup">Crear cuenta</button>
+          <button id="game-account-cancel" class="game-back" type="button">Cancelar</button>
+          <p id="game-account-status" class="game-room-notice" role="status"></p>
+        </form>
+      </dialog>
       <footer class="game-footer"><span id="game-local">Taller local disponible</span><span>↑ ↓ Seleccionar · Enter Confirmar</span></footer>
     </div>
   </section>

@@ -1,0 +1,258 @@
+import type { MatchConfig } from '../match-config.ts';
+import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type PublicRoom } from './amplify-lobby.ts';
+
+declare const __SHADOWVERSE_BACKEND_URL__: string;
+declare const __SHADOWVERSE_PUBLISHABLE_KEY__: string;
+
+type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; code?: string };
+const roomKey = 'shadowverse-online-room-v1';
+const modeLabel = (mode: LobbyRoom['mode']) => mode === 'painting' ? 'Pintura' : 'Escultura';
+
+function describe(error: unknown): string {
+  if (error instanceof LobbyError) {
+    switch (error.message) {
+      case 'room_inaccessible': return 'La sala o la invitación ya no está disponible.';
+      case 'room_full': return 'La sala se llenó. Busca otra partida o vuelve a intentarlo más tarde.';
+      case 'room_started': return 'La partida ya comenzó.';
+      case 'room_creation_limit': return 'Alcanzaste el límite de salas por hoy.';
+    }
+    if (error.code === '42501') return 'Tu sesión ya no tiene acceso. Vuelve a iniciar sesión.';
+  }
+  return 'No se pudo conectar con la sala. Vuelve a intentarlo.';
+}
+
+export function mountOnlineLobby(go: (hash: string) => void) {
+  const url = typeof __SHADOWVERSE_BACKEND_URL__ === 'string' ? __SHADOWVERSE_BACKEND_URL__ : '';
+  const key = typeof __SHADOWVERSE_PUBLISHABLE_KEY__ === 'string' ? __SHADOWVERSE_PUBLISHABLE_KEY__ : '';
+  if (!url || !key) return;
+
+  const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const account = get<HTMLDialogElement>('game-account');
+  const form = get<HTMLFormElement>('game-account-form');
+  const accountStatus = get('game-account-status');
+  const lobbyStatus = get('game-lobby-message');
+  const listStatus = get('game-public-status');
+  const list = get('game-public-list');
+  const copy = get<HTMLButtonElement>('game-invite-copy');
+  const renew = get<HTMLButtonElement>('game-invite-renew');
+  const leave = get<HTMLButtonElement>('game-lobby-leave');
+  const invite = get<HTMLInputElement>('game-invite-link');
+  const resume = get<HTMLButtonElement>('game-online-resume');
+  const listing = get<HTMLButtonElement>('game-public-refresh');
+  let connection: ReturnType<typeof connectAmplifyLobby> | undefined;
+  let current: Seat | undefined;
+  let saved: Pick<Seat, 'privacy'> & { id: string } | undefined;
+  try { saved = JSON.parse(sessionStorage.getItem(roomKey) ?? 'null') ?? undefined; } catch {}
+  const client = () => connection ??= connectAmplifyLobby(url, key);
+  let authentication: Promise<string | undefined> | undefined;
+  let fetching = false;
+  let mutating = false;
+
+  const getName = async () => {
+    const { auth } = await client();
+    const { data } = await auth.getSession();
+    if (data.session) return data.session.user.name ?? 'Artista';
+    return authentication ??= new Promise<string | undefined>(resolve => {
+      let name: string | undefined;
+      form.reset();
+      accountStatus.textContent = '';
+      account.onclose = () => { authentication = undefined; resolve(name); };
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const create = (event.submitter as HTMLButtonElement).value === 'signup';
+        const data = new FormData(form);
+        const email = String(data.get('email')).trim();
+        const password = String(data.get('password'));
+        const newName = String(data.get('name')).trim();
+        if (create && (!newName || password.length < 12)) {
+          accountStatus.textContent = 'Para crear tu cuenta, indica un nombre y usa al menos 12 caracteres de contraseña.';
+          return;
+        }
+        const actions = Array.from(form.querySelectorAll<HTMLButtonElement>('button[type="submit"]'));
+        actions.forEach(button => button.disabled = true);
+        accountStatus.textContent = 'Conectando…';
+        try {
+          const result = create ? await auth.signUp.email({ email, password, name: newName })
+            : await auth.signIn.email({ email, password });
+          if (!account.open) return;
+          if (result.error) {
+            const errors: Record<string, string> = {
+              INVALID_EMAIL_OR_PASSWORD: 'Revisa el correo y la contraseña.',
+              USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'Ya existe una cuenta con ese correo. Inicia sesión.',
+              PASSWORD_TOO_SHORT: 'Usa al menos 12 caracteres de contraseña.',
+            };
+            accountStatus.textContent = errors[result.error.code ?? ''] ?? 'No se pudo completar el acceso. Inténtalo de nuevo.';
+          } else if (!result.data?.session) {
+            accountStatus.textContent = 'Revisa tu correo para confirmar la cuenta e inicia sesión.';
+          } else {
+            name = result.data.session.user.name ?? (create ? newName : 'Artista');
+            account.close();
+          }
+        } catch {
+          accountStatus.textContent = 'No se pudo conectar con la autenticación.';
+        } finally {
+          actions.forEach(button => button.disabled = false);
+        }
+      };
+      account.showModal();
+    });
+  };
+
+  const remember = (seat?: Seat) => {
+    current = seat;
+    saved = seat && { id: seat.room.id, privacy: seat.privacy };
+    resume.hidden = !saved;
+    try {
+      if (saved) sessionStorage.setItem(roomKey, JSON.stringify(saved));
+      else sessionStorage.removeItem(roomKey);
+    } catch {}
+  };
+
+  function draw() {
+    if (!current) return;
+    const { room, privacy, code } = current;
+    get('game-lobby-title').textContent = 'Sala de partida';
+    get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
+    lobbyStatus.textContent = room.players.length === room.capacity ? 'La sala está completa.' : 'Esperando participantes.';
+    get('game-lobby-mode').textContent = modeLabel(room.mode);
+    get('game-lobby-privacy').textContent = privacy === 'public' ? 'Pública' : 'Privada';
+    get('game-lobby-blind').textContent = 'A ciegas';
+    get('game-lobby-capacity').textContent = `${room.players.length} de ${room.capacity} plazas ocupadas`;
+    get('game-lobby-seats').replaceChildren(...Array.from({ length: room.capacity }, (_, index) => {
+      const slot = 'ABCD'[index];
+      const player = room.players.find(candidate => candidate.slot === slot);
+      const seat = document.createElement('div');
+      seat.className = 'game-lobby-seat';
+      seat.textContent = player ? `${slot} · ${player.name}${slot === room.me ? ' (tú)' : ''}` : `${slot} · Libre`;
+      return seat;
+    }));
+    const privateHost = privacy === 'private' && room.isHost;
+    get('game-lobby-invitation').hidden = !privateHost;
+    renew.hidden = !privateHost;
+    invite.value = code ? `${location.origin}${location.pathname}#unirse?codigo=${code}` : '';
+    copy.disabled = !code;
+    get('game-invite-note').textContent = code ? 'La invitación caduca en 24 horas.' : 'Renueva el enlace para volver a compartirlo.';
+    leave.hidden = room.isHost || room.phase !== 'lobby';
+    get('game-lobby-free').textContent = 'Abrir taller libre';
+    get('game-lobby-back').textContent = '← Menú';
+    get('game-lobby-start').hidden = true;
+  }
+
+  async function refresh() {
+    if (!saved || fetching || mutating || location.hash !== '#sala') return;
+    const { id, privacy } = saved;
+    fetching = true;
+    try {
+      const { lobby } = await client();
+      const room = await lobby.get(id);
+      if (saved?.id !== id || location.hash !== '#sala') return;
+      remember({ room, privacy, code: current?.code });
+      draw();
+    } catch (error) {
+      if (saved?.id === id && location.hash === '#sala') lobbyStatus.textContent = describe(error);
+    } finally { fetching = false; }
+  }
+
+  async function enter(status: HTMLElement, action: (name: string) => Promise<Seat>) {
+    if (mutating) return;
+    mutating = true;
+    const origin = location.hash;
+    try {
+      const name = await getName();
+      if (!name || location.hash !== origin) return;
+      status.textContent = 'Conectando con la sala…';
+      const seat = await action(name);
+      remember(seat);
+      if (location.hash === origin) go('#sala');
+    } catch (error) { status.textContent = describe(error); }
+    finally { mutating = false; }
+  }
+
+  function join(code: string, status: HTMLElement) {
+    if (!isOnlineInvite(code)) { status.textContent = 'El código debe tener 32 caracteres hexadecimales.'; return; }
+    void enter(status, async name => ({ room: await (await client()).lobby.join(code, name), privacy: 'private' }));
+  }
+
+  function renderList(rooms: PublicRoom[]) {
+    list.replaceChildren(...rooms.map(room => {
+      const row = document.createElement('li');
+      const button = document.createElement('button');
+      button.className = 'game-room-secondary';
+      button.type = 'button';
+      button.dataset.roomId = room.id;
+      button.textContent = `${modeLabel(room.mode)} · ${room.occupied}/${room.capacity} · Unirse`;
+      button.onclick = () => void enter(listStatus, async name => ({
+        room: await (await client()).lobby.joinPublic(room.id, name), privacy: 'public',
+      }));
+      row.append(button);
+      return row;
+    }));
+    listStatus.textContent = rooms.length ? '' : 'No hay salas públicas con plazas libres.';
+  }
+
+  listing.onclick = async () => {
+    listing.disabled = true;
+    try {
+      if (!await getName() || !location.hash.startsWith('#unirse')) return;
+      listStatus.textContent = 'Buscando salas…';
+      renderList(await (await client()).lobby.listPublic());
+    } catch (error) { listStatus.textContent = describe(error); }
+    finally { listing.disabled = false; }
+  };
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(invite.value); get('game-invite-note').textContent = 'Enlace copiado.'; }
+    catch { invite.select(); get('game-invite-note').textContent = 'Copia el enlace seleccionado.'; }
+  };
+  renew.onclick = async () => {
+    if (!current || mutating) return;
+    mutating = true;
+    const seat = current;
+    try {
+      seat.code = await (await client()).lobby.rotate(seat.room.id);
+      if (current === seat) draw();
+    } catch (error) { lobbyStatus.textContent = describe(error); }
+    finally { mutating = false; }
+  };
+  leave.onclick = async () => {
+    if (!current || mutating) return;
+    mutating = true;
+    try {
+      await (await client()).lobby.leave(current.room.id);
+      remember();
+      go('#unirse');
+    } catch (error) { lobbyStatus.textContent = describe(error); }
+    finally { mutating = false; }
+  };
+  resume.hidden = !saved;
+  resume.onclick = () => go('#sala');
+  get('game-account-cancel').onclick = () => account.close();
+  get('game-public-rooms').hidden = false;
+  get('game-match-submit').textContent = 'Crear sala';
+  get('game-match-status').textContent = '';
+  get('game-lobby-message').textContent = 'Recuperando sala…';
+  get('game-join-submit').textContent = 'Entrar con invitación';
+  const blind = get<HTMLInputElement>('game-match-blind');
+  blind.checked = true;
+  blind.disabled = true;
+  window.setInterval(() => { if (!document.hidden && current) void refresh(); }, 12_000);
+
+  return {
+    create(match: MatchConfig) {
+      void enter(get('game-match-status'), async name => {
+        const { lobby } = await client();
+        const mode = match.mode === 'paint' ? 'painting' : 'sculpture';
+        if (match.privacy === 'public') return { room: await lobby.createPublic(name, mode, match.capacity), privacy: 'public' };
+        const { room, inviteCode } = await lobby.create(name, mode, match.capacity);
+        return { room, privacy: 'private', code: inviteCode };
+      });
+    },
+    join,
+    showRoom() {
+      if (current) draw();
+      else if (!saved) { go('#unirse'); return; }
+      else lobbyStatus.textContent = 'Recuperando sala…';
+      void refresh();
+    },
+    openWorkshop() { return current?.room.mode === 'sculpture' ? 'sculpt' as const : 'paint' as const; },
+  };
+}

@@ -1,3 +1,4 @@
+import { mountOnlineLobby } from './rooms/online-lobby.ts';
 import {DEFAULT_MATCH,MATCH_STORAGE_KEY,normalizeMatch,inviteCode,parseInvitation,type MatchConfig} from './match-config.ts';
 export type GameMode='paint'|'sculpt';
 type GamePage='home'|'modes'|'preferences'|'studio'|'match'|'lobby'|'join';
@@ -41,7 +42,7 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
     for(const [name,value] of [
       ['match-mode',match.mode],['match-capacity',String(match.capacity)],['match-privacy',match.privacy]
     ])form.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!.checked=true;
-    get<HTMLInputElement>('game-match-blind').checked=match.blind;
+    get<HTMLInputElement>('game-match-blind').checked=online ? true : match.blind;
   }
   function readMatch(){
     const data=new FormData(form);
@@ -75,6 +76,7 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
   };
   const go=(hash:string)=>{if(location.hash===hash)render();else location.hash=hash;};
   const enter=(mode:GameMode)=>go(routeFor(mode));
+  const online = mountOnlineLobby(go);
   function render(){
     const next=gameRoute(location.hash),studio=next.page==='studio';
     if(page==='studio'&&!studio)leaveStudio();
@@ -90,10 +92,10 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
     get('game-mode-title').textContent='Elige tu taller';
     get('game-mode-description').textContent='Crea los dos aportes A/B y descubre la obra conjunta.';
     if(next.page==='match')fillMatch();
-    if(next.page==='lobby')renderLobby();
+    if(next.page==='lobby') { if (online) online.showRoom(); else renderLobby(); }
     if(next.page==='join'){
       joinInput.value=next.code??'';
-      showJoinStatus(next.invalidInvite?'La invitación no tiene un código válido. Puedes pegar otra.':next.code?'Invitación reconocida. La sala no se puede verificar hasta conectar el servicio online.':'El servicio de salas todavía no está conectado.',Boolean(next.invalidInvite));
+      showJoinStatus(next.invalidInvite?'La invitación no tiene un código válido. Puedes pegar otra.':online?'':next.code?'Invitación reconocida. La sala no se puede verificar hasta conectar el servicio online.':'El servicio de salas todavía no está conectado.',Boolean(next.invalidInvite));
     }
     // Focus follows screen changes without causing page scroll.
     const current=shell.querySelector<HTMLElement>('.game-page:not([hidden])');
@@ -104,16 +106,17 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
   get('game-join').onclick=()=>go('#unirse');
   get('game-free').onclick=()=>go('#modalidades');
   form.onchange=readMatch;
-  form.onsubmit=e=>{e.preventDefault();readMatch();go('#sala');};
-  get('game-lobby-back').onclick=()=>go('#nueva-partida');
-  get('game-lobby-free').onclick=()=>enter(match.mode);
+  form.onsubmit=e=>{e.preventDefault();readMatch();if (online) online.create(match); else go('#sala');};
+  get('game-lobby-back').onclick=()=>go(online ? '#menu' : '#nueva-partida');
+  get('game-lobby-free').onclick=()=>enter(online?.openWorkshop() ?? match.mode);
   get<HTMLFormElement>('game-join-form').onsubmit=e=>{
     e.preventDefault();const code=parseInvitation(joinInput.value,location.origin);
     if(!code){showJoinStatus('Pega un enlace de Shadowverse o un código de invitación válido.',true);joinInput.focus();return;}
     joinInput.value=code;
+    if (online) { online.join(code, joinStatus); return; }
     showJoinStatus('Formato válido. No se puede verificar si la sala existe hasta conectar el servicio online.');
   };
-  joinInput.oninput=()=>showJoinStatus('El servicio de salas todavía no está conectado.');
+  joinInput.oninput=()=>showJoinStatus(online ? '' : 'El servicio de salas todavía no está conectado.');
   get('game-settings').onclick=()=>go('#ajustes');
   shell.querySelectorAll<HTMLButtonElement>('[data-game-back]').forEach(b=>b.onclick=()=>go('#menu'));
   shell.querySelectorAll<HTMLButtonElement>('[data-game-mode]').forEach(b=>b.onclick=()=>enter(b.dataset.gameMode as GameMode));
