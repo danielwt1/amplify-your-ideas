@@ -22,10 +22,13 @@ async function createSession(name) {
 }
 
 const anonymous = await connectAmplifyLobby(endpoint.href, key);
+await assert.rejects(anonymous.lobby.listPublic(), { code: '42501' });
 await assert.rejects(anonymous.lobby.create('Visitor', 'painting', 2), { code: '42501' });
 const [host, guest, other] = await Promise.all(['Host', 'Guest', 'Other'].map(createSession));
 const { room, inviteCode } = await host.lobby.create('Host', 'painting', 2);
 assert.equal(room.me, 'A');
+assert.ok(!(await other.lobby.listPublic()).some(entry => entry.id === room.id));
+await assert.rejects(other.lobby.joinPublic(room.id, 'Other'), { code: '42501', message: 'room_inaccessible' });
 await assert.rejects(other.lobby.get(room.id), { code: '42501', message: 'room_inaccessible' });
 await assert.rejects(host.lobby.start(room.id), { message: 'room_not_ready' });
 
@@ -56,4 +59,16 @@ await assert.rejects(restored.lobby.join(inviteCode, 'Artist'), { message: 'room
 assert.equal((await restored.lobby.join(rotated, 'Artist')).revision, 1);
 assert.equal((await host.lobby.start(room.id)).phase, 'creating');
 assert.equal((await restored.lobby.get(room.id)).phase, 'creating');
-console.log('Amplify local lobby verified: auth, permissions, concurrent join, reconnection, invite rotation and round start.');
+const openRoom = await host.lobby.createPublic('Host', 'sculpture', 2);
+const publicSummary = (await restored.lobby.listPublic()).find(entry => entry.id === openRoom.id);
+assert.deepEqual(publicSummary, { id: openRoom.id, mode: 'sculpture', capacity: 2, occupied: 1 });
+const publicAttempts = await Promise.allSettled([restored, contenders[1 - winnerIndex]].map(({ lobby }) =>
+  lobby.joinPublic(openRoom.id, 'Artist')));
+assert.equal(publicAttempts.filter(({ status }) => status === 'fulfilled').length, 1);
+const publicLoser = publicAttempts.find(result => result.status === 'rejected');
+assert.equal(publicLoser.reason.message, 'room_full');
+assert.ok(!(await host.lobby.listPublic()).some(entry => entry.id === openRoom.id));
+const publicWinner = [restored, contenders[1 - winnerIndex]][publicAttempts.findIndex(({ status }) => status === 'fulfilled')];
+await publicWinner.lobby.leave(openRoom.id);
+assert.ok((await host.lobby.listPublic()).some(entry => entry.id === openRoom.id && entry.occupied === 1));
+console.log('Amplify local lobby verified: auth, private invitations, public discovery, concurrent joins and reconnection.');

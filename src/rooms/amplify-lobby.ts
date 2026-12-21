@@ -6,6 +6,7 @@ export type LobbyRoom = Readonly<{
   players: readonly Readonly<{slot: Slot; name: string; ready: boolean; hasDraft: boolean}>[];
   previousRounds: readonly number[];
 }>;
+export type PublicRoom = Readonly<{ id: string; mode: Mode; capacity: Capacity; occupied: number }>;
 export type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{
   data: unknown; error: {message: string; code?: string} | null;
 }>;
@@ -22,9 +23,23 @@ const isSlot=(value:unknown):value is Slot=>typeof value==='string' && ['A','B',
 const integer=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
 export const isOnlineInvite=(value:unknown):value is string=>typeof value==='string'&&/^[A-F0-9]{32}$/.test(value);
 
+const isRoomId = (value: unknown): value is string => typeof value === 'string'
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+function decodePublicRooms(value: unknown): PublicRoom[] {
+  if (!Array.isArray(value) || value.length > 50) return invalid();
+  return value.map(raw => {
+    const { id, mode, capacity, occupied } = object(raw);
+    if (!isRoomId(id) || (mode !== 'painting' && mode !== 'sculpture')
+      || (capacity !== 2 && capacity !== 3 && capacity !== 4)
+      || !integer(occupied) || occupied === 0 || occupied >= capacity) return invalid();
+    return { id, mode, capacity, occupied };
+  });
+}
+
 function decodeRoom(value: unknown): LobbyRoom {
   const v=object(value);
-  if(typeof v.id!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.id)
+  if(!isRoomId(v.id)
      ||(v.mode!=='painting'&&v.mode!=='sculpture')||(v.capacity!==2&&v.capacity!==3&&v.capacity!==4)
      ||(v.phase!=='lobby'&&v.phase!=='creating')||!integer(v.revision)||!integer(v.round)
      ||!isSlot(v.me)||typeof v.isHost!=='boolean'||!Array.isArray(v.players)
@@ -53,6 +68,13 @@ export function createLobbyClient(rpc:Rpc) {
       const result=object(await invoke('create_room',{p_name:name,p_mode:mode,p_capacity:capacity}));
       if(!isOnlineInvite(result.inviteCode)) return invalid();
       return {room:decodeRoom(result.room),inviteCode:result.inviteCode};
+    },
+    async createPublic(name: string, mode: Mode, capacity: Capacity) {
+      return decodeRoom(await invoke('create_public_room', {p_name: name, p_mode: mode, p_capacity: capacity}));
+    },
+    async listPublic() { return decodePublicRooms(await invoke('list_public_rooms', {})); },
+    async joinPublic(id: string, name: string) {
+      return decodeRoom(await invoke('join_public_room', {p_room: id, p_name: name}));
     },
     async join(code:string,name:string) {
       const normalized=code.trim().toUpperCase();
