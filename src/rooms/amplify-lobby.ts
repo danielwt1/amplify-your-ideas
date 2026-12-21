@@ -73,6 +73,18 @@ export function createLobbyClient(rpc:Rpc) {
       return decodeRoom(await invoke('create_public_room', {p_name: name, p_mode: mode, p_capacity: capacity}));
     },
     async listPublic() { return decodePublicRooms(await invoke('list_public_rooms', {})); },
+    async listAsVisitor() { return decodePublicRooms(await invoke('guest_list', {})); },
+    async joinAsGuest(where: { id?: string; code?: string }, secret: string, name: string) {
+      return decodeRoom(await invoke('guest_join', {
+        p_room: where.id ?? null, p_code: where.code ?? null, p_secret: secret, p_name: name,
+      }));
+    },
+    async getAsGuest(id: string, secret: string) {
+      return decodeRoom(await invoke('guest_get', {p_room: id, p_secret: secret}));
+    },
+    async leaveAsGuest(id: string, secret: string) {
+      await invoke('guest_leave', {p_room: id, p_secret: secret});
+    },
     async joinPublic(id: string, name: string) {
       return decodeRoom(await invoke('join_public_room', {p_room: id, p_name: name}));
     },

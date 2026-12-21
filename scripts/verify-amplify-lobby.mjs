@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { connectAmplifyLobby } from '../src/rooms/amplify-lobby.ts';
 
@@ -72,3 +72,30 @@ const publicWinner = [restored, contenders[1 - winnerIndex]][publicAttempts.find
 await publicWinner.lobby.leave(openRoom.id);
 assert.ok((await host.lobby.listPublic()).some(entry => entry.id === openRoom.id && entry.occupied === 1));
 console.log('Amplify local lobby verified: auth, private invitations, public discovery, concurrent joins and reconnection.');
+
+const guestSecret = randomBytes(32).toString('hex');
+const wrongSecret = randomBytes(32).toString('hex');
+const privateRoom = await host.lobby.create('Host', 'painting', 2);
+assert.ok(!(await anonymous.lobby.listAsVisitor()).some(entry => entry.id === privateRoom.room.id));
+await assert.rejects(anonymous.lobby.joinAsGuest({ id: privateRoom.room.id }, guestSecret, 'Visitor'), { code: '42501' });
+const joinedGuest = await anonymous.lobby.joinAsGuest({ code: privateRoom.inviteCode }, guestSecret, 'Visitor');
+assert.equal(joinedGuest.me, 'B');
+assert.equal(joinedGuest.isHost, false);
+assert.equal((await anonymous.lobby.joinAsGuest({ code: privateRoom.inviteCode }, guestSecret, 'Changed')).revision, joinedGuest.revision);
+await host.lobby.rotate(privateRoom.room.id);
+assert.equal((await anonymous.lobby.getAsGuest(privateRoom.room.id, guestSecret)).me, 'B');
+await assert.rejects(anonymous.lobby.getAsGuest(privateRoom.room.id, wrongSecret), { code: '42501' });
+await assert.rejects(anonymous.lobby.leaveAsGuest(privateRoom.room.id, wrongSecret), { code: '42501' });
+await anonymous.lobby.leaveAsGuest(privateRoom.room.id, guestSecret);
+await assert.rejects(anonymous.lobby.getAsGuest(privateRoom.room.id, guestSecret), { code: '42501' });
+
+const spontaneous = await host.lobby.createPublic('Host', 'sculpture', 2);
+assert.ok((await anonymous.lobby.listAsVisitor()).some(entry => entry.id === spontaneous.id));
+const arrivals = await Promise.allSettled([
+  anonymous.lobby.joinAsGuest({ id: spontaneous.id }, guestSecret, 'Visitor'),
+  restored.lobby.joinPublic(spontaneous.id, 'Account'),
+]);
+assert.equal(arrivals.filter(({ status }) => status === 'fulfilled').length, 1);
+assert.equal(arrivals.find(({ status }) => status === 'rejected').reason.message, 'room_full');
+assert.ok(!(await anonymous.lobby.listAsVisitor()).some(entry => entry.id === spontaneous.id));
+console.log('Guest lobby verified: no Auth account, private link required, credentials isolated and mixed entry is atomic.');

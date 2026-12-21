@@ -100,6 +100,15 @@
         <label class="game-setting"><span>Modo de alto contraste<small>Refuerza los límites y el texto de los controles.</small></span><input type="checkbox" id="game-high-contrast"></label>
         <button id="game-fullscreen" class="game-back">Pantalla completa</button>
       </div>
+      <dialog id="game-guest" class="game-room-page game-account" aria-labelledby="game-guest-title">
+        <h2 id="game-guest-title">Entrar como invitado</h2>
+        <form id="game-guest-form" class="game-room-form">
+          <label class="game-form-label">Tu apodo<input name="nickname" type="text" maxlength="40" autocomplete="nickname" required></label>
+          <button class="game-room-primary" type="submit">Entrar sin cuenta</button>
+          <button id="game-guest-account" class="game-room-secondary" type="button">Usar mi cuenta</button>
+          <button id="game-guest-cancel" class="game-back" type="button">Cancelar</button>
+        </form>
+      </dialog>
       <dialog id="game-account" class="game-room-page game-account" aria-labelledby="game-account-title">
         <h2 id="game-account-title">Tu cuenta de Shadowverse</h2>
         <form id="game-account-form" class="game-room-form">
