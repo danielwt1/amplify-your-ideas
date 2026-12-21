@@ -32,3 +32,10 @@ La aplicación es un taller artístico cooperativo, no un dashboard. El jugador 
 - Las opciones funcionan con teclado, se guardan y los editores ocultos no capturan sus atajos.
 - El menú cabe en escritorio y permite desplazamiento sin corte horizontal en móviles pequeños.
 - Probar en escritorio y móvil, registrar capturas/medidas; npm test y npm run build sin errores. Las pruebas del motor recorren enlaces directos.
+
+## Pintura: cámara sobre mesa artística
+
+- Una escena cenital de mesa realista, marco del papel y sombras propias del ambiente. El fondo se aproxima al acercar y tiene luz ambiental viva, sin movimiento sobre el papel o el HUD. La opción Movimiento reducido desactiva la animación; Alto contraste atenúa el fondo.
+- Cámara de 50–300%: por debajo de 100% se ve el papel completo alejándose; por encima se inspecciona el área de dibujo ampliada. Rueda sobre papel/mesa, botones y gesto táctil existente. Los píxeles, coordenadas de trazo, capas y borradores permanecen independientes de la vista.
+- Dentro del taller solo aparece el nombre de la modalidad, sin pestañas de cambio de modo. Para cambiar se vuelve al menú. Los enlaces directos siguen disponibles para QA y recuperación.
+- El fondo es WebP original con capas CSS, no un mundo 3D navegable. Mantener el motor 2D y reserva de GPU para Escultura.

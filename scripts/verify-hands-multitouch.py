@@ -6,7 +6,7 @@ with sync_playwright() as w:
  b=w.chromium.launch(executable_path=os.environ.get('SCULPT_BROWSER'),args=['--no-sandbox','--no-proxy-server','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
  m=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
  errors=[];m.on('pageerror',lambda e:errors.append(str(e)))
- m.goto(URL + "#taller/pintura");m.locator('#sculpt-tab').tap();m.locator('[data-shape=cube]').tap();m.locator('#front-view').tap();m.locator('#viewer canvas').scroll_into_view_if_needed();m.wait_for_timeout(400)
+ m.goto(URL + "#taller/pintura");m.evaluate("location.hash='#taller/escultura'");m.locator("#viewer canvas").wait_for();m.locator('[data-shape=cube]').tap();m.locator('#front-view').tap();m.locator('#viewer canvas').scroll_into_view_if_needed();m.wait_for_timeout(400)
  assert m.locator('#hand-multi-hint').is_visible()
  m.locator('#hand-radius').evaluate("el=>{el.value='1.15';el.dispatchEvent(new Event('input',{bubbles:true}))}")
  r=m.locator('#viewer canvas').bounding_box(); print('mobile viewport',r,flush=True)
@@ -39,7 +39,7 @@ with sync_playwright() as w:
  m.locator('#front-view').tap();m.locator('#viewer canvas').scroll_into_view_if_needed();m.wait_for_timeout(300)
  print('reversal, cancel, progressive contact and navigation passed',flush=True)
  assert not errors,errors
- p=b.new_page(viewport={'width':1440,'height':980});p.goto(URL + "#taller/pintura");p.locator('#sculpt-tab').click();p.locator('[data-shape=cylinder]').click();p.locator('#front-view').click();p.wait_for_timeout(300)
+ p=b.new_page(viewport={'width':1440,'height':980});p.goto(URL + "#taller/pintura");p.evaluate("location.hash='#taller/escultura'");p.locator("#viewer canvas").wait_for();p.locator('[data-shape=cylinder]').click();p.locator('#front-view').click();p.wait_for_timeout(300)
  r=p.locator('#viewer canvas').bounding_box();x=r['x']+r['width']*.5;y=r['y']+r['height']*.43
  c=p.context.new_cdp_session(p);snap=lambda:p.evaluate("localStorage.getItem('shadowverse-sculptor-A-v1')");before=snap()
  def pen(force,up_force):

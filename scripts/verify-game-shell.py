@@ -26,7 +26,7 @@ with sync_playwright() as w:
     page.locator('#game-menu-button').click();page.locator('#game-continue').click()
     canvas.wait_for()
     assert page.evaluate(f'localStorage.getItem("{key}")')==original
-    page.locator('#sculpt-tab').click()
+    page.locator('#game-menu-button').click();page.locator('#game-new').click();page.locator('[data-game-mode=sculpt]').click()
     page.locator('#viewer canvas').wait_for()
     page.wait_for_function("!document.querySelector('#sculpt').inert")
     page.locator('[data-shape=cylinder]').click()

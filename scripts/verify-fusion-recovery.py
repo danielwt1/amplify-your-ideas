@@ -27,7 +27,7 @@ with sync_playwright() as p:
         for owner,value in [("A",a),("B",b)]:
             page.evaluate("([k,v])=>localStorage.setItem(k,v)",[f"shadowverse-sculptor-{owner}-v1",value])
         page.reload()
-        helpers.click(page,"#sculpt-tab")
+        page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
         helpers.click(page,"#combine")
         expect(page.locator("#fusion-recovery")).to_be_visible(timeout=30000)
         expect(page.locator("#fusion-recovery-reason")).to_contain_text("puente demasiado largo")
@@ -46,7 +46,7 @@ with sync_playwright() as p:
         saved=json.loads(a);saved["pieces"][1]["position"][0]=2.15
         page.evaluate("v=>localStorage.setItem('shadowverse-sculptor-A-v1',JSON.stringify(v))",saved)
         page.reload()
-        helpers.click(page,"#sculpt-tab")
+        page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
         helpers.click(page,"#combine")
         helpers.reveal(page,"#sculpt-fusion-mode").select_option("hybrid")
         expect(page.locator("#assembly-stl")).to_be_enabled(timeout=30000)

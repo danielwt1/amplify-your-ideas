@@ -18,7 +18,7 @@ with sync_playwright() as p:
     for author in ["A","B"]:
         page.evaluate("([k,v])=>localStorage.setItem(k,v)",[f"shadowverse-sculptor-{author}-v1",(fixture/f"sculptor-{author.lower()}.json").read_text()])
     page.reload()
-    page.locator("#sculpt-tab").click()
+    page.evaluate("location.hash='#taller/escultura'");page.locator("#viewer canvas").wait_for()
     page.locator("#combine").click()
     page.locator("#sculpt-fusion-mode").select_option("organic")
     page.locator("#assembly-height").fill(str(report["heightMm"]))
