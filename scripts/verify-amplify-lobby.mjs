@@ -99,3 +99,33 @@ assert.equal(arrivals.filter(({ status }) => status === 'fulfilled').length, 1);
 assert.equal(arrivals.find(({ status }) => status === 'rejected').reason.message, 'room_full');
 assert.ok(!(await anonymous.lobby.listAsVisitor()).some(entry => entry.id === spontaneous.id));
 console.log('Guest lobby verified: no Auth account, private link required, credentials isolated and mixed entry is atomic.');
+
+const guestHostId = randomUUID();
+const guestHostSecret = randomBytes(32).toString('hex');
+const hosting = await anonymous.lobby.createAsGuest(guestHostId, guestHostSecret, 'Guest host', 'painting', 2, 'private');
+assert.equal(hosting.room.isHost, true);
+assert.equal(hosting.room.me, 'A');
+assert.equal(hosting.room.id, guestHostId);
+assert.ok(!(await anonymous.lobby.listAsVisitor()).some(entry => entry.id === guestHostId));
+const retried = await anonymous.lobby.createAsGuest(guestHostId, guestHostSecret, 'Guest host', 'painting', 2, 'private');
+assert.equal(retried.room.id, guestHostId);
+assert.equal(retried.room.players.length, 1);
+await assert.rejects(anonymous.lobby.createAsGuest(guestHostId, wrongSecret, 'Stranger', 'painting', 2, 'private'), {code: '42501'});
+await assert.rejects(anonymous.lobby.rotateAsGuest(guestHostId, wrongSecret), {code: '42501'});
+await assert.rejects(anonymous.lobby.leaveAsGuest(guestHostId, guestHostSecret), {code: '42501'});
+const invitation = await anonymous.lobby.rotateAsGuest(guestHostId, guestHostSecret);
+assert.ok(invitation !== retried.inviteCode);
+await assert.rejects(anonymous.lobby.joinAsGuest({ code: retried.inviteCode }, guestSecret, 'Guest'), {code: '42501'});
+assert.equal((await anonymous.lobby.joinAsGuest({ code: invitation }, guestSecret, 'Guest')).me, 'B');
+await assert.rejects(anonymous.lobby.rotateAsGuest(guestHostId, guestSecret), {code: '42501'});
+assert.equal((await anonymous.lobby.getAsGuest(guestHostId, guestHostSecret)).players.length, 2);
+
+const publicHosted = await anonymous.lobby.createAsGuest(randomUUID(), guestHostSecret, 'Guest host', 'sculpture', 3, 'public');
+assert.equal(publicHosted.inviteCode, undefined);
+assert.ok((await anonymous.lobby.listAsVisitor()).some(entry => entry.id === publicHosted.room.id));
+assert.equal((await anonymous.lobby.joinAsGuest({ id: publicHosted.room.id }, guestSecret, 'Guest')).me, 'B');
+for (let i = 0; i < 8; i++) {
+  await anonymous.lobby.createAsGuest(randomUUID(), guestHostSecret, 'Guest host', 'painting', 2, 'private');
+}
+await assert.rejects(anonymous.lobby.createAsGuest(randomUUID(), guestHostSecret, 'Guest host', 'painting', 2, 'private'), {message: 'room_creation_limit'});
+console.log('Guest hosting verified: both room types, host recovery, rotation, idempotent creation and quota.');

@@ -79,6 +79,19 @@ export function createLobbyClient(rpc:Rpc) {
         p_room: where.id ?? null, p_code: where.code ?? null, p_secret: secret, p_name: name,
       }));
     },
+    async createAsGuest(id: string, secret: string, name: string, mode: Mode, capacity: Capacity, privacy: 'public' | 'private') {
+      const result = object(await invoke('guest_create', {
+        p_room: id, p_secret: secret, p_name: name, p_mode: mode, p_capacity: capacity, p_privacy: privacy,
+      }));
+      const token = result.inviteCode;
+      if (token !== null && !isOnlineInvite(token)) return invalid();
+      return { room: decodeRoom(result.room), inviteCode: token ?? undefined };
+    },
+    async rotateAsGuest(id: string, secret: string) {
+      const token = await invoke('guest_rotate', {p_room: id, p_secret: secret});
+      if (!isOnlineInvite(token)) return invalid();
+      return token;
+    },
     async getAsGuest(id: string, secret: string) {
       return decodeRoom(await invoke('guest_get', {p_room: id, p_secret: secret}));
     },
