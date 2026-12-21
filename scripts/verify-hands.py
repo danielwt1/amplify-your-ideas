@@ -5,7 +5,7 @@ with sync_playwright() as w:
  b=w.chromium.launch(executable_path=os.environ.get('SCULPT_BROWSER'),args=['--no-sandbox','--no-proxy-server','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
  p=b.new_page(viewport={'width':1440,'height':980},accept_downloads=True);p.set_default_timeout(10000)
  errors=[];p.on('pageerror',lambda e:errors.append(e.stack))
- p.goto(os.environ.get('SCULPT_URL','http://127.0.0.1:4196'));p.locator('#sculpt-tab').click();p.locator('[data-shape=cylinder]').click()
+ p.goto(os.environ.get('SCULPT_URL','http://127.0.0.1:4196') + "#taller/pintura");p.locator('#sculpt-tab').click();p.locator('[data-shape=cylinder]').click()
  v=p.locator('#viewer canvas');v.wait_for();p.locator('#front-view').click();p.wait_for_timeout(450)
  assert p.locator('#sculpt-hands').get_attribute('aria-pressed')=='true'
  assert p.locator('#sculpt-precision').get_attribute('open') is None
@@ -32,7 +32,7 @@ with sync_playwright() as w:
  with p.expect_download() as download:p.locator('#export-selection-stl').click()
  data=Path(download.value.path()).read_bytes();triangles=struct.unpack_from('<I',data,80)[0];assert len(data)==84+50*triangles;print('STL',triangles,hashlib.sha256(data).hexdigest()[:12],flush=True)
  print('errors',errors,flush=True);assert not errors
- m=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);m.goto(os.environ.get('SCULPT_URL','http://127.0.0.1:4196'));m.locator('#sculpt-tab').tap();m.locator('[data-shape=sphere]').tap();m.locator('#front-view').tap();m.locator('#viewer canvas').scroll_into_view_if_needed();m.wait_for_timeout(400);r=m.locator('#viewer canvas').bounding_box();print('mobile',r,flush=True)
+ m=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);m.goto(os.environ.get('SCULPT_URL','http://127.0.0.1:4196') + "#taller/pintura");m.locator('#sculpt-tab').tap();m.locator('[data-shape=sphere]').tap();m.locator('#front-view').tap();m.locator('#viewer canvas').scroll_into_view_if_needed();m.wait_for_timeout(400);r=m.locator('#viewer canvas').bounding_box();print('mobile',r,flush=True)
  cdp=m.context.new_cdp_session(m)
  def touch(type,pts):cdp.send('Input.dispatchTouchEvent',{'type':type,'touchPoints':[{'x':x,'y':y,'id':i} for i,(x,y) in enumerate(pts)]})
  x=r['x']+r['width']*.5;y=r['y']+r['height']*.5

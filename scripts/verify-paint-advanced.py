@@ -16,7 +16,7 @@ def select(p,q,v):p.locator(q).select_option(v)
 def change(p,q,v):
     p.locator(q).evaluate('(e,v)=>{e.value=v;e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));}',str(v))
 def run(p):
-    p.goto(os.getenv('SCULPT_URL','http://127.0.0.1:4196/'))
+    p.goto(os.getenv('SCULPT_URL','http://127.0.0.1:4196/') + "#taller/pintura")
     change(p,'#width',35);tap(p,.25,.25)
     original=image(p);p.locator('[data-paint-tool=clone]').click();tap(p,.25,.25)
     assert image(p)==original

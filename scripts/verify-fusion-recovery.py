@@ -23,7 +23,7 @@ with sync_playwright() as p:
         page=browser.new_page(viewport={"width":width,"height":height},has_touch=width<500,is_mobile=width<500)
         errors=[]
         page.on("pageerror",lambda error: errors.append(str(error)))
-        page.goto(helpers.ORIGIN)
+        page.goto(helpers.ORIGIN + "#taller/pintura")
         for owner,value in [("A",a),("B",b)]:
             page.evaluate("([k,v])=>localStorage.setItem(k,v)",[f"shadowverse-sculptor-{owner}-v1",value])
         page.reload()

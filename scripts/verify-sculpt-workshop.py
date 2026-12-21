@@ -149,7 +149,7 @@ def screenshot(page, name):
 
 
 def regression(page, mobile=False):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, ".project-menu summary")
     click(page, "#example")
     click(page, "#join")
@@ -223,7 +223,7 @@ def regression(page, mobile=False):
 
 
 def artistic_composition(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, ".project-menu summary")
     click(page, "#example")
     click(page, "#join")
@@ -286,7 +286,7 @@ def artistic_composition(page):
 
 
 def selection_groups(page, mobile=False):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, "#sculpt-tab")
     click(page, '[data-shape="sphere"]')
     reveal(page, "#pose-x").fill("-1.5")
@@ -373,7 +373,7 @@ def selection_groups(page, mobile=False):
 
 
 def ring_base(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, "#sculpt-tab")
     reveal(page, "#base-size-x").fill("2")
     reveal(page, "#base-size-y").fill(".8")
@@ -399,7 +399,7 @@ def ring_base(page):
 
 
 def advanced(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, "#sculpt-tab")
     expect(page.locator(CANVAS)).to_be_visible()
     click(page, "#free-clay")
@@ -548,7 +548,7 @@ def advanced(page):
 
 
 def quick_tools(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, "#sculpt-tab")
     click(page, "#free-clay")
     click(page, "#front-view")
@@ -607,7 +607,7 @@ def quick_tools(page):
 
 
 def mobile_workshop(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, "#sculpt-tab")
     click(page, "#free-clay")
     assert len(pieces(page)) == 1
@@ -639,7 +639,7 @@ def mobile_workshop(page):
 
 
 def provenance(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, ".project-menu summary")
     click(page, "#example")
     click(page, "#join")
@@ -727,7 +727,7 @@ def provenance(page):
 
 
 def recognizable_fusion(page):
-    page.goto(ORIGIN)
+    page.goto(ORIGIN + "#taller/pintura")
     click(page, "#sculpt-tab")
     def base(shape, dimensions):
         for axis, value in zip("xyz", dimensions):

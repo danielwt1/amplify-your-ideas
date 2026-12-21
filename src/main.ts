@@ -1,4 +1,6 @@
 import './style.css';
+import './game-shell.css';
+import {mountGameShell,type GameMode} from './game-shell.ts';
 import type { Mask } from './geometry.ts';
 import { mountCurve } from './paint-curve.ts';
 import { mountPaintSelection } from './paint-selection.ts';
@@ -466,15 +468,24 @@ function showMode(sculpting: boolean) {
   paintTab.setAttribute('aria-pressed', String(!sculpting));
   sculptTab.setAttribute('aria-pressed', String(sculpting));
 }
-paintTab.onclick = () => showMode(false);
 let workshop: Promise<unknown> | undefined;
-sculptTab.onclick = () => {
-  showMode(true);
-  workshop ??= import('./workshop.ts').then(module => module.startWorkshop()).catch(() => {
-    element('sculpt-status').textContent = 'No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
-    workshop = undefined;
-  });
-};
+function openStudio(mode:GameMode) {
+  const sculpting=mode==='sculpt';
+  if(sculpting&&!paint.hidden&&draftTimer!==undefined)savePaintingDraft();
+  showMode(sculpting);
+  if(sculpting&&!workshop){
+    // Do not allow clicks on the unbound controls during the lazy import.
+    sculpt.inert=true;
+    sculpt.setAttribute('aria-busy','true');
+    workshop=import('./workshop.ts').then(module=>module.startWorkshop()).catch(()=>{
+      element('sculpt-status').textContent='No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
+      workshop=undefined;
+    }).finally(()=>{sculpt.inert=false;sculpt.removeAttribute('aria-busy');});
+  }
+}
+let gameShell:ReturnType<typeof mountGameShell>;
+paintTab.onclick = () => gameShell.enter('paint');
+sculptTab.onclick = () => gameShell.enter('sculpt');
 
 function compositionJob(a:ImageData,b:ImageData):CompositionJob {
   return {a:a.data,b:b.data,width:a.width,height:a.height,creative:paintFusionMode.value==='creative',balance:balance.valueAsNumber/100,blend:blend.value as CompositionJob['blend'],smooth:smoothPaint.checked};
@@ -705,3 +716,6 @@ layerOpacity.oninput=()=>{element('paint-layer-opacity-value').textContent=layer
 layerOpacity.onchange=()=>withLayer((p,id)=>p.changeLayer(id,{opacity:layerOpacity.valueAsNumber/100}));
 selectTool(paintTool); syncPaintValues(); renderPalette(); renderLayers();
 
+
+// Mount after the existing draft restoration and control bindings.
+gameShell=mountGameShell({openStudio,leaveStudio:()=>{stopTemporaryPan();closeQuick();closeShapes();closeProject();hidePaintCursor();if(!paint.hidden&&draftTimer!==undefined)savePaintingDraft();}});

@@ -18,6 +18,8 @@ Conservar los SVG propios, los ajustes que ya filtra `selectTool`, el historial 
 
 ## Dirección visual
 
+El menú y el flujo de juego se definen en [GAME-DESIGN.md](GAME-DESIGN.md). La escena decorativa se limita al menú; durante la creación rigen las prioridades de superficie útil y herramientas contextuales de esta guía.
+
 Tomar de [Illustrator](https://helpx.adobe.com/illustrator/desktop/get-started/learn-the-basics/select-and-use-tools-in-the-toolbar.html) la agrupación de herramientas por función y de [Photoshop web](https://helpx.adobe.com/photoshop/web/get-set-up/learn-the-basics/workspace-overview.html) las acciones contextuales junto a la obra. Dibujar iconos propios. Reservar la personalidad de Shadowverse para el papel, los colores de cada autor y el encuentro de sus marcas al revelar.
 
 - Una mesa continua de grafito, un papel cálido, una línea fina donde cambia la superficie. Sin tarjetas por sección, fondos decorativos, marcos anidados ni gradientes en botones.

@@ -6,9 +6,41 @@
   <meta name="theme-color" content="#202225">
   <title>Shadowverse</title>
 </head>
-<body class="studio-shell">
+<body class="studio-shell" data-game-screen="menu">
+  <section id="game-shell" class="game-shell" aria-label="Menú de Shadowverse">
+    <div class="game-atmosphere" aria-hidden="true"></div>
+    <div class="game-content">
+      <div class="game-brand"><span class="game-mark" aria-hidden="true"></span><span>Shadowverse</span></div>
+      <div id="game-home" class="game-page">
+        <h1>Crea. Comparte.<br>Descubre.</h1>
+        <nav class="game-menu" aria-label="Menú principal">
+          <button id="game-continue" hidden><span>Continuar</span><small id="game-last-label"></small></button>
+          <button id="game-new"><span>Partida local</span><small>Crear con dos aportes A/B</small></button>
+          <button id="game-settings"><span>Ajustes</span></button>
+        </nav>
+      </div>
+      <div id="game-modes" class="game-page" hidden>
+        <button class="game-back" data-game-back>← Volver</button>
+        <h1 id="game-mode-title">Elige tu taller</h1>
+        <p id="game-mode-description">Cada modalidad tiene sus propias herramientas.</p>
+        <div class="game-mode-options">
+          <button data-game-mode="paint" class="game-mode-card"><span class="game-mode-art paint-mode-art" aria-hidden="true"></span><span><strong>Pintura</strong><small>Colores, pinceles y formas</small></span><span aria-hidden="true">›</span></button>
+          <button data-game-mode="sculpt" class="game-mode-card"><span class="game-mode-art sculpt-mode-art" aria-hidden="true"></span><span><strong>Escultura</strong><small>Arcilla, manos y volumen</small></span><span aria-hidden="true">›</span></button>
+        </div>
+        <p class="game-note">Taller local · Tus borradores se conservan.</p>
+      </div>
+      <div id="game-preferences" class="game-page" hidden>
+        <button class="game-back" data-game-back>← Volver</button>
+        <h1>Ajustes</h1>
+        <label class="game-setting"><span>Movimiento reducido<small>Desactiva transiciones de la interfaz.</small></span><input type="checkbox" id="game-reduce-motion"></label>
+        <label class="game-setting"><span>Modo de alto contraste<small>Refuerza los límites y el texto de los controles.</small></span><input type="checkbox" id="game-high-contrast"></label>
+        <button id="game-fullscreen" class="game-back">Pantalla completa</button>
+      </div>
+      <footer class="game-footer"><span id="game-local">Modo local</span><span>↑ ↓ Seleccionar · Enter Confirmar</span></footer>
+    </div>
+  </section>
   <header class="masthead">
-    <a class="brand" href="./"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</a>
+    <button type="button" id="game-menu-button" class="game-menu-button" title="Volver al menú" aria-label="Volver al menú">☰ <span>Menú</span></button><span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</span>
     <nav aria-label="Modo del taller">
       <button id="paint-tab" aria-pressed="true"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m14 6 5-4 3 3-4 5m-4-4 4 4-8 8-4-4 8-8ZM6 14c-3 0-5 2-4 6 4 1 6-1 6-4"/></svg>Pintura</button>
       <button id="sculpt-tab" aria-pressed="false"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm-9 5 9 5 9-5m-9 5v10"/></svg>Escultura</button>

@@ -19,7 +19,7 @@ def click(p,selector):
             if s.is_visible():s.click()
     node.click()
 def run(p):
-    p.goto(os.getenv('SCULPT_URL','http://127.0.0.1:4196/'))
+    p.goto(os.getenv('SCULPT_URL','http://127.0.0.1:4196/') + "#taller/pintura")
     click(p,'#sculpt-tab');click(p,'[data-shape=cylinder]');click(p,'#work-b');click(p,'[data-shape=cone]');click(p,'#combine')
     expect(p.locator('#assembly-stl')).to_be_enabled(timeout=30000)
     before=stl(p)

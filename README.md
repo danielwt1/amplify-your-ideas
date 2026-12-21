@@ -13,6 +13,7 @@ Repositorio de trabajo para el hackathon [AWS Amplify Your Ideas](https://builde
 ## Documentación
 
 - [Visión del producto y alcance de Shadowverse](docs/PRODUCT-VISION.md)
+- [Dirección de diseño del juego](docs/GAME-DESIGN.md)
 - [Especificación funcional y técnica](docs/SPEC.md)
 - [Instalación y uso de la skill de Amplify](docs/AMPLIFY.md)
 - [Requisitos, checklist y plantillas de entrega](docs/SUBMISSION.md)
@@ -30,6 +31,8 @@ npm run build
 ```
 
 ## Probar el taller
+
+La entrada muestra el menú artístico. Elige **Partida local**, Pintura o Escultura; **Continuar** abre la última modalidad. Los borradores A/B siguen en el navegador. También puedes abrir directamente `/#taller/pintura` o `/#taller/escultura`.
 
 - **Pintura**. Dibuja A y B con pinceles duro y suave, lápiz, marcador, borrador, líneas, rectángulos, elipses, triángulos, bote de pintura y cuentagotas. Ajusta grosor, opacidad, suavizado y tolerancia; guarda colores recientes. Usa Capas para añadir hasta 12 capas por autor, renombrarlas, bloquearlas, ocultarlas, cambiar su opacidad u orden. Seleccionar (V) permite mover, escalar, girar, duplicar y copiar/pegar una región de la capa activa; confirma o cancela antes de cambiar la obra. El historial por autor se recupera tras recargar, dentro del límite de almacenamiento. El zoom y Desplazar (H) solo cambian la vista. Pulsa **Mezclar pinturas** para obtener un solo lienzo; Componer y mezclar centra y ajusta las obras para mezclar colores, o puedes conservar posiciones originales. Puedes suavizar el contorno y abrir el relieve 3D. El navegador guarda los dos lienzos editables.
 - **Escultura**. Abre **Escultor A** o **Escultor B**, añade figuras (esfera, cubo, cilindro, cono y toroide) con dimensiones configurables o una base de arcilla libre. Usa Seleccionar (V), Varias (toca para sumar/quitar o usa Mayús/Ctrl/Cmd al pulsar), Todas (Ctrl/Cmd+A) y Esc para limpiar. Agrupa (Ctrl/Cmd+G) y desagrupa (Ctrl/Cmd+Mayús+G) sin fusionar geometría; los conjuntos se mueven, giran, escalan uniformemente y se copian o duplican con datos independientes. Selecciona piezas y usa los controles de transformación, los seis pinceles (añadir, tallar, alisar, estirar, pellizcar, aplanar), radio, intensidad, caída y simetría. Corta por planos locales, duplica o agrupa piezas y monta mediante unión, resta o intersección con vista previa. Cada taller mantiene sus propias piezas. Guarda componentes editables o exporta una selección conectada y válida a STL. Acerca o aleja con la rueda o los botones sin modificar la arcilla. Clic derecho breve o Q abre las herramientas rápidas; arrastra con el botón derecho para orbitar. Pulsa 1–6 para cambiar de pincel, G/R/S para mover/girar/escalar, N para navegar o F para centrar. Mantén Espacio con el visor enfocado para navegar temporalmente.

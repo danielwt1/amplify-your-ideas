@@ -1,0 +1,64 @@
+/* Presentation-only game interface. Canvas pixels and geometry are untouched. */
+:root {
+  --game-charcoal:#191e1c;--game-forest:#343d36;--game-clay:#b87958;
+  --game-sand:#d5b88d;--game-paper:#f3ede1;--game-jade:#86bba8;
+  --game-motion:180ms;--game-serif:Georgia,'Times New Roman',serif;
+}
+body[data-game-screen=menu]{margin:0;overflow:hidden;background:#141713}
+body[data-game-screen=menu]>.masthead,body[data-game-screen=menu]>main,
+.game-shell[hidden],.game-page[hidden],.game-menu button[hidden],.game-shell button[hidden]{display:none!important}
+.game-shell{
+  position:relative;min-height:100dvh;height:100dvh;overflow:auto;
+  color:var(--game-paper);background:#181b18;
+  font-family:system-ui,sans-serif;isolation:isolate;
+}
+.game-atmosphere{position:fixed;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(12,15,12,.95) 0%,rgba(12,15,12,.75) 27%,rgba(12,15,12,.24) 59%,rgba(12,15,12,.06)),url('/artisan-studio.webp') center right/cover no-repeat}
+.game-content{display:flex;flex-direction:column;min-height:100%;width:min(680px,100%);padding:clamp(28px,6vw,90px);box-sizing:border-box}
+.game-brand{display:flex;align-items:center;gap:15px;font:400 clamp(22px,3.4vw,38px)/1 var(--game-serif);letter-spacing:.15em;text-transform:uppercase;color:var(--game-paper);margin-bottom:clamp(32px,7vh,78px)}
+.game-mark{position:relative;width:50px;height:40px;flex:none}
+.game-mark:before,.game-mark:after{content:'';position:absolute;width:32px;height:32px;border:1px solid var(--game-sand);border-radius:50%;top:2px}
+.game-mark:after{left:17px;top:7px}
+.game-page{animation:game-enter var(--game-motion) ease-out;max-width:480px}
+.game-page h1{font:400 clamp(29px,4.3vw,55px)/1.12 var(--game-serif);margin:0 0 24px;letter-spacing:-.025em;color:#f4e6d1}
+.game-page p{color:#d4cbbf;line-height:1.55;font-size:15px;margin:0 0 23px}
+.game-menu{display:grid;gap:3px;max-width:390px}
+.game-shell button{font-family:inherit;cursor:pointer;color:var(--game-paper);background:transparent;border-radius:0;border:0;box-shadow:none;font-size:16px}
+.game-menu button{position:relative;text-align:left;display:grid;gap:3px;padding:13px 16px 13px 0;border-bottom:1px solid #bda78427;min-height:57px;transition:color var(--game-motion),transform var(--game-motion),border-color var(--game-motion)}
+.game-menu button>span{font:400 clamp(22px,2.9vw,34px)/1.1 var(--game-serif)}
+.game-menu small,.game-mode-card small,.game-setting small{display:block;color:#c8bdae;font-size:13px;font-weight:400;line-height:1.4}
+.game-shell button:hover,.game-shell button:focus-visible{color:#f3d2a0;background:transparent}
+.game-menu button:hover,.game-menu button:focus-visible{border-color:var(--game-sand);transform:translateX(5px)}
+.game-shell :focus-visible{outline:2px solid var(--game-sand);outline-offset:5px}
+.game-footer{margin-top:auto;padding-top:40px;display:flex;flex-wrap:wrap;gap:12px 24px;color:#c2b6a5;font-size:12px}
+.game-back{padding:9px 0!important;margin-bottom:16px;text-align:left;color:#e4d0b2!important;min-height:40px}
+.game-mode-options{display:flex;flex-direction:column;gap:12px}
+.game-mode-card{display:grid!important;grid-template-columns:78px 1fr auto;gap:16px;align-items:center;text-align:left;padding:10px!important;border:1px solid #d5b88d66!important;background:#171e19cf!important;border-radius:6px!important;min-height:96px;transition:border-color var(--game-motion),background var(--game-motion)}
+.game-mode-card:hover,.game-mode-card:focus-visible{background:#2f3930e8!important;border-color:var(--game-sand)!important}
+.game-mode-card strong{display:block;font:400 25px/1.2 var(--game-serif);margin-bottom:4px}
+.game-mode-art{height:72px;position:relative;border-radius:3px;overflow:hidden;background:#392e27}
+.paint-mode-art{background:linear-gradient(145deg,#a67d4d 0 23%,#c3bba2 24% 32%,#2e4a45 33% 49%,#c95e35 50% 63%,#523e34 64% 79%,#e6cba1 80%);box-shadow:inset 0 0 15px #201a1555}
+.sculpt-mode-art{background:#333c34}
+.sculpt-mode-art:before{content:'';position:absolute;left:23%;top:9%;width:54%;height:72%;border-radius:45% 38% 48% 40%;background:radial-gradient(ellipse at 24% 20%,#dfab81,#b67955 47%,#604134 95%);transform:rotate(-13deg);box-shadow:8px 8px 10px #1415156b}
+.sculpt-mode-art:after{content:'';position:absolute;bottom:7px;left:15%;width:70%;height:8px;background:#71634f;border-radius:50%}
+.game-note{margin-top:18px!important;font-size:13px!important}
+.game-setting{display:flex;justify-content:space-between;align-items:center;gap:18px;min-height:64px;border-bottom:1px solid #bda78444;padding:12px 0}
+.game-setting input{width:22px;height:22px;accent-color:var(--game-sand)}
+.game-setting small{margin-top:5px}
+.game-reduced-motion{--game-motion:0ms}.game-reduced-motion *{animation-duration:0ms!important;transition-duration:0ms!important}
+.game-high-contrast .game-atmosphere{background-color:#10130f;background-blend-mode:multiply}
+.game-high-contrast .game-shell button,.game-high-contrast .game-shell label{border-color:#f2dec0!important}
+@keyframes game-enter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){:root{--game-motion:0ms}}
+@media(max-width:680px){.game-content{padding:32px 24px max(24px,env(safe-area-inset-bottom))}.game-brand{letter-spacing:.09em;margin-bottom:48px}.game-atmosphere{background-position:center,64% center}.game-menu button{min-height:61px}.game-footer{padding-top:24px}.game-footer span:last-child{display:none}.game-page h1{font-size:38px}}
+/* More coherent workshop palette; object/material colors stay independent. */
+body.studio-shell[data-game-screen=studio]{--desk:#202520;--surface:#292f2a;--hover:#3d453d;--rule:#444d44;--text:#f3ede1;--secondary:#c7c8bc;--action:#b9d3bf;--on-action:#1b3021;--selected:#364a3c;--focus-ring:#e5c896}
+.game-menu-button{white-space:nowrap;min-width:68px}.masthead .game-menu-button{color:var(--game-sand)}
+@media(max-width:760px){.masthead .game-menu-button{min-width:42px}.game-menu-button span{display:none}}
+.game-menu button{justify-content:start;justify-items:start;width:100%;padding-left:12px}
+.game-mode-card{justify-content:stretch}
+.game-menu button:focus-visible{outline-offset:1px}
+.game-high-contrast .game-atmosphere{filter:brightness(.65)}
+
+@media(max-width:680px){
+  .game-atmosphere{background-image:linear-gradient(180deg,rgba(10,14,11,.84),rgba(10,14,11,.72) 43%,rgba(10,14,11,.18) 80%),url('/artisan-studio.webp')}
+}

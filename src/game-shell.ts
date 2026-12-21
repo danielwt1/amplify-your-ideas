@@ -1,0 +1,78 @@
+export type GameMode='paint'|'sculpt';
+type GamePage='home'|'modes'|'preferences'|'studio';
+export type GameRoute={page:GamePage;mode?:GameMode};
+const key='shadowverse-game-v1';
+export function gameRoute(hash:string):GameRoute {
+  if(hash==='#taller/pintura')return {page:'studio',mode:'paint'};
+  if(hash==='#taller/escultura')return {page:'studio',mode:'sculpt'};
+  if(hash==='#modalidades')return {page:'modes'};
+  if(hash==='#ajustes')return {page:'preferences'};
+  return {page:'home'};
+}
+const routeFor=(mode:GameMode)=>mode==='paint'?'#taller/pintura':'#taller/escultura';
+type GamePreferences={last?:GameMode;motion?:boolean;contrast?:boolean};
+function read():GamePreferences {
+  try {const p=JSON.parse(localStorage.getItem(key)??'{}');return {
+    last:p.last==='paint'||p.last==='sculpt'?p.last:undefined,
+    motion:p.motion===true,contrast:p.contrast===true,
+  };}catch{return {};}
+}
+export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMode)=>void;leaveStudio:()=>void}){
+  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
+  const shell=get('game-shell'),header=document.querySelector<HTMLElement>('.masthead')!,main=document.querySelector<HTMLElement>('main')!;
+  const prefs=read();
+  // Old local drafts exist independently of menu preferences. No new session
+  // wipes them, and a returning user can resume without creating a fake room.
+  if(!prefs.last){try{if(localStorage.getItem('shadowverse-sculptor-A-v1')||localStorage.getItem('shadowverse-sculptor-B-v1'))prefs.last='sculpt';else if(localStorage.getItem('shadowverse-painting-draft-v1'))prefs.last='paint';}catch{}}
+  let page:GamePage='home';
+  const save=()=>{try{localStorage.setItem(key,JSON.stringify(prefs));}catch{}};
+  const applyPreferences=()=>{
+    document.body.classList.toggle('game-reduced-motion',Boolean(prefs.motion));
+    document.body.classList.toggle('game-high-contrast',Boolean(prefs.contrast));
+    get<HTMLInputElement>('game-reduce-motion').checked=Boolean(prefs.motion);
+    get<HTMLInputElement>('game-high-contrast').checked=Boolean(prefs.contrast);
+  };
+  const go=(hash:string)=>{if(location.hash===hash)render();else location.hash=hash;};
+  const enter=(mode:GameMode)=>go(routeFor(mode));
+  function render(){
+    const next=gameRoute(location.hash),studio=next.page==='studio';
+    if(page==='studio'&&!studio)leaveStudio();
+    page=next.page;
+    document.body.dataset.gameScreen=studio?'studio':'menu';
+    shell.hidden=studio;header.hidden=!studio;main.hidden=!studio;
+    header.inert=!studio;main.inert=!studio;shell.inert=studio;
+    for(const [id,route] of [['game-home','home'],['game-modes','modes'],['game-preferences','preferences']])get(id).hidden=next.page!==route;
+    if(studio&&next.mode){prefs.last=next.mode;save();openStudio(next.mode);get('game-menu-button').focus({preventScroll:true});return;}
+    get('paint').hidden=true;get('sculpt').hidden=true;
+    const resume=get<HTMLButtonElement>('game-continue');resume.hidden=!prefs.last;
+    get('game-last-label').textContent=prefs.last==='paint'?'Pintura':prefs.last==='sculpt'?'Escultura':'';
+    get('game-mode-title').textContent='Elige tu taller';
+    get('game-mode-description').textContent='Crea los dos aportes A/B y descubre la obra conjunta.';
+    // Focus follows screen changes without causing page scroll.
+    const current=shell.querySelector<HTMLElement>('.game-page:not([hidden])');
+    current?.querySelector<HTMLElement>('button:not([hidden])')?.focus({preventScroll:true});
+  }
+  get('game-continue').onclick=()=>{if(prefs.last)enter(prefs.last);};
+  get('game-new').onclick=()=>go('#modalidades');
+  get('game-settings').onclick=()=>go('#ajustes');
+  shell.querySelectorAll<HTMLButtonElement>('[data-game-back]').forEach(b=>b.onclick=()=>go('#menu'));
+  shell.querySelectorAll<HTMLButtonElement>('[data-game-mode]').forEach(b=>b.onclick=()=>enter(b.dataset.gameMode as GameMode));
+  get('game-menu-button').onclick=()=>go('#menu');
+  get<HTMLInputElement>('game-reduce-motion').onchange=e=>{prefs.motion=(e.target as HTMLInputElement).checked;applyPreferences();save();};
+  get<HTMLInputElement>('game-high-contrast').onchange=e=>{prefs.contrast=(e.target as HTMLInputElement).checked;applyPreferences();save();};
+  const full=get<HTMLButtonElement>('game-fullscreen');
+  full.hidden=!document.fullscreenEnabled;
+  full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{full.textContent='Pantalla completa no disponible';}};
+  document.addEventListener('fullscreenchange',()=>{full.textContent=document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa';});
+  shell.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&page!=='home'){event.preventDefault();go('#menu');return;}
+    if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+    const buttons=Array.from(shell.querySelectorAll<HTMLButtonElement>('.game-page:not([hidden]) button:not([hidden]):not(:disabled)'));
+    if(!buttons.length)return;event.preventDefault();
+    const i=buttons.indexOf(document.activeElement as HTMLButtonElement);
+    buttons[(i+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();
+  });
+  window.addEventListener('hashchange',render);
+  applyPreferences();render();
+  return {enter};
+}
