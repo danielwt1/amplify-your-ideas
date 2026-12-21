@@ -34,38 +34,52 @@ def run(page,mobile):
     assert pixel(page,110,100)==[228,75,34,255]
     before=pixels(page)
     select(page,(60,75,165,140),mobile)
-    drag(page,110,100,280,240,mobile=mobile)
-    expect(page.locator('#paint-region-apply')).to_be_enabled()
-    assert pixels(page)==before,'preview must not export'
+    page.locator('#paint-region-duplicate').click()
+    assert pixels(page)==before,'floating duplicate must not export'
     page.locator('#paint-region-cancel').click();assert pixels(page)==before
     select(page,(60,75,165,140),mobile)
     page.locator('#paint-region-copy').click()
     drag(page,110,100,280,240,mobile=mobile)
-    set_range(page,'#paint-region-scale',150);set_range(page,'#paint-region-angle',90)
+    moved=pixels(page)
+    assert pixel(page,110,100)[3]==0 and pixel(page,280,240)[3]>0 and moved!=before
+    expect(page.locator('#paint-region-copy')).to_be_enabled()
+    page.locator('#undo').click();assert pixels(page)==before
+    page.locator('#redo').click();assert pixels(page)==moved
+    # Paste and duplicate both allow explicit placement directly on the canvas.
+    page.locator('#paint-region-paste').click();assert pixels(page)==moved
+    drag(page,125,115,122,112,mobile=mobile)
+    pasted=pixels(page)
+    assert pixel(page,122,112)[3]>0 and pixel(page,280,240)[3]>0 and pasted!=moved
+    page.locator('#paint-region-duplicate').click();assert pixels(page)==pasted
+    drag(page,420,360,420,360,mobile=mobile)
+    duplicated=pixels(page)
+    assert pixel(page,420,360)[3]>0 and pixel(page,122,112)[3]>0 and duplicated!=pasted
+    # Copied region remains selected and can be adjusted until deselected.
+    set_range(page,'#paint-region-scale',150);scaled=pixels(page);assert scaled!=duplicated
+    set_range(page,'#paint-region-angle',90);rotated=pixels(page);assert rotated!=scaled
+    page.locator('#undo').click();assert pixels(page)==scaled
+    page.locator('#redo').click();assert pixels(page)==rotated
+    # Rectangular resize handle also commits when released.
+    page.locator('#paint-region-cancel').click() if page.locator('#paint-region-cancel').is_enabled() else None
+    select(page,(65,65,185,155),mobile)
+    drag(page,185,155,207,173,mobile=mobile)
+    resized=pixels(page);assert resized!=rotated
+    page.locator('#undo').click();assert pixels(page)==rotated
+    page.locator('#redo').click();assert pixels(page)==resized
     if os.getenv('SCULPT_TEST_ARTIFACTS'):
         path=Path(os.environ['SCULPT_TEST_ARTIFACTS']);path.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(path/f'selection-{page.viewport_size["width"]}.png'),full_page=True)
-    page.locator('#paint-region-apply').click()
-    moved=pixels(page)
-    assert pixel(page,110,100)[3]==0 and pixel(page,280,240)[3]>0 and moved!=before
-    page.locator('#undo').click();assert pixels(page)==before
-    page.locator('#redo').click();assert pixels(page)==moved
-    page.locator('#paint-region-paste').click();expect(page.locator('#paint-region-apply')).to_be_enabled()
-    page.locator('#paint-region-apply').click();pasted=pixels(page)
-    assert pixel(page,126,116)[3]>0 and pixel(page,280,240)[3]>0 and pasted!=moved
-    select(page,(70,85,190,170),mobile)
-    page.locator('#paint-region-duplicate').click();duplicated=pixels(page)
-    assert duplicated!=pasted
+    print('canvas',page.locator('#canvas-a').bounding_box(),flush=True)
     page.locator('#select-b').click()
     expect(page.locator('#paint-region-paste')).to_be_disabled()
     page.locator('#brush').click();drag(page,260,260,265,265,selector='#canvas-b',mobile=mobile)
     other=pixels(page,'#canvas-b')
     page.locator('#join').click();expect(page.locator('#mixed-painting')).to_be_visible()
     merged=pixels(page,'#mixed-painting')
-    page.reload();assert pixels(page)==duplicated and pixels(page,'#canvas-b')==other
+    page.reload();assert pixels(page)==resized and pixels(page,'#canvas-b')==other
     assert pixels(page,'#mixed-painting')==merged
-    page.locator('#select-a').click();page.locator('#undo').click();assert pixels(page)==pasted
-    page.locator('#redo').click();assert pixels(page)==duplicated
+    page.locator('#select-a').click();page.locator('#undo').click();assert pixels(page)==rotated
+    page.locator('#redo').click();assert pixels(page)==resized
     assert pixels(page,'#canvas-b')==other
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     print('OK selection', 'mobile' if mobile else 'desktop',flush=True)

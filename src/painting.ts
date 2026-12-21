@@ -306,17 +306,32 @@ export class Painting {
     return true;
   }
 
-  private drawRegion(edit: RegionEdit) {
+  /** Render an edit on a scratch layer, leaving the document and exported canvas untouched. */
+  previewRegion(edit: RegionEdit, target: CanvasRenderingContext2D, scratch: HTMLCanvasElement) {
+    const ctx=scratch.getContext('2d')!;
+    ctx.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
+    ctx.drawImage(this.frame(this.state.active),0,0);
+    this.drawRegion(edit,ctx);
+    target.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
+    target.save();
+    for(const layer of this.state.layers) {
+      if(!layer.visible)continue;
+      target.globalAlpha=layer.opacity;target.globalCompositeOperation=layer.blend??'source-over';
+      target.drawImage(layer.id===this.state.active?scratch:this.frame(layer.id),0,0);
+    }
+    target.restore();
+  }
+
+  private drawRegion(edit: RegionEdit, ctx=this.context) {
     const {source,placement,mode,mask}=edit;
     const image=mode==='paste' && edit.pixels
       ? new ImageData(new Uint8ClampedArray(decodeBlock(edit.pixels)),source.width,source.height)
-      : this.readRegion(source);
+      : ctx.getImageData(source.x,source.y,source.width,source.height);
     const block=document.createElement('canvas');
     block.width=source.width;block.height=source.height;
     const bc=block.getContext('2d')!;bc.putImageData(image,0,0);
     const path=(ctx:CanvasRenderingContext2D,dx=0,dy=0)=>{ctx.beginPath();ctx.moveTo(mask![0].x+dx,mask![0].y+dy);for(const point of mask!.slice(1))ctx.lineTo(point.x+dx,point.y+dy);ctx.closePath();};
     if(mask&&mode!=='paste'){bc.globalCompositeOperation='destination-in';path(bc);bc.fill();bc.globalCompositeOperation='source-over';}
-    const ctx=this.context;
     ctx.save();
     ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
     if(mode==='move'){if(mask){ctx.save();path(ctx,source.x,source.y);ctx.clip();ctx.clearRect(source.x,source.y,source.width,source.height);ctx.restore();}else ctx.clearRect(source.x,source.y,source.width,source.height);}

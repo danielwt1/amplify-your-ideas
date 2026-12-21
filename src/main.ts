@@ -395,7 +395,7 @@ document.addEventListener('keydown', event => {
     if(key==='z'||key==='y') {if(!event.repeat)stepPaintHistory(key==='y'||event.shiftKey,editingRetouch);event.preventDefault();}
     else if(paintTool==='select'&&key==='c'&&region.hasSelection()){region.copy();event.preventDefault();}
     else if(paintTool==='select'&&key==='v'&&region.hasClipboard()){region.paste();event.preventDefault();}
-    else if(paintTool==='select'&&key==='d'&&region.hasSelection()){region.apply(true);event.preventDefault();}
+    else if(paintTool==='select'&&key==='d'&&region.hasSelection()){region.duplicate();event.preventDefault();}
     return;
   }
   if(paintTool==='select'&&event.key==='Enter'&&region.hasSelection()&&event.target instanceof HTMLCanvasElement){region.apply();event.preventDefault();return;}

@@ -175,3 +175,17 @@ test('two contacts on a large previously edited surface retain material and expo
   assert.ok(gpu.normals.every(Number.isFinite));
   const saved=encodePieces([p]);assert.equal(encodePieces(decodePieces(saved)),saved);
 });
+
+test('stretch responds to shorter drags and continues pulling material beyond the old saturation distance',()=>{
+  const g={...gesture,mode:'stretch',radius:.65,strength:.8};
+  const short=handWarp({...g,delta:[0,.2,0],horizontal:0,vertical:.2/.65});
+  const medium=handWarp({...g,delta:[0,.7,0],horizontal:0,vertical:.7/.65});
+  const long=handWarp({...g,delta:[0,1.7,0],horizontal:0,vertical:1.7/.65});
+  assert.ok(short.maxShift>0.2*.8);
+  assert.ok(long.maxShift>medium.maxShift&&medium.maxShift>short.maxShift);
+  assert.ok(long.reach<=g.radius*2.8);
+  const original=makeClayBase('cylinder',0),n=count(original);
+  assert.ok(deformClayByHand(original,{...g,delta:[0,1.7,0],horizontal:0,vertical:1.7/.65}));
+  assert.ok(Math.abs(count(original)-n)/n<.01);
+  assert.ok(checkSurface(claySurface(clayVolume(original.clay,original.grid))));
+});

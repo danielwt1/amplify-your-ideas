@@ -32,10 +32,9 @@ def run(p):
     drag(p,[(.12,.12),(.40,.12),(.40,.4),(.12,.4),(.12,.12)])
     expect(p.locator('#paint-region-copy')).to_be_enabled()
     change(p,'#paint-region-stretch',150);change(p,'#paint-region-shear',40)
-    p.locator('#paint-region-flip-x').click()
-    assert image(p)==curve
-    p.locator('#paint-region-apply').click();affine=image(p);assert affine!=curve
-    p.locator('#undo').click();assert image(p)==curve
+    before_flip=image(p);assert before_flip!=curve
+    p.locator('#paint-region-flip-x').click();affine=image(p);assert affine!=before_flip
+    p.locator('#undo').click();assert image(p)==before_flip
     p.locator('#redo').click();assert image(p)==affine
     p.locator('#paint-layers summary').click();p.locator('#paint-layer-add').click()
     p.locator('#paint-layers summary').click();p.locator('#brush').click();tap(p,.65,.8)
@@ -46,7 +45,8 @@ def run(p):
     p.locator('#redo').click();assert image(p)==layered
     # B only vector, resolution is rebuilt, not merely resized.
     p.locator('#select-b').click();p.locator('#brush').click()
-    c=p.locator('#canvas-b');c.scroll_into_view_if_needed();b=c.bounding_box();p.mouse.click(b['x']+b['width']*.5,b['y']+b['height']*.5)
+    c=p.locator('#canvas-b');c.scroll_into_view_if_needed();b=c.bounding_box();c.click(position={'x':b['width']*.5,'y':b['height']*.5})
+    assert c.evaluate('c=>c.getContext("2d").getImageData(256,256,1,1).data[3]')>0
     p.locator('#join').click();select(p,'#paint-export-source','b');select(p,'#paint-export-size','2048')
     with p.expect_download() as dl:p.locator('#paint-export').click()
     out=Image.open(io.BytesIO(dl.value.path().read_bytes())).convert('RGBA')

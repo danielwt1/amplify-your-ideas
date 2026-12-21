@@ -631,7 +631,6 @@ summary:hover { color: var(--text); }
 .paint-selection-options .tool-hint { font-size:12px; }
 .paint-selection-options .field input { width:90px; }
 .paint-selection-options output { min-width:35px;font-variant-numeric:tabular-nums; }
-#paint-region-apply:not(:disabled) { background:var(--action);color:var(--on-action); }
 @media(max-width:760px) {
   #paint-select {width:44px;min-height:44px;}
   .paint-selection-options {justify-content:center;}
