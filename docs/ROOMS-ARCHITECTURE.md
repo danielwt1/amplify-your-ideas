@@ -59,9 +59,9 @@ Se utiliza el backend administrado de Amplify Gen 3, no AppSync/DynamoDB de Gen 
 
 ### Validación y siguientes incrementos
 
-`node --test tests/amplify-lobby*.test.mjs tests/match-config.test.mjs` ejecuta el SQL dentro de PostgreSQL 17.5 embebido (PGlite 0.3.15) usando roles y auth.uid() simulados y comprueba el contrato RPC. En esta fase no se probó concurrencia entre conexiones independientes ni la infraestructura real de AWS. Antes de publicar:
+`node --test tests/amplify-lobby*.test.mjs tests/match-config.test.mjs` ejecuta el SQL del lobby dentro de PostgreSQL 17.5 embebido (PGlite 0.3.15) con roles y `auth.uid()` simulados. La [verificación del backend local oficial](AMPLIFY.md#validación-local-en-el-equipo-21-de-diciembre-de-2026) prueba Better Auth, PostgREST y tres sesiones SDK independientes. Dos participantes compiten por la última plaza y se conserva una sola admisión. Las tablas privadas mantienen RLS y carecen de permisos directos para clientes. Las RPC `SECURITY DEFINER` son la frontera de acceso: comprueban el actor autenticado y devuelven proyecciones limitadas. Antes de publicar:
 
-1. Verificar la migración mediante el backend oficial local y después en preview. Probar dos o más cuentas autenticadas, un visitante anónimo, expiración de sesión, y dos ingresos concurrentes por la última plaza.
+1. Repetir la validación de migraciones y permisos en preview. Probar expiración natural de sesión además de cierre y nueva autenticación.
 2. Conectar la entrada y el lobby con autenticación SDK, invitación copiable, recuperación de sala y refresco de estados. Ofrecer solo sala privada a ciegas hasta que se implemente otra política. No habilitar inicio de partida en la UI hasta conectar el editor de una ronda.
 3. Versionar los borradores de cada autor, verificar tamaño/esquema/digest, y garantizar acceso exclusivo mientras se crea. Añadir el proceso de composición N (#20), sellado, publicación y nueva ronda (#21).
 4. Definir retención, cancelación, abandono, eliminación de usuarios, límites de almacenamiento, creación idempotente ante respuesta perdida y rate limiting del entorno público. Revisar antes de habilitar inscripciones abiertas.
