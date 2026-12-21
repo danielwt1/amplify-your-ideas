@@ -109,7 +109,7 @@ export function mountGameShell({openStudio,leaveStudio}:{openStudio:(mode:GameMo
   get('game-lobby-free').onclick=()=>enter(match.mode);
   get<HTMLFormElement>('game-join-form').onsubmit=e=>{
     e.preventDefault();const code=parseInvitation(joinInput.value,location.origin);
-    if(!code){showJoinStatus('Pega un enlace de Shadowverse o un código de 6–12 letras y números.',true);joinInput.focus();return;}
+    if(!code){showJoinStatus('Pega un enlace de Shadowverse o un código de invitación válido.',true);joinInput.focus();return;}
     joinInput.value=code;
     showJoinStatus('Formato válido. No se puede verificar si la sala existe hasta conectar el servicio online.');
   };

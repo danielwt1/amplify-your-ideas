@@ -44,3 +44,27 @@ Límites adicionales: expiración de sala/invitaciones, cambio de anfitrión, ab
 El PR #72 incorpora una configuración local separada (`src/match-config.ts`) y preparación del lobby sin identidad ni preguntas de red. El adaptador futuro mapeará `paint` / `sculpt` a `painting` / `sculpture`, aplicará privacidad y modo a ciegas en el servidor, validará códigos y autorización y devolverá `roomView`. No se consideran implementadas las invitaciones, presencia ni sincronización hasta que existan pruebas entre clientes independientes.
 
 Validación de integración local (21-dic-2026): suite combinada del PR #72 y el dominio de #46, 121/121 pruebas aprobadas y `npm run build` correcto. No se desplegó infraestructura AWS.
+
+## Integración Gen 3 — primer incremento (21-dic-2026)
+
+Se utiliza el backend administrado de Amplify Gen 3, no AppSync/DynamoDB de Gen 2. La API de datos PostgREST admite RPC SQL; las mutaciones del lobby se ejecutan en transacciones de PostgreSQL. Esto evita que el navegador reciba el agregado o tenga permisos para actualizarlo directamente.
+
+- `migrations/20261221060000_shadowverse_lobby.sql`: habitaciones y miembros en esquema privado, sin permisos de acceso directo para anon/authenticated. Funciones públicas específicas con SECURITY DEFINER, search_path vacío, grants explícitos solo a authenticated y actor derivado de auth.uid().
+- `shadowverse_create_room` crea una sala privada a ciegas de 2–4 personas y un token aleatorio de 122 bits, que solo devuelve al anfitrión. Se almacena SHA-256 y caduca a las 24 h; se puede rotar desde el lobby. Se limita a 10 creaciones por identidad cada 24 h.
+- `shadowverse_join_room` bloquea la fila de sala, reserva una letra libre, y actualiza la revisión dentro de la misma transacción. Reintentar con la misma identidad y código activo no ocupa otra plaza. `get_room` recupera una membresía incluso si su invitación expiró.
+- `shadowverse_leave_lobby` y `shadowverse_start_round` usan el mismo bloqueo. Solo el anfitrión puede iniciar cuando se completan las plazas. La rotación y creación de invitaciones son exclusivas del anfitrión. La vista no muestra identidades de autenticación, tokens, hashes ni borradores.
+- `src/rooms/amplify-lobby.ts` encapsula el SDK oficial y las RPC, valida las proyecciones y no acepta identidad de actor enviada por el usuario. El SDK se carga bajo demanda; aún no se invoca desde el menú. Los tokens de 32 hexadecimales ya son reconocidos por la ruta de invitación.
+
+**Decisión arquitectónica:** el dominio TS permanece como referencia ejecutable y el repositorio CAS se conserva para adaptadores/worker. Las transiciones de lobby tienen un equivalente SQL explícito y pruebas que comparan su proyección con el dominio TS. No se permite al cliente ejecutar el CAS con un agregado arbitrario. Revisar paridad al ampliar las transiciones de ronda. Las fases posteriores de composición no están implementadas en SQL todavía.
+
+### Validación y siguientes incrementos
+
+`node --test tests/amplify-lobby*.test.mjs tests/match-config.test.mjs` ejecuta el SQL del lobby dentro de PostgreSQL 17.5 embebido (PGlite 0.3.15) con roles y `auth.uid()` simulados. La [verificación del backend local oficial](AMPLIFY.md#validación-local-en-el-equipo-21-de-diciembre-de-2026) prueba Better Auth, PostgREST y tres sesiones SDK independientes. Dos participantes compiten por la última plaza y se conserva una sola admisión. Las tablas privadas mantienen RLS y carecen de permisos directos para clientes. Las RPC `SECURITY DEFINER` son la frontera de acceso: comprueban el actor autenticado y devuelven proyecciones limitadas. Antes de publicar:
+
+1. Repetir la validación de migraciones y permisos en preview. Probar expiración natural de sesión además de cierre y nueva autenticación.
+2. Conectar la entrada y el lobby con autenticación SDK, invitación copiable, recuperación de sala y refresco de estados. Ofrecer solo sala privada a ciegas hasta que se implemente otra política. No habilitar inicio de partida en la UI hasta conectar el editor de una ronda.
+3. Versionar los borradores de cada autor, verificar tamaño/esquema/digest, y garantizar acceso exclusivo mientras se crea. Añadir el proceso de composición N (#20), sellado, publicación y nueva ronda (#21).
+4. Definir retención, cancelación, abandono, eliminación de usuarios, límites de almacenamiento, creación idempotente ante respuesta perdida y rate limiting del entorno público. Revisar antes de habilitar inscripciones abiertas.
+5. Prueba end-to-end desde dispositivos distintos. Mantener abiertas #18, #19, #20, #21 y #44.
+
+Referencias oficiales: [Amplify backend](https://docs.aws.amazon.com/amplify/latest/userguide/deploy-backend.html), [RPC](https://docs.aws.amazon.com/amplify/latest/userguide/backend-data-api-rpc.html), [seguridad de datos](https://docs.aws.amazon.com/amplify/latest/userguide/backend-rls.html), [migraciones](https://docs.aws.amazon.com/amplify/latest/userguide/backend-data.html).

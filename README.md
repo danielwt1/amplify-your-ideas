@@ -47,6 +47,8 @@ La [validación de la beta](docs/validation/beta.md) incluye el STL de prueba y 
 
 La configuración de Amplify Gen 3 instala con `npm ci`, ejecuta `npm run build` y publica `dist`.
 
+Para validar las salas contra el backend oficial, arranca el stack con `aws amplifygen3 local run` y ejecuta `node scripts/verify-amplify-lobby.mjs` en otra terminal. Consulta los [requisitos, resultados y preparación de preview](docs/AMPLIFY.md#validación-local-en-el-equipo-21-de-diciembre-de-2026).
+
 ## Licencia
 
 [MIT](LICENSE).
