@@ -160,3 +160,9 @@ Prueba táctil y lápiz simulado: `SCULPT_BROWSER=/ruta/chromium SCULPT_URL=http
 ### Escena artística de Pintura
 
 El fondo plano se sustituye por una mesa cenital con marco y luz ambiental. Respetar contraste de controles, lienzo totalmente visible al 100% en escritorio, zoom de 50–300%, independencia de píxeles y modo reducido. No mover ni animar el papel mientras haya un trazo en curso. El nombre de modalidad no es una pestaña; volver al menú para cambiar.
+
+### Manipulación directa de la selección y las manos
+
+- Pintura: arrastrar una región o sus tiradores de esquina mueve o escala directamente. Los deslizadores previsualizan durante el ajuste y confirman al soltarlos; reflejar confirma al pulsar. Cada gesto es una operación de historial. Los controles de escala/giro vuelven al valor neutro porque los siguientes ajustes son relativos a la región ya transformada.
+- Duplicar y pegar dejan una copia flotante: arrastrar o tocar el destino la coloca; Escape descarta la previsualización. La obra exportable permanece intacta hasta confirmar el gesto mediante la liberación del puntero. La selección permanece activa después de confirmar. No se necesita Aplicar.
+- Manos: Estirar tira del material en la dirección del puntero y amplía progresivamente el alcance local hasta 2.8 veces el contacto. Aplastar, comprimir, doblar y retorcer responden de forma más sensible a gestos cortos con saturación suave. La guía del gesto actualiza aun mientras se calcula la malla. Se conservan límites de rejilla y compensación de volumen; no implica una simulación física exacta.

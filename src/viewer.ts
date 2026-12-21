@@ -487,7 +487,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function queueHandPreview(event:PointerEvent){
     if(stroke?.hand)stroke.hand.pressure=handPressure(event.pointerType,event.pressure,stroke.hand.pressure);
     handEvent=event;
-    if(!handFrame&&!stroke?.hand?.busy)handFrame=requestAnimationFrame(()=>{
+    if(!handFrame)handFrame=requestAnimationFrame(()=>{
       handFrame=0;const latest=handEvent;handEvent=undefined;if(latest)deformHand(latest);
     });
   }
@@ -531,18 +531,6 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       {...hand.gesture,delta:delta.toArray(),horizontal:delta.dot(hand.right)/radius,vertical:-delta.dot(hand.up)/radius,strength:active.strength*pressure};
     const candidate={...active.piece,...hand.base},key=JSON.stringify(g);
     try{
-      // A settled worker result at the release position is already canonical.
-      if(final&&hand.lastApplied===key)return;
-      const worker=final?undefined:getHandWorker();
-      if(worker){
-        if(hand.busy){handEvent=event;return;}
-        const job:HandJob={id:hand.id,gesture:g,symmetry:active.symmetry,...(!hand.sent?{piece:candidate}:{})};
-        worker.postMessage(job);hand.sent=true;hand.busy=true;hand.lastRequested=key;
-      }else{
-        hand.source??=prepareHandSource(candidate);
-        const changed=deformClayByHand(candidate,g,active.symmetry,hand.source);
-        applyHandPreview(active,candidate,changed);hand.lastApplied=key;
-      }
       const end=new THREE.Vector3(...hand.gesture.anchor).add(delta);
       const start=mesh.localToWorld(new THREE.Vector3(...hand.gesture.anchor));
       const tip=mesh.localToWorld(end);
@@ -557,6 +545,18 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
         mirroredCursor.visible=false;
       }
       render();
+      // A settled worker result at the release position is already canonical.
+      if(final&&hand.lastApplied===key)return;
+      const worker=final?undefined:getHandWorker();
+      if(worker){
+        if(hand.busy){handEvent=event;return;}
+        const job:HandJob={id:hand.id,gesture:g,symmetry:active.symmetry,...(!hand.sent?{piece:candidate}:{})};
+        worker.postMessage(job);hand.sent=true;hand.busy=true;hand.lastRequested=key;
+      }else{
+        hand.source??=prepareHandSource(candidate);
+        const changed=deformClayByHand(candidate,g,active.symmetry,hand.source);
+        applyHandPreview(active,candidate,changed);hand.lastApplied=key;
+      }
     }catch(error){failHand(active,error);}
   }
 
