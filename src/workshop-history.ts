@@ -4,7 +4,11 @@ export type WorkshopSnapshot = { encoded: string; selected: string[] };
 export class WorkshopHistory {
   private frames: WorkshopSnapshot[];
   private index = 0;
-  constructor(initial: WorkshopSnapshot, private readonly maxFrames = 31, private readonly maxCharacters = 16_000_000) {
+  private readonly maxFrames:number;
+  private readonly maxCharacters:number;
+  constructor(initial: WorkshopSnapshot, maxFrames = 31, maxCharacters = 16_000_000) {
+    this.maxFrames=maxFrames;
+    this.maxCharacters=maxCharacters;
     this.frames = [{ encoded: initial.encoded, selected: [...initial.selected] }];
   }
   get current(): WorkshopSnapshot { return this.frames[this.index]; }
@@ -29,3 +33,4 @@ export class WorkshopHistory {
   undo(): WorkshopSnapshot | undefined { if (this.canUndo) { this.index--; return this.current; } }
   redo(): WorkshopSnapshot | undefined { if (this.canRedo) { this.index++; return this.current; } }
 }
+

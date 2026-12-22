@@ -5,7 +5,7 @@ import {claySurface} from './clay-surface.ts';
 import {tessellateCurved} from './curved-tessellation.ts';
 import {preservedClayData} from './preserved-clay.ts';
 import type {Surface} from './mesh.ts';
-import { clayFrom, clayVolume, joinedPiece, pieceLimit, pristineSize, standardGrid, type ClayGrid, type Piece, type XYZ } from './sculpture.ts';
+import { clayFrom, clayVolume, encodePieces, joinedPiece, pieceLimit, pristineSize, standardGrid, workshopFileLimit, type ClayGrid, type Piece, type XYZ } from './sculpture.ts';
 
 export type CutAxis = 'x' | 'y' | 'z' | 'xy' | 'xz' | 'yz';
 export type CutKeep = 'both' | 'negative' | 'positive';
@@ -26,6 +26,20 @@ export function clonePieces(pieces: Piece[], offset: XYZ = [.4, 0, 0]): Piece[] 
     }
     return copy;
   });
+}
+
+/** Prepare an append transaction without mutating the project, so a rejected
+ * import/copy cannot consume a position or history frame. The optional guard
+ * enforces the stricter room payload budget before modifying an online draft. */
+export function prepareComponentCopies(project: Piece[], source: Piece[], inPlace=false,
+    validate?: (encoded:string)=>unknown): Piece[] {
+  if (!source.length) throw new Error('El archivo no trae piezas.');
+  if (project.length+source.length>pieceLimit) throw new Error('El taller admite hasta 24 piezas.');
+  const copies=clonePieces(source,inPlace||!project.length?[0,0,0]:groupCopyOffset(source,project));
+  const encoded=encodePieces([...project,...copies]);
+  if (encoded.length>workshopFileLimit) throw new Error('El taller supera el límite de 8 MB.');
+  validate?.(encoded);
+  return copies;
 }
 
 function sourceOf(piece: Piece) {

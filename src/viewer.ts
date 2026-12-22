@@ -11,6 +11,7 @@ import {preservedClayData} from './preserved-clay.ts';
 import { deformClayByHand, prepareHandSource,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPlane, type CutAxis } from './sculpt-operations.ts';
+import { BrushTrail, brushCursorMatrix, strokePressure } from './brush-trail.ts';
 
 export type BrushTool = ClayBrush | 'hands';
 export type CameraProjection = 'perspective' | 'orthographic';
@@ -206,7 +207,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   // pointerup might land outside the canvas; never strand a multitouch state.
   window.addEventListener('pointerup', releaseTouch, true);
   window.addEventListener('pointercancel', releaseTouch, true);
-  window.addEventListener('blur', () => { activeTouches.clear(); cancelStroke(); });
+  window.addEventListener('blur', () => { activeTouches.clear(); cancelStroke(); hideCursors(); });
   let updateFrame = 0;
   let dirtyPiece: Piece | undefined;
   // One bounded cache for the active sculpture only; small pieces are faster
@@ -221,7 +222,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   let stroke: {
     piece: Piece;
     before: ClayState;
-    last?: THREE.Vector3;
+    trail: BrushTrail;
+    pressure: number;
+    sampled: boolean;
+    lastClient?: [number,number];
     changed: boolean;
     failed: boolean;
     tool: BrushTool;
@@ -470,10 +474,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
 
   function placeCursor(cursor: THREE.LineLoop, object: THREE.Object3D | undefined, point: THREE.Vector3, normal: THREE.Vector3, radius: number) {
-    const orientation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-    const local = new THREE.Matrix4().compose(point.clone().addScaledVector(normal, .006), orientation, new THREE.Vector3(radius, radius, radius));
-    if (object) cursor.matrix.multiplyMatrices(object.matrixWorld, local);
-    else cursor.matrix.copy(local);
+    cursor.matrix.copy(brushCursorMatrix(point,normal,radius,object?.matrixWorld));
     cursor.matrixWorldNeedsUpdate = true;
     cursor.visible = true;
   }
@@ -505,7 +506,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const point = object.worldToLocal(intersection.point.clone());
     const normal = localNormal(intersection);
     const tool = stroke?.tool ?? (isBrushTool(view.tool) ? view.tool : 'add');
-    const pressure = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : 1;
+    const pressure = strokePressure(event.pointerType,event.pressure,stroke?.pressure);
     const brushColors:Record<BrushTool,string>={add:'#8cf5be',carve:'#ffa68e',smooth:'#9bd8ff',pull:'#f7d997',pinch:'#d8b3ff',flatten:'#a5e8df',drill:'#ffbd85',hands:'#a2ecd4'};
     cursorMaterial.color.set(brushColors[tool]);
     const radius = tool==='hands'?(stroke?.hand?.gesture.radius??view.handRadius??.65):brushFootprintRadius(tool, stroke?.radius ?? view.radius, (stroke?.strength ?? view.strength ?? .75) * pressure, stroke?.falloff ?? view.falloff ?? .5);
@@ -630,33 +631,37 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     }catch(error){failHand(active,error);}
   }
 
-  function sculpt(event: PointerEvent) {
-    if (!stroke || stroke.failed || (stroke.tool==='drill'&&stroke.last)) return;
+  function sculpt(event: PointerEvent, settle=false) {
+    if (!stroke || stroke.failed || (stroke.tool==='drill'&&stroke.sampled)) return;
     const active = stroke;
     if(active.tool==='hands'){deformHand(event);return;}
-    const mesh = meshes.get(active.piece.id);
-    if (!mesh) return;
-    const intersection = hit(event, [...meshes.values()]);
-    // Never paint through another piece or onto the far side of a selected object via a ray hit on an occluder.
-    if (!intersection || intersection.object !== mesh) { active.last = undefined; return; }
-    const point = mesh.worldToLocal(intersection.point.clone());
-    const normal = localNormal(intersection);
-    const last = active.last ?? point;
-    const distance = last.distanceTo(point);
-    const spacing = Math.max(.025, active.radius * .32);
-    if (active.last && distance < spacing) return;
-    const steps = Math.max(1, Math.min(48, Math.ceil(distance / spacing)));
-    const delta = point.clone().sub(last);
-    const direction = active.tool === 'pull' && delta.lengthSq() > 1e-8 ? delta.normalize().toArray() : normal.toArray();
-    // A pen can vary force; mouse and touch use the explicit strength unchanged.
-    const pressure = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : 1;
-    let changed = false;
+    const samePoint = active.lastClient?.[0]===event.clientX && active.lastClient[1]===event.clientY;
+    active.pressure = strokePressure(event.pointerType,event.pressure,active.pressure);
+    let samples;
+    if(samePoint) {
+      // The last stamp may have changed the surface under a stationary pen.
+      // Do not raycast again solely because pointerup/coalescing repeats a pixel.
+      active.trail.updatePressure(active.pressure);
+      samples=settle?active.trail.settle():[];
+    } else {
+      active.lastClient=[event.clientX,event.clientY];
+      const mesh = meshes.get(active.piece.id);
+      if (!mesh) return;
+      const intersection = hit(event, [...meshes.values()]);
+      // Never paint through another piece or onto the far side of a selected object via a ray hit on an occluder.
+      if (!intersection || intersection.object !== mesh) { active.trail.break(); return; }
+      const point = mesh.worldToLocal(intersection.point.clone()).toArray();
+      const normal = localNormal(intersection).toArray();
+      samples=active.trail.push({point,normal,pressure:active.pressure},settle);
+    }
+    let changed=false;
     try {
-      for (let i = 1; i <= steps; i++) {
-        const center = last.clone().lerp(point, i / steps);
-        changed = applyClayBrush(active.piece, center.toArray(), {
-          tool: active.tool, radius: active.radius, strength: active.strength * pressure,
-          falloff: active.falloff, depth: active.depth, normal: normal.toArray(), direction, symmetry: active.symmetry,
+      for (const sample of samples) {
+        active.sampled=true;
+        changed = applyClayBrush(active.piece, sample.point, {
+          tool: active.tool, radius: active.radius, strength: active.strength * sample.pressure,
+          falloff: active.falloff, depth: active.depth, normal: sample.normal,
+          direction: active.tool==='pull'?sample.direction:sample.normal, symmetry: active.symmetry,
         }) || changed;
       }
     } catch (error) {
@@ -669,7 +674,6 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       }
       view.onError?.(error instanceof Error ? error.message : 'No se pudo moldear la pieza.');
     }
-    active.last = point;
     if (changed) {
       active.changed = true;
       scheduleGeometry(active.piece);
@@ -734,6 +738,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     canvas.setPointerCapture(event.pointerId);
     stroke = {
       piece, before: snapshotClay(piece), changed: false, failed: false, tool: view.tool,
+      trail:new BrushTrail(view.radius),pressure:strokePressure(event.pointerType,event.pressure),sampled:false,
       radius: view.radius, strength: THREE.MathUtils.clamp(view.strength ?? .75, 0, 1),
       falloff: THREE.MathUtils.clamp(view.falloff ?? .5, 0, 1), depth: THREE.MathUtils.clamp(view.depth ?? 1,.2,2), symmetry: view.symmetry ?? 'none',
     };
@@ -759,10 +764,17 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       queueHandPreview(event);
       return;
     }
-    if (down?.pointer === event.pointerId) sculpt(event);
+    if (down?.pointer === event.pointerId && stroke) {
+      // Hardware sampling can provide a curved path rather than just the
+      // pointermove endpoint. Preserve those contacts in chronological order.
+      const coalesced=event.getCoalescedEvents?.()??[];
+      for(const sample of coalesced)sculpt(sample);
+      sculpt(event);
+    }
     showBrush(event);
   });
   canvas.addEventListener('pointerleave', hideCursors);
+  canvas.addEventListener('blur',()=>{if(stroke)cancelStroke();hideCursors();});
   function finish(event: PointerEvent) {
     if (event.pointerType === 'touch' && event.type !== 'lostpointercapture') activeTouches.delete(event.pointerId);
     if (down?.pointer !== event.pointerId&&!stroke?.hand?.pair?.ids.includes(event.pointerId)) return;
@@ -773,7 +785,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       handWorker?.terminate();handWorker=undefined;
       // Always sample the final pointer, including an exact reversal to start.
       deformHand(event,true);hideCursors();
-    }else if (stroke && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 2) sculpt(event);
+    }else if (stroke) sculpt(event,true);
     down = undefined;
     if (stroke) {
       const finished = stroke;
