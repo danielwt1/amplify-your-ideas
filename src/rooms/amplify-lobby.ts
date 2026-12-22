@@ -6,6 +6,8 @@ export type LobbyRoom = Readonly<{
   players: readonly Readonly<{slot: Slot; name: string; ready: boolean; hasDraft: boolean}>[];
   previousRounds: readonly number[];
 }>;
+export const privateDraftLimit = 2_000_000;
+export type PrivateDraft = Readonly<{version:number;payload:string|null}>;
 export type PaintContribution = Readonly<{slot: Slot; name: string; png: string}>;
 export type SculptureContribution = Readonly<{slot: Slot; name: string; project: string}>;
 /** Independent online decoding/transport budget; local workshop files may be larger. */
@@ -127,6 +129,20 @@ export function createLobbyClient(rpc:Rpc) {
     },
     async startOnline(id: string, secret?: string) {
       return decodeRoom(await invoke('start_online', {p_room: id, p_secret: secret ?? null}));
+    },
+    async draftGet(id:string, round:number, secret?:string):Promise<PrivateDraft> {
+      if (!integer(round)||round<1||round>10) return invalid();
+      const {version,payload}=object(await invoke('draft_get',{p_room:id,p_secret:secret??null,p_round:round}));
+      if(!integer(version)||(version===0?payload!==null:typeof payload!=='string'||!payload.length||payload.length>privateDraftLimit||new TextEncoder().encode(payload).length>privateDraftLimit))return invalid();
+      return {version,payload:payload as string|null};
+    },
+    async draftPut(id:string,round:number,expected:number,payload:string,secret?:string):Promise<number>{
+      if(!integer(round)||round<1||round>10||!integer(expected)||typeof payload!=='string'||!payload.length||
+        payload.length>privateDraftLimit||new TextEncoder().encode(payload).length>privateDraftLimit)
+        throw new LobbyError('invalid_draft','El borrador supera 2 MB o no es válido.');
+      const {version}=object(await invoke('draft_put',{p_room:id,p_secret:secret??null,p_round:round,p_expected:expected,p_payload:payload}));
+      if(!integer(version)||version<=0)return invalid();
+      return version;
     },
     async nextRound(id: string, round:number, secret?:string) {
       if (!integer(round) || round < 1 || round > 10) return invalid();

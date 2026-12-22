@@ -59,7 +59,7 @@ with sync_playwright() as playwright:
             expect(host.locator('#game-lobby-capacity')).to_have_text(f'{capacity} de {target} plazas ocupadas', timeout=12000)
             host.get_by_role('button', name='Iniciar partida').click()
         for page in pages:
-            expect(page.locator('#studio-mode-label')).to_have_text('Pintura online', timeout=12000)
+            expect(page.locator('#studio-mode-label')).to_contain_text('Pintura online', timeout=12000)
             expect(page.locator('.paint-atelier-room')).to_be_visible()
             expect(page.locator('#paint-style')).to_be_visible()
             expect(page.locator('#canvas-b')).to_be_hidden()
@@ -84,7 +84,7 @@ with sync_playwright() as playwright:
         expect(host.locator('#paint-layer-count')).to_have_text('2')
         host.get_by_role('button', name='Entregar mi pintura').click()
         expect(host.locator('#game-online-paint-status')).to_contain_text('Esperando a los demás')
-        expect(guests[0].locator('#online-paint-progress')).to_have_text(f'1 de {capacity} entregaron', timeout=10000)
+        expect(guests[0].locator('#online-paint-progress')).to_contain_text(f'1/{capacity} entregaron', timeout=10000)
         expect(guests[0].locator('#game-online-paint-gallery')).to_be_hidden()
         expect(host.locator('#game-online-paint-mix')).to_be_hidden()
         mark(guests[0], 185, 300, colors[1])

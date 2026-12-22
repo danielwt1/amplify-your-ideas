@@ -10,6 +10,7 @@ assert urlparse(url).hostname in ('localhost', '127.0.0.1', '::1')
 room_id = '00000000-0000-4000-8000-000000000042'
 secrets = {slot: slot.lower() * 64 for slot in 'AB'}
 drafts = {}
+working = {}
 submissions = []
 result_requests = []
 fail_next = True
@@ -21,7 +22,7 @@ def room(slot):
             'revision': 2 + len(drafts), 'round': 1, 'me': slot,
             'isHost': slot == 'A', 'sculptOnline': True, 'previousRounds': [],
             'players': [{'slot': s, 'name': 'Artista ' + s, 'ready': s in drafts,
-                         'hasDraft': s in drafts} for s in 'AB']}
+                         'hasDraft': s in drafts or s in working} for s in 'AB']}
 
 
 def rpc(route):
@@ -37,6 +38,17 @@ def rpc(route):
     path = req.url.rsplit('/', 1)[1]
     if path == 'shadowverse_guest_get':
         route.fulfill(status=200, json=room(slot))
+    elif path == 'shadowverse_draft_get':
+        route.fulfill(status=200,json=working.get(slot,{'version':0,'payload':None}))
+    elif path == 'shadowverse_draft_put':
+        previous=working.get(slot,{'version':0,'payload':None})
+        if previous['payload']==args['p_payload']:
+            route.fulfill(status=200,json={'version':previous['version']})
+        elif previous['version']==args['p_expected']:
+            working[slot]={'version':previous['version']+1,'payload':args['p_payload']}
+            route.fulfill(status=200,json={'version':working[slot]['version']})
+        else:
+            route.fulfill(status=400,json={'message':'draft_conflict','code':'55000'})
     elif path == 'shadowverse_sculpt_submit':
         assert args['p_round'] == 1
         project = args['p_project']
@@ -82,7 +94,7 @@ with sync_playwright() as pw:
     assert json.loads(local)['pieces'][0]['shape'] == 'torus'
     for slot, page in zip('AB', pages):
         page.goto(url + '#sala')
-        expect(page.locator('#studio-mode-label')).to_have_text('Escultura online · ' + slot)
+        expect(page.locator('#studio-mode-label')).to_contain_text('Escultura online · ' + slot)
         expect(page.locator('#viewer canvas')).to_be_visible()
         expect(page.locator('#piece-list option')).to_have_count(0)
         expect(page.locator('#online-sculpt-submit')).to_be_enabled()
@@ -105,7 +117,7 @@ with sync_playwright() as pw:
     a.keyboard.press('Escape')
     a.locator('#place-base').uncheck()
     a.reload()
-    expect(a.locator('#studio-mode-label')).to_have_text('Escultura online · A')
+    expect(a.locator('#studio-mode-label')).to_contain_text('Escultura online · A')
     expect(a.locator('#piece-list option')).to_have_count(1)
     submit.click()
     expect(submit).to_have_text('Reintentar entrega')
@@ -114,7 +126,7 @@ with sync_playwright() as pw:
     submit.click()
     expect(a.locator('#game-online-sculpt-status')).to_have_text('Esperando a los demás.')
     assert len(submissions) == 2 and submissions[0] == submissions[1]
-    expect(b.locator('#online-sculpt-progress')).to_have_text('1 de 2 entregaron')
+    expect(b.locator('#online-sculpt-progress')).to_contain_text('1/2 entregaron')
     expect(a.locator('#game-online-sculpt-mix')).to_be_hidden()
     expect(b.locator('#game-online-sculpt-gallery')).to_be_hidden()
     assert not result_requests

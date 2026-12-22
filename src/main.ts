@@ -1,3 +1,4 @@
+import {readDraftData,writeDraftData} from './rooms/private-draft-sync.ts';
 import './gallery/gallery.css';
 import './style.css';
 import './game-shell.css';
@@ -269,10 +270,9 @@ function savePaintingDraft() {
   clearTimeout(draftTimer);draftTimer=undefined;
   if (onlinePaint) {
     const layers = paintings[0].exportLayers();
-    try { localStorage.setItem(onlinePaint.editor.key, JSON.stringify({layers, history: paintings[0].exportHistory()})); }
-    catch {
-      try { localStorage.setItem(onlinePaint.editor.key, JSON.stringify({layers})); }
-      catch { paintStatus.textContent = 'No se pudo guardar el borrador de esta partida.'; }
+    if(!writeDraftData(onlinePaint.editor.key,JSON.stringify({layers,history:paintings[0].exportHistory()}))&&
+      !writeDraftData(onlinePaint.editor.key,JSON.stringify({layers}))){
+      paintStatus.textContent='El borrador sigue en memoria. Mantén abierta la pestaña hasta sincronizarlo.';
     }
     return;
   }
@@ -806,7 +806,7 @@ function openOnlinePaint(editor: OnlineStudio) {
   comparePaint.setAttribute('aria-pressed','false');
   paintStatus.textContent = '';
   try {
-    const raw = localStorage.getItem(editor.key);
+    const raw = readDraftData(editor.key);
     if (raw) {
       const draft = decodeOnlinePaintingDraft(raw);
       if (draft.layers) painting.restoreLayers(draft.layers);
@@ -852,10 +852,27 @@ function captureSculpture() {
   return sculptureWorkshop.captureOnlineProject(sculptureRoom.key);
 }
 
+function restoreOnlineDraft(editor:OnlineStudio,payload:string,expected:string|null):boolean {
+  if(editor.mode==='sculpt'){
+    return Boolean(sculptureRoom?.key===editor.key&&sculptureWorkshop&&
+      sculptureWorkshop.restoreOnlineDraft(editor.key,payload,expected));
+  }
+  if(onlinePaint?.editor.key!==editor.key||paintings[0].drawing||draftTimer!==undefined||readDraftData(editor.key)!==expected)return false;
+  const draft=decodeOnlinePaintingDraft(payload);
+  writeDraftData(editor.key,payload);
+  const painting=paintings[0];
+  region.clear(); curve.clear(); painting.cancelStroke();
+  if(draft.layers)painting.restoreLayers(draft.layers);
+  else if(draft.strokes)painting.restore(draft.strokes);
+  if(draft.history)painting.restoreHistory(draft.history);
+  selectPainting(0);
+  return true;
+}
+
 function openOnlineStudio(editor: OnlineStudio) {
   if (editor.mode === 'sculpt') openSculpture(editor);
   else openOnlinePaint(editor);
 }
 
 // Mount after the existing draft restoration and control bindings.
-mountGameShell({ openStudio, leaveStudio, openOnlineStudio, capturePaint, captureSculpture });
+mountGameShell({ openStudio, leaveStudio, openOnlineStudio, capturePaint, captureSculpture, restoreOnlineDraft });
