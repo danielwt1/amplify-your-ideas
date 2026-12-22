@@ -38,3 +38,23 @@ test('surface relaxation preserves mesh connectivity and limits displacement to 
   for(let i=0;i<original.positions.length;i+=3)
     assert.ok(Math.hypot(...relaxed.positions.slice(i,i+3).map((p,j)=>p-original.positions[i+j]))<=.4500001);
 });
+
+// Fingerprint recorded from the complete extractor before compact edge keys.
+// Quantize coordinates at 1e-8 to avoid dependence on insignificant differences
+// in Math.hypot across runtimes. Face order and vertex identity must not change.
+test('compact edge keys retain the baseline binary and signed triangulations', async () => {
+  const {createHash}=await import('node:crypto');
+  let rng=902093;
+  const random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;};
+  const hash=createHash('sha256');
+  for(let trial=0;trial<30;trial++){
+    const width=2+trial%5,height=3+trial%4,depth=2+trial%7;
+    const cells=Uint8Array.from({length:width*height*depth},()=>Number(random()>.46));
+    const signed=Float32Array.from(cells,b=>(b?-1:1)*(.1+random()));
+    for(const field of [undefined,signed]){
+      const {positions,indices}=claySurface({width,height,depth,cells},field);
+      hash.update(JSON.stringify([positions.map(v=>Math.round(v*1e8)),indices]));
+    }
+  }
+  assert.equal(hash.digest('hex'),'c06238b8e8c23e849944be1ae6a1159d2102601f64e1149c4e985073a2000bd9');
+});

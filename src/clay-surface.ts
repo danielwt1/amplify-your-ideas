@@ -4,6 +4,11 @@ import { faceNeighbors, type Volume } from './geometry.ts';
 const corners = [[0,0,0], [1,0,0], [1,1,0], [0,1,0], [0,0,1], [1,0,1], [1,1,1], [0,1,1]] as const;
 const tetrahedra = [[0,5,1,6], [0,1,2,6], [0,2,3,6], [0,3,7,6], [0,7,4,6], [0,4,5,6]] as const;
 const isovalue = 8;
+const edgeDirections = new Uint8Array(64);
+for (let a=0;a<8;a++) for(let b=0;b<8;b++){
+  const p=corners[a],q=corners[b];
+  edgeDirections[a*8+b]=Math.abs(p[0]-q[0]) + 2*Math.abs(p[1]-q[1]) + 4*Math.abs(p[2]-q[2]);
+}
 
 // The topology in each cell depends only on its eight above/below samples.
 // Compute once instead of allocating arrays/filtering six tetrahedra per
@@ -76,22 +81,44 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
   const edges = new Map<number, number>();
   const ids = new Uint32Array(8);
   const weights = new Float32Array(8);
+  // Every edge in this tetrahedral decomposition goes in one of the
+  // seven positive lattice directions (possibly traversed backwards).
+  // Encode the canonical endpoint plus direction instead of endpoint
+  // times the entire field length; keys stay compact across all blocks.
+  // A boundary cell references the same edge in several of its triangles.
+  // Avoid repeated global map lookups while preserving insertion/face order.
+  const localEdges=new Int32Array(64);
 
   visit((x,y,z)=>{
     const cell = y * layer + z * row + x;
-    let mask = 0;
-    for (let i = 0; i < 8; i++) {
-      ids[i] = cell + offsets[i];
-      weights[i] = field[ids[i]];
-      if (weights[i] > threshold) mask |= 1 << i;
-    }
+    // The vast majority of cells in a fine grid are interior or exterior.
+    // Determine the mask from field samples before populating scratch arrays.
+    const mask = Number(field[cell+offsets[0]]>threshold)
+      | (Number(field[cell+offsets[1]]>threshold)<<1)
+      | (Number(field[cell+offsets[2]]>threshold)<<2)
+      | (Number(field[cell+offsets[3]]>threshold)<<3)
+      | (Number(field[cell+offsets[4]]>threshold)<<4)
+      | (Number(field[cell+offsets[5]]>threshold)<<5)
+      | (Number(field[cell+offsets[6]]>threshold)<<6)
+      | (Number(field[cell+offsets[7]]>threshold)<<7);
     if (mask === 0 || mask === 255) return;
+    for(let i=0;i<8;i++){
+      ids[i]=cell+offsets[i];
+      weights[i]=field[ids[i]];
+    }
 
+    localEdges.fill(-1);
     const edgeVertex = (a: number, b: number) => {
-      const low = Math.min(ids[a], ids[b]), high = Math.max(ids[a], ids[b]);
-      const key = low * field.length + high;
+      const pair=a*8+b;
+      const local=localEdges[pair];
+      if(local>=0)return local;
+      const low = Math.min(ids[a], ids[b]);
+      const key = low*8 + edgeDirections[pair];
       const old = edges.get(key);
-      if (old !== undefined) return old;
+      if (old !== undefined) {
+        localEdges[pair]=localEdges[b*8+a]=old;
+        return old;
+      }
       const index = positions.length / 3;
       let t = (threshold - weights[a]) / (weights[b] - weights[a]);
       const p = corners[a], q = corners[b];
@@ -104,6 +131,7 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
       positions.push(x - .5 + p[0] + t * (q[0] - p[0]), y - .5 + p[1] + t * (q[1] - p[1]),
         z - .5 + p[2] + t * (q[2] - p[2]));
       edges.set(key, index);
+      localEdges[pair]=localEdges[b*8+a]=index;
       capture?.keys.push(key);
       return index;
     };

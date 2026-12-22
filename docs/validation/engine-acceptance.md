@@ -51,3 +51,18 @@ Node v24.24.0, Linux x64, AMD EPYC 9V74, 9 CPU lógicas visibles, GC explícito.
 | BufferGeometry y normales | 4,50 / 10,81 | 13,23 / 24,79 |
 
 Se mantiene el campo híbrido para preservar detalle lejos del contacto y se reserva el refinamiento de calidad para asentamiento/exportación. El cuello de botella medido en la unión es la extracción, no la mutación. El siguiente incremento debe medir render y latencia de entrada y evaluar remallado regional con continuidad en las costuras. El error radial de esta región disminuye aproximadamente 99,66 % tras teselación frente a la binaria fina, **no** implica conservar el 99 % del volumen ni toda superficie. Las actualizaciones CPU/s no son FPS: no acreditan la meta de #31. #31 y #66 continúan abiertas; tampoco acreditan impresión física (#5).
+
+### Optimización de extracción — claves de arista compactas
+
+La extracción tetraédrica conserva la geometría original: las siete direcciones positivas de las aristas válidas se codifican con tres bits y el índice del extremo canónico; los triángulos de una celda reutilizan un pequeño caché de aristas. Las celdas totalmente interiores o exteriores se descartan antes de poblar los buffers temporales. No cambia la resolución, el campo firmado, las costuras, la relajación, la teselación ni el formato de proyecto. El caché de bloques sigue soldando por identidad de arista.
+
+Prueba de regresión: 30 volúmenes pseudoaleatorios reproducibles, con extracción de densidad binaria y campo firmado (60 superficies), mantienen la huella de vértices e índices anterior a esta modificación; en una comparación directa local también resultaron iguales sin redondeo. Las 19 pruebas enfocadas de malla, caché, parches y referencias pasan.
+
+Mediciones comparativas de 10 s en el mismo entorno Node/Linux descrito arriba, con otras tareas de desarrollo concurrentes, sin GPU:
+
+| Gesto | p50 total anterior → nuevo (ms) | p95 total anterior → nuevo (ms) | p50 malla anterior → nuevo (ms) | Actualizaciones CPU/s anterior → nuevo |
+| --- | ---: | ---: | ---: | ---: |
+| Cilindro | 15,32 → 12,57 | 24,50 → 19,09 | 10,48 → 8,20 | 58,94 → 72,18 |
+| Unión artística | 89,37 → 72,78 | 143,91 → 122,99 | 67,58 → 52,11 | 10,68 → 12,93 |
+
+RSS pico del proceso: cilindro 423,71 → 422,19 MiB; unión 508,71 → 509,12 MiB. No se acredita una reducción de memoria. La diferencia puntual del número final de triángulos es esperable porque el bucle de tiempo fijo realiza más operaciones; el fixture estático de geometría fina y la huella de regresión mantienen la misma triangulación y error de superficie. El tiempo de la extracción de unión sigue siendo el cuello de botella, no alcanza una actualización completa a 30 Hz y la métrica no mide cuadros renderizados. #31 sigue abierta para trabajo regional adicional y validación en un navegador de referencia.
