@@ -8,7 +8,7 @@ import { mountViewer, type Tool } from './viewer.ts';
 import { surfaceProvenance } from './provenance.ts';
 import { assemble } from './assembly.ts';
 import { artisticFusion } from './artistic-fusion.ts';
-import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece, selectionSurface } from './sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece, selectionSurface, type CutAxis } from './sculpt-operations.ts';
 import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
@@ -233,7 +233,40 @@ export function startWorkshop() {
   let showMounting=false;
   let lastMountTool:Tool|undefined;
   const finishSelect=select('sculpt-finish');
-  finishSelect.onchange=()=>viewer.setFinish(finishSelect.value as 'authors'|'clay'|'plaster'|'ceramic');
+  const projectionButton=button('sculpt-projection'),snapButton=button('sculpt-snap');
+  type ViewPreferences = {orthographic: boolean; snap: boolean; finish: 'authors'|'clay'|'plaster'|'ceramic'};
+  let viewPreferences: ViewPreferences = {orthographic:false,snap:false,finish:'authors'};
+  let viewPreferencesKey = '';
+  function applyViewPreferences() {
+    projectionButton.setAttribute('aria-pressed', String(viewPreferences.orthographic));
+    snapButton.setAttribute('aria-pressed', String(viewPreferences.snap));
+    finishSelect.value=viewPreferences.finish;
+    viewer.setProjection(viewPreferences.orthographic?'orthographic':'perspective');
+    viewer.setSnap(viewPreferences.snap);
+    viewer.setFinish(viewPreferences.finish);
+  }
+  function syncViewPreferences() {
+    const key = 'shadowverse-sculpt-view-v1:'+(onlineKey??(combined?'fusion':comparing?'comparison':participant));
+    if(key===viewPreferencesKey)return;
+    viewPreferencesKey=key;
+    viewPreferences={orthographic:false,snap:false,finish:'authors'};
+    try {
+      const raw=JSON.parse(localStorage.getItem(key)??'null');
+      if(raw) {
+        viewPreferences.orthographic=raw.orthographic===true;
+        viewPreferences.snap=raw.snap===true;
+        if(['authors','clay','plaster','ceramic'].includes(raw.finish))viewPreferences.finish=raw.finish;
+      }
+    }catch{/* malformed or unavailable preferences do not affect the work */}
+    applyViewPreferences();
+  }
+  function saveViewPreferences() {
+    try {localStorage.setItem(viewPreferencesKey,JSON.stringify(viewPreferences));}catch{/* preferences are optional */}
+    applyViewPreferences();
+  }
+  finishSelect.onchange=()=>{viewPreferences.finish=finishSelect.value as ViewPreferences['finish'];saveViewPreferences();};
+  projectionButton.onclick=()=>{viewPreferences.orthographic=!viewPreferences.orthographic;saveViewPreferences();};
+  snapButton.onclick=()=>{viewPreferences.snap=!viewPreferences.snap;saveViewPreferences();};
   mountToggle.onclick=()=>{showMounting=!showMounting;syncViewerTools();};
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
@@ -243,6 +276,8 @@ export function startWorkshop() {
     button('sculpt-select').disabled = button('sculpt-multi').disabled = !canSelect;
     button('sculpt-select').setAttribute('aria-pressed', String(canSelect && tool === 'select' && !navigating));
     button('sculpt-multi').setAttribute('aria-pressed', String(canSelect && tool === 'select' && multiSelect && !navigating));
+    syncViewPreferences();
+    button('center-selection').disabled = !individual() || !selections[participant].length || Boolean(pendingBase) || booleanActive;
     const editable = individual();
     const canSculpt = !booleanActive && !cutActive && (editingFusion || (editable && Boolean(selection[participant])));
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
@@ -673,7 +708,7 @@ export function startWorkshop() {
       syncSelectionControls();
     } else viewer.update({entries, selected: id, selectedIds: selections[participant], combined: false, tool: cutActive ? 'orbit' : tool,
       radius: radius.valueAsNumber, ...brushOptions(), cutPreview: cutActive ? {axis: cutAxis(), fraction: input('cut-position').valueAsNumber} : undefined,
-      placement: pendingBase ? point => placePending(point) : undefined});
+      placementPreview: pendingBase, placement: pendingBase ? point => placePending(point) : undefined});
   }
 
   function open(id: Participant) {
@@ -926,7 +961,7 @@ export function startWorkshop() {
     status.textContent = 'Piezas desagrupadas. Siguen siendo editables por separado.';
   };
 
-  const cutAxis = () => select('cut-axis').value as Axis;
+  const cutAxis = () => select('cut-axis').value as CutAxis;
   const cutKeep = () => select('cut-keep').value as 'both' | 'negative' | 'positive';
   button('cut-preview').onclick = () => {
     if (!selectedPiece() || selectedPieces().length !== 1) return;
@@ -997,6 +1032,7 @@ export function startWorkshop() {
   button('zoom-in').onclick = () => viewer.zoom(.8);
   button('zoom-out').onclick = () => viewer.zoom(1.25);
   button('frame').onclick = () => viewer.frame();
+  button('center-selection').onclick = () => viewer.frame('orbit',true);
   button('front-view').onclick = () => viewer.frame('front');
   button('side-view').onclick = () => viewer.frame('side');
   button('top-view').onclick = () => viewer.frame('top');
