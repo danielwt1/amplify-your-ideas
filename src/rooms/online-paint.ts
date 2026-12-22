@@ -40,7 +40,7 @@ function blendPaintings(pictures: ImageData[]) {
   return result;
 }
 
-export function mountPaintingRound(resultForRoom: () => Promise<PaintContribution[]>) {
+export function mountPaintingRound(resultForRoom: () => Promise<PaintContribution[]>, artifactChanged?:(room:LobbyRoom,artifact?:{kind:'painting';pixels:ImageData})=>void) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`game-online-paint-${id}`) as T;
   const status = get('status');
   const title = get('title');
@@ -60,6 +60,8 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
   let activeRound = '';
   let allDelivered = false;
   let loaded = false;
+  let room:LobbyRoom|undefined;
+  let combined:ImageData|undefined;
   let loading = false;
   let failed = false;
   function drawReveal() {
@@ -67,6 +69,7 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
     mix.hidden = !allDelivered || loaded || failed;
     mix.disabled = loading;
     retry.hidden = !allDelivered || !failed;
+    if (room) artifactChanged?.(room, combined ? {kind:'painting',pixels:combined}:undefined);
     if (!allDelivered) return;
     title.textContent = loaded ? 'Revelación' : 'Pinturas listas';
     if (!loaded && !failed) status.textContent = loading ? 'Mezclando las pinturas…' : 'Todos entregaron. Ya puedes ver la obra conjunta.';
@@ -112,8 +115,9 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
         const frame = decoded[index];
         return frame.status === 'fulfilled' ? [{name: `${art.slot} · ${art.name}`, pixels: frame.value}] : [];
       });
-      if (!originals.length) throw Error('No readable paintings');
-      const scenes = [{name: 'Obra conjunta', pixels: blendPaintings(originals.map(art => art.pixels))}, ...originals];
+      if (originals.length !== contributions.length || contributions.length !== room?.players.length || contributions.some((art,i)=>art.slot!==room?.players[i].slot)) throw Error('No se pudieron recuperar todos los aportes.');
+      combined=blendPaintings(originals.map(art => art.pixels));
+      const scenes = [{name: 'Obra conjunta', pixels: combined}, ...originals];
       const context = result.getContext('2d')!;
       const display = (index: number) => {
         context.putImageData(scenes[index].pixels, 0, 0);
@@ -130,7 +134,7 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
       }));
       display(0);
       loaded = true;
-      status.textContent = originals.length < contributions.length ? 'Algunos aportes no se pudieron mostrar.' : '';
+      status.textContent = 'Consulta la obra conjunta o cada original.';
     }).catch(() => {
       if (round !== activeRound) return;
       failed = true;
@@ -144,11 +148,13 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
 
   mix.onclick = showResult;
   retry.onclick = showResult;
-  return (room: LobbyRoom) => {
+  return (next: LobbyRoom) => {
+    room=next;
     const key = `shadowverse-paint-round:${room.id}:${room.round}:${room.me}`;
     if (key !== activeRound) {
       activeRound = key;
       loaded = loading = failed = false;
+      combined=undefined;
       relief.hidden = true;
       reliefToggle.textContent = 'Ver relieve 3D';
       reliefToggle.setAttribute('aria-expanded', 'false');
@@ -163,7 +169,7 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
     drawReveal();
     players.replaceChildren(...room.players.map(player => {
       const row = document.createElement('li');
-      row.textContent = `${player.name}${player.slot === room.me ? ' (tú)' : ''} · ${player.ready ? 'Entregó' : 'Pintando'}`;
+      row.textContent = `${player.name}${player.slot === next.me ? ' (tú)' : ''} · ${player.ready ? 'Entregó' : 'Pintando'}`;
       return row;
     }));
 

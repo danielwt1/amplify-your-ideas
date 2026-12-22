@@ -19,6 +19,7 @@
           <button id="game-new"><span>Nueva partida</span><small>Configura una sala cooperativa</small></button>
           <button id="game-join"><span>Unirse a partida</span><small>Por invitación o sala pública</small></button>
           <button id="game-free"><span>Taller libre A/B</span><small>Dos aportes en este dispositivo</small></button>
+          <button id="game-museum-button"><span>Museo</span><small>Descubre obras colectivas</small></button>
           <button id="game-settings"><span>Ajustes</span></button>
         </nav>
       </div>
@@ -137,6 +138,20 @@
           <p id="game-public-status" class="game-room-notice" role="status"></p>
           <ul id="game-public-list" class="game-public-list"></ul>
         </section>
+      </div>
+      <div id="game-museum" class="game-page" hidden>
+        <button class="game-back" data-game-back>← Menú</button>
+        <h1>Museo</h1>
+        <div class="museum-actions"><button id="museum-refresh" class="game-room-secondary">Actualizar</button><button id="museum-mine-button" class="game-room-secondary">Mis publicaciones</button></div>
+        <div id="museum-mine" aria-live="polite"></div>
+        <p id="museum-status" role="status"></p><div id="museum-grid" class="museum-grid"></div>
+        <button id="museum-more" class="game-room-secondary" hidden>Cargar más</button>
+      </div>
+      <div id="game-artwork" class="game-page" hidden>
+        <button id="museum-art-back" class="game-back">← Museo</button>
+        <h1 id="museum-art-title">Obra</h1><p id="museum-art-authors"></p>
+        <div id="museum-artifact"></div><p id="museum-art-status" role="status"></p>
+        <button id="museum-share" class="game-room-secondary">Compartir enlace</button>
       </div>
       <div id="game-preferences" class="game-page" hidden>
         <button class="game-back" data-game-back>← Volver</button>

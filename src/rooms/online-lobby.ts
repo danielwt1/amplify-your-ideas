@@ -1,5 +1,6 @@
 import { mountPaintingRound } from './online-paint.ts';
 import { mountSculptureRound } from './online-sculpt.ts';
+import { mountPublicationControls,type PublicationDraftArtifact } from '../gallery/publication-controls.ts';
 import { failedLobbyConnection, lobbyConnectionMessage, participantLabel, type LobbyConnection } from './lobby-feedback.ts';
 import type { MatchConfig } from '../match-config.ts';
 import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type PublicRoom } from './amplify-lobby.ts';
@@ -26,6 +27,10 @@ function describe(error: unknown): string {
       case 'room_inaccessible': return 'La sala o la invitación ya no está disponible.';
       case 'room_full': return 'La sala se llenó. Busca otra partida o vuelve a intentarlo más tarde.';
       case 'room_started': return 'La partida ya comenzó.';
+      case 'round_mismatch': return 'La ronda cambió. Recuperando su estado…';
+      case 'round_not_revealed': return 'Falta completar la ronda actual.';
+      case 'round_limit': return 'Esta sala completó sus diez rondas. Crea una nueva partida.';
+      case 'room_not_ready': return 'Faltan participantes para comenzar una ronda.';
       case 'room_creation_limit': return 'Se alcanzó el límite de creación de salas. Inténtalo más tarde.';
     }
     if (error.code === '42501') return 'Tu sesión ya no tiene acceso. Vuelve a iniciar sesión.';
@@ -61,6 +66,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   const listing = get<HTMLButtonElement>('game-public-refresh');
   let connection: ReturnType<typeof connectAmplifyLobby> | undefined;
   let current: Seat | undefined;
+  let historyRound: number|undefined;
+  let roundError = '';
   let saved: Pick<Seat, 'privacy' | 'guestSecret' | 'invitation'> & { id: string } | undefined;
   try { saved = JSON.parse(sessionStorage.getItem(roomKey) ?? 'null') ?? undefined; } catch {}
   const client = () => connection ??= connectAmplifyLobby(url, key).catch(error => {
@@ -101,7 +108,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     }
     const notConnected = linkState !== 'connected';
     if (active && notConnected) {
-      for (const action of [start, renew, leave, deliver, deliverSculpture]) action.disabled = true;
+      for (const action of [start, renew, leave, deliver, deliverSculpture, nextRound]) action.disabled = true;
       get('game-lobby-seats').setAttribute('aria-label', 'Últimas plazas confirmadas');
     } else get('game-lobby-seats').setAttribute('aria-label', 'Plazas de la sala');
   }
@@ -130,7 +137,79 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   let sendingSculpture = false;
   let sculptSubmission: {roomId: string; round: number; project: string; failed: boolean} | undefined;
   let sculptureError = '';
-  let submission: { roomId: string; png: string; failed: boolean } | undefined;
+  let submission: { roomId: string; round:number; png: string; failed: boolean } | undefined;
+  const roundTools=document.createElement('div');
+  roundTools.id='game-round-tools';
+  roundTools.className='game-online-tools';
+  roundTools.hidden=true;
+  const roundLabel=document.createElement('span');
+  roundLabel.setAttribute('aria-live','polite');
+  const roundSelect=document.createElement('select');
+  roundSelect.id='game-round-history';
+  roundSelect.setAttribute('aria-label','Elegir ronda');
+  const nextRound=document.createElement('button');
+  nextRound.id='game-next-round';nextRound.type='button';nextRound.textContent='Nueva ronda';
+  const roundMessage=document.createElement('span');roundMessage.setAttribute('role','status');
+  roundTools.append(roundLabel,roundSelect,nextRound,roundMessage);
+  get('game-lobby-setup').before(roundTools);
+  const studioHistoryButtons=['paint','sculpt'].map(mode=>{
+    const button=document.createElement('button');
+    button.id='online-'+mode+'-history';button.type='button';button.textContent='Rondas anteriores';
+    button.hidden=true;
+    button.onclick=()=>{
+      if(!current||mutating||!current.room.previousRounds.length)return;
+      historyRound=current.room.previousRounds.at(-1);
+      draw();
+    };
+    get('online-'+mode+'-actions').prepend(button);
+    return button;
+  });
+  function presentedRoom():LobbyRoom|undefined {
+    const room=current?.room;
+    if(!room)return;
+    if(historyRound===undefined||!room.previousRounds.includes(historyRound))return room;
+    return {...room,round:historyRound,phase:'revealed',players:room.players.map(p=>({...p,ready:true,hasDraft:true}))};
+  }
+  function renderRoundTools(room:LobbyRoom) {
+    roundTools.hidden=room.phase==='lobby';
+    roundLabel.textContent=historyRound===undefined?'Ronda '+room.round:'Ronda '+historyRound+' · anterior';
+    roundSelect.hidden=room.previousRounds.length===0;
+    roundSelect.disabled=mutating;
+    if(!roundSelect.hidden) {
+      const options=[{round:room.round,label:'Ronda actual · '+room.round},...room.previousRounds.slice().reverse().map(round=>({round,label:'Ronda '+round}))];
+      const signature=options.map(o=>o.round).join(',');
+      if(roundSelect.dataset.rounds!==signature){
+        roundSelect.dataset.rounds=signature;
+        roundSelect.replaceChildren(...options.map(o=>{const option=document.createElement('option');option.value=String(o.round);option.textContent=o.label;return option;}));
+      }
+      roundSelect.value=String(historyRound??room.round);
+    }
+    nextRound.hidden=!room.isHost||room.phase!=='revealed'||historyRound!==undefined;
+    nextRound.disabled=mutating||linkState!=='connected'||room.round>=10;
+    roundMessage.textContent=roundError||(room.round>=10&&room.phase==='revealed'?'La sala completó diez rondas.':'');
+    for(const button of studioHistoryButtons)button.hidden=room.previousRounds.length===0||mutating;
+  }
+  roundSelect.onchange=()=>{
+    if(!current||mutating)return;
+    const picked=Number(roundSelect.value);
+    historyRound=current.room.previousRounds.includes(picked)?picked:undefined;
+    draw();
+  };
+  nextRound.onclick=async()=>{
+    if(!current||mutating||linkState!=='connected'||!current.room.isHost||current.room.phase!=='revealed'||historyRound!==undefined)return;
+    const seat=current;roundError='';mutating=true;renderRoundTools(seat.room);
+    try {
+      const room=await (await client()).lobby.nextRound(seat.room.id,seat.room.round,seat.guestSecret);
+      if(current?.room.id===seat.room.id&&current.guestSecret===seat.guestSecret)remember({...current,room});
+    } catch(error) {
+      roundError=describe(error);
+      if(!(error instanceof LobbyError&&['round_mismatch','round_not_revealed','round_limit','room_not_ready'].includes(error.message)))updateConnection(failedConnection(error));
+    } finally {
+      mutating=false;
+      if(location.hash==='#sala'){draw();void refresh();}
+    }
+  };
+
   let pendingGuest: { target: string; secret: string } | undefined;
   let guestHostSecret: string | undefined;
   let hostRequest: { configuration: string; roomId: string } | undefined;
@@ -234,9 +313,14 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       submission = undefined;
       sculptSubmission = undefined;
       sculptureError = '';
+      historyRound=undefined;roundError='';
       get('paint-workspace').inert = false;
       if (!get('sculpt').hasAttribute('aria-busy')) get('sculpt').inert = false;
     }
+    if(current&&seat&&current.room.id===seat.room.id&&current.room.round!==seat.room.round){
+      submission=undefined;sculptSubmission=undefined;sculptureError='';roundError='';
+    }
+    if(historyRound!==undefined&&!seat?.room.previousRounds.includes(historyRound))historyRound=undefined;
     current = seat;
     saved = seat && { id: seat.room.id, privacy: seat.privacy, guestSecret: seat.guestSecret,
       invitation: seat.room.isHost && seat.privacy === 'private' ? seat.invitation : undefined };
@@ -249,7 +333,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
 
   const editor = (): OnlineStudio | undefined => {
     const room = current?.room;
-    if (room?.phase !== 'creating') return;
+    if (room?.phase !== 'creating'||historyRound!==undefined) return;
     if (room.sculptOnline && !room.players.some(player => player.slot === room.me && player.ready)) return { key: `shadowverse-sculpt-round:${room.id}:${room.round}:${room.me}`, slot: room.me, mode: 'sculpt' };
     if (!room.paintOnline || room.players.some(player => player.slot === room.me && player.ready)) return;
     return { key: `shadowverse-paint-round:${room.id}:${room.round}:${room.me}`, slot: room.me, mode: 'paint' };
@@ -272,27 +356,37 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     } finally { if (mutating) { mutating = false; draw(); } }
   };
 
+  const publication=mountPublicationControls((name,args)=>client().then(connected=>connected.rpc(name,args)),()=>current?.guestSecret);
+  function artifactChanged(room:LobbyRoom,artifact?:PublicationDraftArtifact) {
+    if(!current||room.id!==current.room.id||room.round!==presentedRoom()?.round)return;
+    publication(room,room.round===current.room.round&&current.room.phase==='revealed'?artifact:undefined);
+  }
   const paintingRound = mountPaintingRound(async () => {
-    if (!current) throw Error('No active painting round');
-    const { room, guestSecret } = current;
-    return (await client()).lobby.paintingResult(room.id, guestSecret);
-  });
+    const room=presentedRoom();if(!room)throw Error('No active painting round');
+    const guestSecret=current?.guestSecret;
+    return (await client()).lobby.paintingResult(room.id, guestSecret,room.round);
+  },artifactChanged);
 
   deliver.onclick = async () => {
     if (!current || mutating || linkState !== 'connected' || editor()?.mode !== 'paint') return;
     const seat = current;
-    const png = submission?.roomId === seat.room.id ? submission.png : capturePaint();
+    const png = submission?.roomId === seat.room.id && submission.round===seat.room.round ? submission.png : capturePaint();
     if (!png) { progress.textContent = 'Termina el trazo antes de entregar.'; return; }
-    submission = { roomId: seat.room.id, png, failed: false };
+    submission = { roomId: seat.room.id, round:seat.room.round,png, failed: false };
     sendingPainting = mutating = true;
     draw();
     try {
-      const room = await (await client()).lobby.submitPainting(seat.room.id, png, seat.guestSecret);
-      if (current?.room.id === room.id) remember({ ...current, room });
+      const room = await (await client()).lobby.submitPainting(seat.room.id, png, seat.guestSecret,seat.room.round);
+      if (current?.room.id === room.id&&current.room.round===seat.room.round) remember({ ...current, room });
       submission = undefined;
     } catch (error) {
-      submission = { roomId: seat.room.id, png, failed: true };
-      updateConnection(failedConnection(error));
+      if(error instanceof LobbyError&&['round_mismatch','paint_locked','invalid_paint'].includes(error.message)){
+        submission=undefined;
+        roundError=error.message==='invalid_paint'?'La pintura no es válida o excede el tamaño permitido.':describe(error);
+      }else {
+        submission = { roomId: seat.room.id,round:seat.room.round,png,failed:true };
+        updateConnection(failedConnection(error));
+      }
     } finally {
       sendingPainting = mutating = false;
       if (location.hash === '#sala') { draw(); void refresh(); }
@@ -300,10 +394,10 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   };
 
   const sculptureRound = mountSculptureRound(async () => {
-    if (!current) throw Error('No active sculpture round');
-    const { room, guestSecret } = current;
+    const room=presentedRoom();if(!room)throw Error('No active sculpture round');
+    const guestSecret=current?.guestSecret;
     return (await client()).lobby.sculptureResult(room.id, room.round, guestSecret);
-  });
+  },artifactChanged);
 
   deliverSculpture.onclick = async () => {
     if (!current || mutating || linkState !== 'connected' || editor()?.mode !== 'sculpt') return;
@@ -349,11 +443,13 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     get('game-lobby-setup').hidden = painting || sculpting;
     get('game-online-paint').hidden = !painting;
     get('game-online-sculpt').hidden = !sculpting;
-    if (submission && (submission.roomId !== room.id || room.players.some(player => player.slot === room.me && player.ready))) submission = undefined;
+    if (submission && (submission.roomId !== room.id || submission.round!==room.round || room.players.some(player => player.slot === room.me && player.ready))) submission = undefined;
     if (sculptSubmission && (sculptSubmission.roomId !== room.id || sculptSubmission.round !== room.round || room.players.some(player => player.slot === room.me && player.ready))) sculptSubmission = undefined;
     get('game-lobby-back').textContent = '← Menú';
+    renderRoundTools(room);
     editorChanged();
     const active = editor();
+    if(active)studioLabel.textContent=(active.mode==='sculpt'?'Escultura':'Pintura')+' online · '+room.me+' · Ronda '+room.round;
     if (active?.mode === 'sculpt') {
       if (!get('sculpt').hasAttribute('aria-busy')) get('sculpt').inert = Boolean(sculptSubmission);
       deliverSculpture.disabled = sendingSculpture || linkState !== 'connected';
@@ -373,21 +469,22 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       deliver.textContent = pending?.failed ? 'Reintentar entrega' : 'Entregar mi pintura';
       const ready = room.players.filter(player => player.ready).length;
       const message = sendingPainting ? 'Entregando tu pintura…' : pending?.failed ? 'No se pudo confirmar la entrega.'
-        : `${ready} de ${room.players.length} entregaron`;
+        : roundError||`${ready} de ${room.players.length} entregaron`;
       if (progress.textContent !== message) progress.textContent = message;
       drawConnection();
       return;
     }
     get('paint-workspace').inert = false;
     if (painting) {
-      paintingRound(room);
+      const shown=presentedRoom()!;
+      paintingRound(shown);
       Array.from(get('game-online-paint-players').children).forEach((item, i) => {
-        const player = room.players[i];
+        const player = shown.players[i];
         if (item instanceof HTMLElement && player) { item.dataset.slot = player.slot; item.textContent = `${player.slot} · ${item.textContent}`; }
       });
       drawConnection(); return;
     }
-    if (sculpting) { sculptureRound(room); drawConnection(); return; }
+    if (sculpting) { sculptureRound(presentedRoom()!); drawConnection(); return; }
     get('game-lobby-title').textContent = 'Sala de partida';
     get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
     lobbyStatus.textContent = room.players.length < 2 ? 'Esperando a otro participante.'
@@ -583,6 +680,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   window.addEventListener('online', () => { void refresh(true); });
   window.addEventListener('hashchange', () => {
     if (location.hash !== '#sala') {
+      historyRound=undefined;
       get('paint-workspace').inert = false;
       if (sculptSubmission && !get('sculpt').hasAttribute('aria-busy')) get('sculpt').inert = false;
       drawConnection();
@@ -611,6 +709,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     },
     join,
     editor,
+    publicationRpc:(name:string,args:Record<string,unknown>)=>client().then(connected=>connected.rpc(name,args)),
+    publicationIdentity:()=>({roomId:current?.room.id??saved?.id,secret:current?.guestSecret??saved?.guestSecret}),
     showRoom() {
       if (current) draw();
       else if (!saved) { go('#unirse'); return; }

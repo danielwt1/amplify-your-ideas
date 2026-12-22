@@ -1,11 +1,11 @@
 import type { mountViewer } from '../viewer.ts';
 import type { LobbyRoom, SculptureContribution } from './amplify-lobby.ts';
 import type { SculptRoundResult } from './sculpt-round-composition.ts';
-import { stlOf } from '../mesh.ts';
+import { stlOf,type Surface } from '../mesh.ts';
 import { inspectPrint } from '../print-check.ts';
 
 /** A real room's revealed sculptures. This viewer never mutates the submitted projects. */
-export function mountSculptureRound(resultForRoom: () => Promise<SculptureContribution[]>) {
+export function mountSculptureRound(resultForRoom: () => Promise<SculptureContribution[]>,artifactChanged?:(room:LobbyRoom,artifact?:{kind:'sculpture';surface:Surface})=>void) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById('game-online-sculpt-' + id) as T;
   const title = get('title'), status = get('status'), players = get('players');
   const mix = get<HTMLButtonElement>('mix'), retry = get<HTMLButtonElement>('retry');
@@ -39,6 +39,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     }
     exportButton.hidden = !result?.surface || selected !== -1;
     originalButton.hidden = selected < 0 || !result?.originals[selected];
+    if(room)artifactChanged?.(room,result?.surface?{kind:'sculpture',surface:result.surface}:undefined);
   }
 
   async function renderSelected(key: string) {

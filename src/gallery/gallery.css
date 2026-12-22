@@ -1,0 +1,19 @@
+.game-content:has(#game-museum:not([hidden]),#game-artwork:not([hidden])){width:min(1040px,100%);max-width:1040px}
+.museum-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.museum-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px;margin:16px 0}
+.museum-card{color:inherit;display:grid;text-align:left;gap:8px;border:1px solid #53615e;border-radius:8px;padding:12px;background:#25302f;cursor:pointer}
+.museum-card:hover,.museum-card:focus-visible{border-color:#9ed8c7}
+.museum-card img{width:100%;aspect-ratio:1;object-fit:contain;background:#202a2a;border-radius:4px}
+.museum-card small{color:#b9c4bf}
+.museum-mine-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;border-bottom:1px solid #53615e}
+.publication-panel{margin-top:24px;border-top:1px solid #53615e;padding-top:18px;display:grid;gap:10px}
+.publication-panel label{display:grid;gap:8px}
+.publication-panel input{font:inherit;padding:10px;color:inherit;background:#202a2a;border:1px solid #53615e;border-radius:5px}
+.publication-artifact{width:100%;aspect-ratio:1;max-height:65vh;display:grid;place-items:center;overflow:hidden;background:#202a2a}
+.publication-artifact img,.publication-artifact canvas{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.publication-preview{max-width:560px}
+#museum-artifact{margin:18px auto;max-width:780px}
+.publication-panel [hidden],.publication-panel[hidden]{display:none}
+
+.publication-thumbnail{width:128px;height:128px;object-fit:contain;border-radius:4px}
+.publication-raster{display:grid;max-height:100%;max-width:100%;grid-template-rows:minmax(0,1fr) auto;justify-items:center;gap:4px;overflow:hidden}
