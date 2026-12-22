@@ -1,3 +1,5 @@
+import { defaultRoundPlacement, fusePlacedRound } from './manual-sculpt-placement.ts';
+import type { RoundPlacement } from './manual-placement-pose.ts';
 import { artisticFusion } from '../artistic-fusion.ts';
 import { checkSurface, type Surface } from '../mesh.ts';
 import { inspectPrint } from '../print-check.ts';
@@ -14,6 +16,7 @@ export type SculptRoundResult = {
   originals: Original[];
   surface?: Surface;
   error?: string;
+  placementDefaults?: RoundPlacement[];
 };
 
 export function decodeOnlineSculpture(project: string): Piece[] {
@@ -45,7 +48,7 @@ export function decodeOnlineSculpture(project: string): Piece[] {
  * Each artistic fusion uses the existing two-source implicit-field engine.
  * No intermediate is exported as a successful result; if any contact fails,
  * all valid original contributions remain accessible independently. */
-export function composeSculptureRound(contributions: readonly SculptureContribution[], expectedSlots: readonly Slot[]): SculptRoundResult {
+export function composeSculptureRound(contributions: readonly SculptureContribution[], expectedSlots: readonly Slot[], placement?: readonly RoundPlacement[]): SculptRoundResult {
   const expected = [...expectedSlots].sort();
   const ordered = [...contributions].sort((a,b) => a.slot.localeCompare(b.slot));
   if (expected.length < 2 || expected.length > 4 || new Set(expected).size !== expected.length ||
@@ -62,7 +65,11 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
     }
   }
   if (invalid) return { originals, error: 'Uno o más aportes no cumplen los límites de geometría. No se exportará una obra incompleta.' };
+  let placementDefaults: RoundPlacement[];
+  try { placementDefaults=defaultRoundPlacement(originals); }
+  catch { return { originals, error:'No se pueden preparar los límites de los aportes.' }; }
   try {
+    if(placement)return { originals, placementDefaults, surface:fusePlacedRound(originals,placement) };
     let accumulated = originals[0].pieces;
     let surface: Surface | undefined;
     for (let i = 1; i < originals.length; i++) {
@@ -82,8 +89,8 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
       }
     }
     if (!surface || !inspectPrint(surface,65).ok) throw new Error('La malla conjunta no pasa la comprobación STL de 65 mm.');
-    return { originals, surface };
+    return { originals, surface, placementDefaults };
   } catch (error) {
-    return { originals, error: error instanceof Error ? error.message : 'No se pudo producir una fusión válida.' };
+    return { originals, placementDefaults, error: error instanceof Error ? error.message : 'No se pudo producir una fusión válida.' };
   }
 }
