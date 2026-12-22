@@ -15,6 +15,7 @@ import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
 import { WorkshopHistory, type WorkshopSnapshot } from './workshop-history.ts';
 import type {mountLightStudio} from './light-studio.ts';
 import { mountQuickTools } from './quick-tools.ts';
+import { decodeOnlineSculpture } from './rooms/sculpt-round-composition.ts';
 
 type Brush = ClayBrush|'hands';
 type Axis = 'x' | 'y' | 'z';
@@ -1230,7 +1231,23 @@ export function startWorkshop() {
     open(key ? 'A' : localParticipant);
   }
 
+  /** Only committed geometry belonging to this exact local room key is sealed.
+   * A pointer gesture, pending cut/boolean/placement, and local A/B projects
+   * must never leak into the submitted sculpture. */
+  function captureOnlineProject(key: string): string | undefined {
+    if (!onlineKey || key !== onlineKey || participant !== 'A' || !individual()) return;
+    if (pendingBase || cutActive || booleanActive) throw Error('Confirma o cancela la herramienta pendiente antes de entregar.');
+    if (viewer.hasActiveStroke()) throw Error('Termina el gesto antes de entregar.');
+    if (!pieces.A.length) return;
+    const encoded = encodePieces(pieces.A);
+    if (encoded !== histories.A.current.encoded) throw Error('Termina el gesto antes de entregar.');
+    // Validate the stricter online size/cell budget before starting the request.
+    decodeOnlineSculpture(encoded);
+    save('A');
+    return encoded;
+  }
+
   refresh();
   viewer.frame();
-  return { setOnlineRoom };
+  return { setOnlineRoom, captureOnlineProject };
 }

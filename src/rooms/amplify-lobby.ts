@@ -7,6 +7,10 @@ export type LobbyRoom = Readonly<{
   previousRounds: readonly number[];
 }>;
 export type PaintContribution = Readonly<{slot: Slot; name: string; png: string}>;
+export type SculptureContribution = Readonly<{slot: Slot; name: string; project: string}>;
+/** Independent online decoding/transport budget; local workshop files may be larger. */
+export const sculptureSubmissionLimit = 2_000_000;
+export const sculptureSubmissionCellLimit = 2_097_152;
 export type PublicRoom = Readonly<{ id: string; mode: Mode; capacity: Capacity; occupied: number }>;
 export type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{
   data: unknown; error: {message: string; code?: string} | null;
@@ -136,6 +140,27 @@ export function createLobbyClient(rpc:Rpc) {
           || !/^[A-Za-z0-9+/]+={0,2}$/.test(png)) return invalid();
         return { slot, name, png };
       });
+    },
+    async submitSculpture(id: string, round: number, project: string, secret?: string) {
+      if (!integer(round) || round < 1 || typeof project !== 'string' || !project.length
+        || project.length > sculptureSubmissionLimit || new TextEncoder().encode(project).length > sculptureSubmissionLimit) {
+        throw new LobbyError('invalid_sculpture', 'Escultura o ronda inválida. El límite online es de 2 MB.');
+      }
+      return decodeRoom(await invoke('sculpt_submit', {p_room: id, p_secret: secret ?? null, p_round: round, p_project: project}));
+    },
+    async sculptureResult(id: string, round: number, secret?: string): Promise<SculptureContribution[]> {
+      if (!integer(round) || round < 1) return invalid();
+      const result = await invoke('sculpt_result', {p_room: id, p_secret: secret ?? null, p_round: round});
+      if (!Array.isArray(result) || result.length < 2 || result.length > 4) return invalid();
+      const contributions = result.map(raw => {
+        const { slot, name, project } = object(raw);
+        if (!isSlot(slot) || typeof name !== 'string' || typeof project !== 'string'
+          || !project.length || project.length > sculptureSubmissionLimit
+          || new TextEncoder().encode(project).length > sculptureSubmissionLimit) return invalid();
+        return { slot, name, project };
+      });
+      if (contributions.some((art, index) => index > 0 && contributions[index - 1].slot >= art.slot)) return invalid();
+      return contributions;
     },
     async start(id:string) {return decodeRoom(await invoke('start_round',{p_room:id}));},
   };

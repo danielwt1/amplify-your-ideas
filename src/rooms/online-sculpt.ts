@@ -1,0 +1,178 @@
+import type { mountViewer } from '../viewer.ts';
+import type { LobbyRoom, SculptureContribution } from './amplify-lobby.ts';
+import type { SculptRoundResult } from './sculpt-round-composition.ts';
+import { stlOf } from '../mesh.ts';
+import { inspectPrint } from '../print-check.ts';
+
+/** A real room's revealed sculptures. This viewer never mutates the submitted projects. */
+export function mountSculptureRound(resultForRoom: () => Promise<SculptureContribution[]>) {
+  const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById('game-online-sculpt-' + id) as T;
+  const title = get('title'), status = get('status'), players = get('players');
+  const mix = get<HTMLButtonElement>('mix'), retry = get<HTMLButtonElement>('retry');
+  const gallery = get('gallery'), host = get('viewer'), choices = get('views');
+  const exportButton = get<HTMLButtonElement>('export'), originalButton = get<HTMLButtonElement>('original');
+  const camera = get('camera');
+  let viewer: ReturnType<typeof mountViewer> | undefined;
+  let activeRound = '';
+  let room: LobbyRoom | undefined;
+  let result: SculptRoundResult | undefined;
+  let selected = -1; // -1 is the real fused surface, never an arrangement of multiple meshes
+  let loading = false;
+  let failure = '';
+  let cancelWorker: (() => void) | undefined;
+  let revealError = '';
+
+  function drawReveal() {
+    const allDelivered = room?.phase === 'revealed';
+    gallery.hidden = !allDelivered || !result || (!result.surface && !result.originals.length);
+    mix.hidden = !allDelivered || Boolean(result) || Boolean(failure);
+    mix.disabled = loading;
+    retry.hidden = !allDelivered || !failure;
+    retry.disabled = loading;
+    if (!allDelivered) {
+      title.textContent = 'Tu escultura está entregada';
+      status.textContent = 'Esperando a los demás.';
+    } else {
+      title.textContent = result ? 'Revelación' : 'Esculturas listas';
+      status.textContent = loading ? 'Fusionando los aportes sellados…'
+        : failure || revealError || result?.error || (result ? 'Consulta la obra conjunta o cada original.' : 'Todos entregaron. Ya puedes fusionar.');
+    }
+    exportButton.hidden = !result?.surface || selected !== -1;
+    originalButton.hidden = selected < 0 || !result?.originals[selected];
+  }
+
+  async function renderSelected(key: string) {
+    const snapshot = result;
+    if (!snapshot || key !== activeRound) return;
+    drawReveal(); // WebGL canvas must be visible when it receives its first size.
+    try {
+      viewer ??= (await import('../viewer.ts')).mountViewer(host, () => {}, () => {});
+      if (key !== activeRound || snapshot !== result) return;
+      if (selected < 0 && snapshot.surface) {
+        viewer.showSurface(snapshot.surface, undefined, true);
+      } else {
+        const original = snapshot.originals[selected];
+        if (!original) return;
+        viewer.update({ entries: original.pieces.map(piece => ({ participant: 'A', piece, offset: 0 })),
+          selected: null, combined: true, tool: 'orbit', radius: .3 });
+      }
+      viewer.frame();
+      revealError = '';
+      camera.hidden = false;
+    } catch {
+      revealError = 'No se pudo abrir este visor 3D. Puedes descargar la geometría validada o guardar los originales disponibles.';
+      camera.hidden = true;
+    }
+    drawReveal();
+  }
+
+  function showChoices(key: string) {
+    if (!result) return;
+    const buttons: { name:string; index:number }[] = [
+      ...(result.surface ? [{name: 'Obra conjunta', index:-1}] : []),
+      ...result.originals.map((art,index)=>({name: art.slot + ' · ' + art.name,index})),
+    ];
+    selected = buttons[0]?.index ?? -1;
+    choices.replaceChildren(...buttons.map(choice=>{
+      const node = document.createElement('button');
+      node.type='button';
+      node.textContent=choice.name;
+      node.setAttribute('aria-pressed',String(choice.index===selected));
+      node.onclick=()=>{
+        if (key!==activeRound) return;
+        selected=choice.index;
+        for (const button of choices.children) button.setAttribute('aria-pressed',String(button===node));
+        void renderSelected(key);
+      };
+      return node;
+    }));
+    drawReveal();
+    if (buttons.length) void renderSelected(key);
+  }
+
+  function runComposition(contributions:SculptureContribution[], slots:LobbyRoom['me'][]):Promise<SculptRoundResult> {
+    return new Promise((resolve,reject)=>{
+      const worker=new Worker(new URL('./sculpt-round-worker.ts',import.meta.url),{type:'module'});
+      const close=()=>{
+        clearTimeout(timer);
+        worker.terminate();
+        cancelWorker=undefined;
+      };
+      const timer=window.setTimeout(()=>{
+        close();reject(new Error('La composición excedió el tiempo de cálculo. Puedes reintentar.'));
+      },60_000);
+      cancelWorker=()=>{close();reject(new Error('La ronda cambió.'));};
+      worker.onmessage=(event:MessageEvent<{result?:SculptRoundResult;error?:string}>)=>{
+        close();
+        if(event.data.result) resolve(event.data.result);
+        else reject(new Error(event.data.error || 'No se pudo componer.'));
+      };
+      worker.onerror=()=>{close();reject(new Error('El cálculo 3D falló. Puedes reintentar.'));};
+      worker.onmessageerror=()=>{close();reject(new Error('No se pudo recibir la geometría.'));};
+      worker.postMessage({contributions,slots});
+    });
+  }
+
+  async function showResult() {
+    if (room?.phase!=='revealed'||loading||result) return;
+    const key=activeRound;
+    const slots=room.players.map(player=>player.slot);
+    loading=true;failure='';revealError='';drawReveal();
+    try {
+      const contributions=await resultForRoom();
+      if (key!==activeRound) return;
+      const next=await runComposition(contributions, slots);
+      if (key!==activeRound) return;
+      result=next;
+      showChoices(key);
+    } catch(error) {
+      if (key!==activeRound) return;
+      failure=error instanceof Error ? error.message : 'No se pudieron recuperar los aportes.';
+    } finally {
+      if (key===activeRound) {loading=false;drawReveal();}
+    }
+  }
+  mix.onclick=retry.onclick=()=>void showResult();
+
+  function download(blob:Blob,filename:string) {
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download=filename;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  exportButton.onclick=()=>{
+    if (!result?.surface || selected!==-1 || room?.phase!=='revealed') return;
+    try {
+      const report=inspectPrint(result.surface,65);
+      if(!report.ok) throw new Error(report.errors.join(' '));
+      download(new Blob([stlOf(result.surface,65)],{type:'model/stl'}),'shadowverse-ronda-escultura-65mm.stl');
+      status.textContent='STL de 65 mm validado geométricamente. Comprueba espesores y soportes en el laminador.';
+    } catch(error) {status.textContent=error instanceof Error ? error.message : 'No se pudo exportar el STL.';}
+  };
+  originalButton.onclick=()=>{
+    const source=result?.originals[selected];
+    if(!source || room?.phase!=='revealed') return;
+    download(new Blob([source.project],{type:'application/json'}),'shadowverse-aporte-'+source.slot+'.json');
+  };
+  get('frame').onclick=()=>viewer?.frame();
+  get('front').onclick=()=>viewer?.frame('front');
+  get('side').onclick=()=>viewer?.frame('side');
+
+  return (next: LobbyRoom) => {
+    room=next;
+    const key=`shadowverse-sculpt-round:${room.id}:${room.round}:${room.me}`;
+    if (key!==activeRound) {
+      activeRound=key;
+      cancelWorker?.();
+      loading=false;result=undefined;failure='';revealError='';selected=-1;
+      choices.replaceChildren();camera.hidden=true;
+      viewer?.showSurface();
+    }
+    players.replaceChildren(...room.players.map(player=>{
+      const item=document.createElement('li');
+      item.dataset.player=player.slot;
+      item.textContent=`${player.slot} · ${player.name}${player.slot===room!.me?' (tú)':''} · ${player.ready?'Entregó':'Modelando'}`;
+      return item;
+    }));
+    drawReveal();
+  };
+}
