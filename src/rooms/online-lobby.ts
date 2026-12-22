@@ -1,9 +1,10 @@
+import {decideDraft,digestDraft,readDraftMeta,writeDraftMeta,readDraftData,type DraftMeta,type DraftAck} from './private-draft-sync.ts';
 import { mountPaintingRound } from './online-paint.ts';
 import { mountSculptureRound } from './online-sculpt.ts';
 import { mountPublicationControls,type PublicationDraftArtifact } from '../gallery/publication-controls.ts';
 import { failedLobbyConnection, lobbyConnectionMessage, participantLabel, type LobbyConnection } from './lobby-feedback.ts';
 import type { MatchConfig } from '../match-config.ts';
-import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type PublicRoom } from './amplify-lobby.ts';
+import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type PublicRoom, type PrivateDraft } from './amplify-lobby.ts';
 
 declare const __SHADOWVERSE_BACKEND_URL__: string;
 declare const __SHADOWVERSE_PUBLISHABLE_KEY__: string;
@@ -38,7 +39,7 @@ function describe(error: unknown): string {
   return 'No se pudo conectar con la sala. Vuelve a intentarlo.';
 }
 
-export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () => void, capturePaint: () => string | undefined, captureSculpture: () => string | undefined) {
+export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () => void, capturePaint: () => string | undefined, captureSculpture: () => string | undefined, restoreOnlineDraft:(editor:OnlineStudio,payload:string,expected:string|null)=>boolean) {
   const url = typeof __SHADOWVERSE_BACKEND_URL__ === 'string' ? __SHADOWVERSE_BACKEND_URL__ : '';
   const key = typeof __SHADOWVERSE_PUBLISHABLE_KEY__ === 'string' ? __SHADOWVERSE_PUBLISHABLE_KEY__ : '';
   if (!url || !key) return;
@@ -308,6 +309,111 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     return { name: choice.nickname, guestSecret: pendingGuest.secret };
   }
 
+  type DraftSession={
+    key:string; meta:DraftMeta; remote?:PrivateDraft; ack?:DraftAck; busy:boolean;
+    conflict:boolean; decision?:'local'|'remote'; snapshot?:{payload:string|null;hash:string|null};
+  };
+  let draftSession:DraftSession|undefined;
+  const draftControls=['paint','sculpt'].map(mode=>{
+    const container=document.createElement('span');container.className='online-draft-sync';container.id='online-'+mode+'-draft-sync';
+    const message=document.createElement('span');message.setAttribute('role','status');
+    const local=document.createElement('button');local.type='button';local.textContent='Conservar mi borrador';local.hidden=true;
+    const remote=document.createElement('button');remote.type='button';remote.textContent='Recuperar versión guardada';remote.hidden=true;
+    local.onclick=()=>{if(draftSession){draftSession.decision='local';void syncDraft();}};
+    remote.onclick=()=>{if(draftSession&&confirm('Se reemplazará el borrador abierto por la versión guardada. ¿Continuar?')){draftSession.decision='remote';void syncDraft();}};
+    container.append(message,local,remote);
+    get('online-'+mode+'-actions').append(container);
+    return {container,message,local,remote};
+  });
+  function draftStatus(message:string,conflict=false){
+    for(const ui of draftControls){
+      if(ui.message.textContent!==message)ui.message.textContent=message;
+      ui.local.hidden=ui.remote.hidden=!conflict;
+      ui.local.disabled=ui.remote.disabled=!navigator.onLine||linkState!=='connected';
+    }
+  }
+  function sameDraft(session:DraftSession){
+    return draftSession===session&&location.hash==='#sala'&&editor()?.key===session.key;
+  }
+  function confirmDraft(session:DraftSession,ack:DraftAck){
+    session.meta={confirmed:ack};
+    writeDraftMeta(localStorage,session.key,session.meta);
+    session.conflict=false;session.decision=undefined;
+  }
+  async function syncDraft(force=false){
+    const active=editor(),seat=current;
+    if(location.hash!=='#sala'||!active||!seat){draftSession=undefined;return}
+    if(draftSession?.key!==active.key){
+      draftSession={key:active.key,meta:readDraftMeta(localStorage,active.key),busy:false,conflict:false};
+      draftStatus('Recuperando borrador…');
+    }
+    const session=draftSession;
+    if(session.busy||mutating)return;
+    if(linkState!=='connected'||!navigator.onLine){
+      session.remote=undefined;session.ack=undefined;
+      draftStatus('Borrador local · pendiente de conexión',session.conflict);return;
+    }
+    session.busy=true;
+    try{
+      const {lobby}=await client();
+      if(!sameDraft(session))return;
+      if(force||!session.remote||!session.ack){
+        const remote=await lobby.draftGet(seat.room.id,seat.room.round,seat.guestSecret);
+        if(!sameDraft(session))return;
+        session.remote=remote;
+        session.ack={version:remote.version,hash:await digestDraft(remote.payload)};
+        if(!sameDraft(session))return;
+      }
+      const remote=session.remote, ack=session.ack;
+      const local=readDraftData(active.key);
+      const hash=session.snapshot?.payload===local?session.snapshot.hash:await digestDraft(local);
+      session.snapshot={payload:local,hash};
+      if(!sameDraft(session))return;
+      let decision=decideDraft(hash,ack,session.meta);
+      if(session.decision==='local'&&local!==null)decision='upload';
+      if(session.decision==='remote'&&remote.payload!==null)decision='restore';
+      if(decision==='conflict'){
+        session.conflict=true;draftStatus('Hay dos versiones del borrador. Elige cuál conservar.',true);return;
+      }
+      if(decision==='restore'&&remote.payload!==null){
+        // Never touch a stroke in progress or an uncommitted local gesture.
+        if(!restoreOnlineDraft(active,remote.payload,local)){
+          draftStatus('Versión guardada disponible · termina el gesto',session.conflict);return;
+        }
+        confirmDraft(session,ack);
+        draftStatus('Borrador recuperado');
+        return;
+      }
+      if(decision==='confirmed'){
+        if(session.conflict||session.meta.confirmed?.version!==ack.version||session.meta.confirmed?.hash!==ack.hash||session.meta.attempt)confirmDraft(session,ack);
+        draftStatus(ack.version?'Borrador sincronizado':'Borrador sin cambios');return;
+      }
+      if(local===null||hash===null)return;
+      // Keep the exact attempted hash across reloads and lost acknowledgements.
+      session.meta={...session.meta,attempt:{expected:ack.version,hash}};
+      writeDraftMeta(localStorage,session.key,session.meta);
+      draftStatus('Guardando borrador…');
+      const version=await lobby.draftPut(seat.room.id,seat.room.round,ack.version,local,seat.guestSecret);
+      if(!sameDraft(session))return;
+      session.remote={version,payload:local};session.ack={version,hash};
+      confirmDraft(session,session.ack);
+      draftStatus(readDraftData(active.key)===local?'Borrador sincronizado':'Cambios locales pendientes');
+    }catch(error){
+      if(!sameDraft(session))return;
+      session.remote=undefined;session.ack=undefined;session.decision=undefined;
+      if(error instanceof LobbyError&&error.message==='draft_conflict'){
+        // Fetch the most recent confirmed version on the next pass; never force
+        // an overwrite after an optimistic concurrency failure.
+        draftStatus('Recuperando la última versión guardada…');
+      }else if(error instanceof LobbyError&&(error.code==='invalid_draft'||error.message==='invalid_draft')){
+        draftStatus('El borrador local supera el límite de 2 MB o no es válido.');
+      }else if(error instanceof LobbyError&&['draft_locked','round_mismatch'].includes(error.message)){
+        draftStatus('La ronda cambió. Recuperando su estado…');
+        void refresh(true);
+      }else draftStatus('Borrador local · sincronización pendiente');
+    }finally{session.busy=false;}
+  }
+
   const remember = (seat?: Seat) => {
     if (current && (!seat || current.room.id !== seat.room.id || current.room.me !== seat.room.me || current.guestSecret !== seat.guestSecret)) {
       submission = undefined;
@@ -449,6 +555,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     renderRoundTools(room);
     editorChanged();
     const active = editor();
+    void syncDraft();
     if(active)studioLabel.textContent=(active.mode==='sculpt'?'Escultura':'Pintura')+' online · '+room.me+' · Ronda '+room.round;
     if (active?.mode === 'sculpt') {
       if (!get('sculpt').hasAttribute('aria-busy')) get('sculpt').inert = Boolean(sculptSubmission);
@@ -456,7 +563,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       deliverSculpture.textContent = sculptSubmission?.failed ? 'Reintentar entrega' : 'Entregar mi escultura';
       const ready = room.players.filter(player => player.ready).length;
       const message = sendingSculpture ? 'Entregando tu escultura…' : sculptSubmission?.failed ? 'No se pudo confirmar la entrega.'
-        : sculptureError || `${ready} de ${room.players.length} entregaron`;
+        : sculptureError || `${ready}/${room.players.length} entregaron · ${room.players.map(p=>p.slot+': '+(p.ready?'entregó':p.hasDraft?'guardó':'creando')).join(' · ')}`;
       if (sculptureProgress.textContent !== message) sculptureProgress.textContent = message;
       drawConnection();
       return;
@@ -469,7 +576,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       deliver.textContent = pending?.failed ? 'Reintentar entrega' : 'Entregar mi pintura';
       const ready = room.players.filter(player => player.ready).length;
       const message = sendingPainting ? 'Entregando tu pintura…' : pending?.failed ? 'No se pudo confirmar la entrega.'
-        : roundError||`${ready} de ${room.players.length} entregaron`;
+        : roundError||`${ready}/${room.players.length} entregaron · ${room.players.map(p=>p.slot+': '+(p.ready?'entregó':p.hasDraft?'guardó':'creando')).join(' · ')}`;
       if (progress.textContent !== message) progress.textContent = message;
       drawConnection();
       return;
@@ -677,10 +784,11 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   window.setInterval(() => { if (!document.hidden) void refresh(); }, 2_500);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   window.addEventListener('offline', () => { if (saved && location.hash === '#sala') updateConnection('offline'); });
-  window.addEventListener('online', () => { void refresh(true); });
+  window.addEventListener('online', () => { if(draftSession){draftSession.remote=undefined;draftSession.ack=undefined;} void refresh(true); });
   window.addEventListener('hashchange', () => {
     if (location.hash !== '#sala') {
       historyRound=undefined;
+      draftSession=undefined;
       get('paint-workspace').inert = false;
       if (sculptSubmission && !get('sculpt').hasAttribute('aria-busy')) get('sculpt').inert = false;
       drawConnection();

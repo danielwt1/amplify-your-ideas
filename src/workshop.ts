@@ -1,3 +1,4 @@
+import {readDraftData,writeDraftData} from './rooms/private-draft-sync.ts';
 import type {HandMode} from './hand-deformation.ts';
 import {editedReferenceTags} from './surface-reference.ts';
 import {inspectPrint,type PrintReport} from './print-check.ts';
@@ -345,7 +346,11 @@ export function startWorkshop() {
   };
 
   function save(id: Participant) {
-    try { localStorage.setItem(onlineKey ?? storageKey(id), histories[id].current.encoded); }
+    if(onlineKey){
+      if(!writeDraftData(onlineKey,histories[id].current.encoded))status.textContent='El borrador sigue en memoria. Mantén abierta la pestaña hasta sincronizarlo.';
+      return;
+    }
+    try { localStorage.setItem(storageKey(id), histories[id].current.encoded); }
     catch { status.textContent = 'No se pudo guardar el borrador en este navegador. Puedes guardar un archivo.'; }
   }
   function saveEditedFusion() {
@@ -1231,14 +1236,14 @@ export function startWorkshop() {
     }
   };
 
-  function setOnlineRoom(key?: string) {
-    if (onlineKey === key) return;
+  function setOnlineRoom(key?: string, reload=false) {
+    if (onlineKey === key && !reload) return;
     viewer.cancelStroke();
     if (!onlineKey) { localParticipant = participant; localClipboard = clipboard; }
-    if (key && onlineProjects?.key !== key) {
+    if (key && (onlineProjects?.key !== key || reload)) {
       let ownPieces: Piece[] = [];
       try {
-        const raw = localStorage.getItem(key);
+        const raw = readDraftData(key);
         if (raw) ownPieces = decodePieces(raw);
       } catch { status.textContent = 'No se pudo recuperar la escultura de esta partida.'; }
       const first = ownPieces[0]?.id ?? null;
@@ -1271,7 +1276,15 @@ export function startWorkshop() {
     return encoded;
   }
 
+  function restoreOnlineDraft(key:string,payload:string,expected:string|null):boolean{
+    if(key!==onlineKey||viewer.hasActiveStroke()||pendingBase||cutActive||booleanActive)return false;
+    if(readDraftData(key)!==expected)return false;
+    decodePieces(payload);
+    writeDraftData(key,payload);
+    setOnlineRoom(key,true);
+    return true;
+  }
   refresh();
   viewer.frame();
-  return { setOnlineRoom, captureOnlineProject };
+  return { setOnlineRoom, captureOnlineProject, restoreOnlineDraft };
 }
