@@ -11,7 +11,9 @@ import { Painting, type BrushStyle, type PaintTool } from './painting.ts';
 import { composePaint,type CompositionJob } from './paint-composition-job.ts';
 import { reframePaint, mixPaint, softenPaintEdges } from './composition.ts';
 import { paintProvenance } from './provenance.ts';
-import { decodePaintingDraft } from './painting-draft.ts';
+import { decodeOnlinePaintingDraft, decodePaintingDraft } from './painting-draft.ts';
+import { newLayer } from './paint-layers.ts';
+import type { OnlineStudio } from './rooms/online-lobby.ts';
 import { bindReveal } from './reveal.ts';
 import type { createRelief } from './relief.ts';
 
@@ -22,6 +24,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 const paint = element('paint');
+const paintWorkspace = element('paint-workspace');
 const sculpt = element('sculpt');
 const modeLabel = element('studio-mode-label');
 const paintTools = [...document.querySelectorAll<HTMLButtonElement>('[data-paint-tool]')];
@@ -72,7 +75,7 @@ function renderLayers() {
   element<HTMLSelectElement>('paint-layer-blend').value=active.blend??'source-over';(element('paint-layer-duplicate') as HTMLButtonElement).disabled=project.layers.length>=12;layerName.value=active.name; layerOpacity.value=String(Math.round(active.opacity*100));
   element('paint-layer-opacity-value').textContent=layerOpacity.value+'%';
   element('paint-layer-count').textContent=String(project.layers.length);
-  element('paint-layers-owner').textContent='Capas '+(activePainting===0?'A':'B');
+  element('paint-layers-owner').textContent=onlinePaint ? 'Mis capas' : 'Capas '+(activePainting===0?'A':'B');
   (element('paint-layer-add') as HTMLButtonElement).disabled=project.layers.length>=12;
   (element('paint-layer-delete') as HTMLButtonElement).disabled=project.layers.length===1;
   (element('paint-layer-merge') as HTMLButtonElement).disabled=!paintings[activePainting].canMergeLayer;
@@ -156,6 +159,11 @@ const relief = element('relief');
 const smoothPaint = element<HTMLInputElement>('smooth-paint');
 const paintFusionMode = element<HTMLSelectElement>('paint-fusion-mode');
 const paintDraftKey = 'shadowverse-painting-draft-v1';
+let onlinePaint: {
+  editor: OnlineStudio;
+  local: { layers: ReturnType<Painting['exportLayers']>; history: ReturnType<Painting['exportHistory']>;
+    active: number; zoom: number; focused: boolean };
+} | undefined;
 const reliefToggle = element<HTMLButtonElement>('show-relief');
 let reliefViewer: ReturnType<typeof createRelief> | undefined;
 let activePainting = 0;
@@ -257,6 +265,15 @@ element('paint-clone-reset').onclick=()=>{paintings[activePainting].resetClone()
 let draftTimer: ReturnType<typeof setTimeout>|undefined;
 function savePaintingDraft() {
   clearTimeout(draftTimer);draftTimer=undefined;
+  if (onlinePaint) {
+    const layers = paintings[0].exportLayers();
+    try { localStorage.setItem(onlinePaint.editor.key, JSON.stringify({layers, history: paintings[0].exportHistory()})); }
+    catch {
+      try { localStorage.setItem(onlinePaint.editor.key, JSON.stringify({layers})); }
+      catch { paintStatus.textContent = 'No se pudo guardar el borrador de esta partida.'; }
+    }
+    return;
+  }
   try {
     const draft = {
       version: 1,
@@ -281,7 +298,7 @@ function savePaintingDraft() {
 }
 
 function selectPainting(index: number) {
-  if(index!==0&&index!==1)return;
+  if((index!==0&&index!==1)||(onlinePaint&&index!==0))return;
   if(index!==activePainting)hidePaintCursor();
   if(activePainting!==index) {region.clear();curve.clear();}
   activePainting = index;
@@ -375,7 +392,7 @@ boards.addEventListener('wheel',event=>{
   event.preventDefault();updateZoom(activePainting,zooms[activePainting]*Math.exp(-event.deltaY*.002));
 },{passive:false});
 document.addEventListener('keydown', event => {
-  if (paint.hidden) return;
+  if (paint.hidden || paintWorkspace.inert) return;
   if (event.key === 'Escape') {
     if (!shapeMenu.hidden) closeShapes(true);
     else if (layersPanel.open) { layersPanel.open=false; layersPanel.querySelector('summary')?.focus(); }
@@ -392,7 +409,7 @@ document.addEventListener('keydown', event => {
   }
   if(event.ctrlKey||event.metaKey) {
     const key=event.key.toLowerCase();
-    if(key==='z'||key==='y') {if(!event.repeat)stepPaintHistory(key==='y'||event.shiftKey,editingRetouch);event.preventDefault();}
+    if(key==='z'||key==='y') {if(!event.repeat)stepPaintHistory(key==='y'||event.shiftKey,!onlinePaint&&editingRetouch);event.preventDefault();}
     else if(paintTool==='select'&&key==='c'&&region.hasSelection()){region.copy();event.preventDefault();}
     else if(paintTool==='select'&&key==='v'&&region.hasClipboard()){region.paste();event.preventDefault();}
     else if(paintTool==='select'&&key==='d'&&region.hasSelection()){region.duplicate();event.preventDefault();}
@@ -482,23 +499,43 @@ function showMode(sculpting: boolean) {
   document.querySelector<HTMLElement>('.sculpt-project-bar')!.hidden = !sculpting;
   paint.hidden = sculpting;
   sculpt.hidden = !sculpting;
-  modeLabel.textContent=sculpting?'Escultura':'Pintura';
+  modeLabel.textContent=sculpting?'Escultura local':'Pintura local';
   document.body.dataset.studioMode=sculpting?'sculpt':'paint';
 }
-let workshop: Promise<unknown> | undefined;
-function openStudio(mode:GameMode) {
-  const sculpting=mode==='sculpt';
-  if(sculpting&&!paint.hidden&&draftTimer!==undefined)savePaintingDraft();
-  showMode(sculpting);
-  if(sculpting&&!workshop){
-    // Do not allow clicks on the unbound controls during the lazy import.
-    sculpt.inert=true;
-    sculpt.setAttribute('aria-busy','true');
-    workshop=import('./workshop.ts').then(module=>module.startWorkshop()).catch(()=>{
-      element('sculpt-status').textContent='No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
-      workshop=undefined;
-    }).finally(()=>{sculpt.inert=false;sculpt.removeAttribute('aria-busy');});
+type SculptureWorkshop = ReturnType<typeof import('./workshop.ts').startWorkshop>;
+let workshop: Promise<SculptureWorkshop> | undefined;
+let sculptureWorkshop: SculptureWorkshop;
+let sculptureRoom: OnlineStudio | undefined;
+
+function openSculpture(editor?: OnlineStudio) {
+  sculptureRoom = editor;
+  showMode(true);
+  if (editor) {
+    document.body.dataset.sculptScope = 'online';
+    modeLabel.textContent = `Escultura online · ${editor.slot}`;
+  } else delete document.body.dataset.sculptScope;
+  if (sculptureWorkshop) {
+    sculptureWorkshop.setOnlineRoom(editor?.key);
+    return;
   }
+  if (workshop) return;
+  sculpt.inert = true;
+  sculpt.setAttribute('aria-busy','true');
+  workshop = import('./workshop.ts').then(module => {
+    sculptureWorkshop = module.startWorkshop();
+    sculptureWorkshop?.setOnlineRoom(sculptureRoom?.key);
+    return sculptureWorkshop;
+  }).catch(() => {
+    element('sculpt-status').textContent = 'No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
+    workshop = undefined;
+    return undefined;
+  }).finally(() => { sculpt.inert = false; sculpt.removeAttribute('aria-busy'); });
+}
+
+function openStudio(mode:GameMode) {
+  if (mode === 'paint') { showMode(false); return; }
+  if (!paint.hidden && draftTimer !== undefined) savePaintingDraft();
+  openSculpture();
 }
 
 function compositionJob(a:ImageData,b:ImageData):CompositionJob {
@@ -586,7 +623,7 @@ function requestComposition(){
 function schedulePaintingWork(){
   clearTimeout(draftTimer);draftTimer=setTimeout(savePaintingDraft,250);
   clearTimeout(compositionTimer);
-  if(!composition.hidden){compositionPending=true;compositionVersion++;compositionTimer=setTimeout(refreshAfterDrawing,180);}
+  if(!onlinePaint&&!composition.hidden){compositionPending=true;compositionVersion++;compositionTimer=setTimeout(refreshAfterDrawing,180);}
 }
 function refreshAfterDrawing(){
   if(paintings.some(p=>p.drawing)||retouch.drawing){compositionTimer=setTimeout(refreshAfterDrawing,180);return;}
@@ -617,12 +654,13 @@ function stepPaintHistory(redo:boolean,retouching=false){
 element('undo').onclick=()=>stepPaintHistory(false);
 element('redo').onclick=()=>stepPaintHistory(true);
 element('paint-clear-all').onclick=()=>{
-  const painting=paintings[activePainting],author=activePainting===0?'A':'B';
+  const painting=paintings[activePainting],author=onlinePaint ? '' : activePainting===0?' A':' B';
   if(painting.drawing||!painting.hasPaint)return;
-  if(!confirm('¿Borrar todas las capas del lienzo '+author+', incluidas las ocultas y bloqueadas? Puedes deshacerlo.'))return;
+  if(!confirm('¿Borrar todas las capas del lienzo'+author+', incluidas las ocultas y bloqueadas? Puedes deshacerlo.'))return;
   if(painting.clearAll())onPaintingChange();
 };
 element('join').onclick = () => {
+  if (onlinePaint) return;
   region.clear();
   const error = missingPainting(paintings.map(painting => painting.snapshot()));
   if (error) {
@@ -645,6 +683,7 @@ element('join').onclick = () => {
   };
 });
 element('example').onclick = () => {
+  if (onlinePaint) return;
   closeProject();
   if (paintings.some(painting => painting.exportStrokes().length || painting.exportLayers().layers.some(layer=>!layer.visible||layer.locked))) {
     paintStatus.textContent = 'El ejemplo se puede cargar cuando ambos lienzos están vacíos.';
@@ -737,5 +776,77 @@ layerOpacity.onchange=()=>withLayer((p,id)=>p.changeLayer(id,{opacity:layerOpaci
 selectTool(paintTool); syncPaintValues(); renderPalette(); renderLayers();
 
 
+function setPaintOwner(slot?: string) {
+  element('paint-owner-slot').textContent = slot ?? 'A';
+  element('paint-owner-label').textContent = slot ? 'Mi lienzo' : 'Lienzo A';
+  paintings[0].canvas.setAttribute('aria-label', slot ? 'Mi lienzo de pintura' : 'Lienzo editable de pintura A');
+  element('online-paint-actions').hidden = !slot;
+  if (slot) document.body.dataset.paintScope = 'online';
+  else delete document.body.dataset.paintScope;
+}
+
+function openOnlinePaint(editor: OnlineStudio) {
+  if (draftTimer !== undefined) savePaintingDraft();
+  const painting = paintings[0];
+  painting.cancelStroke();
+  onlinePaint = { editor, local: { layers: painting.exportLayers(), history: painting.exportHistory(),
+    active: activePainting, zoom: zooms[0], focused: focusedPainting } };
+  clearTimeout(compositionTimer);
+  compositionPending = false;
+  compositionVersion++;
+  const layer = newLayer('Capa 1');
+  painting.restoreLayers({ active: layer.id, layers: [layer] });
+  showMode(false);
+  setPaintOwner(editor.slot);
+  modeLabel.textContent = 'Pintura online';
+  focusedPainting = true;
+  comparePaint.setAttribute('aria-pressed','false');
+  paintStatus.textContent = '';
+  try {
+    const raw = localStorage.getItem(editor.key);
+    if (raw) {
+      const draft = decodeOnlinePaintingDraft(raw);
+      if (draft.layers) painting.restoreLayers(draft.layers);
+      else if (draft.strokes) painting.restore(draft.strokes);
+      if (draft.history) painting.restoreHistory(draft.history);
+    }
+  } catch { paintStatus.textContent = 'No se pudo recuperar el borrador de esta partida.'; }
+  selectPainting(0);
+  updateZoom(0, 1);
+}
+
+function leaveStudio() {
+  sculptureRoom = undefined;
+  delete document.body.dataset.sculptScope;
+  stopTemporaryPan();closeQuick();closeShapes();closeProject();hidePaintCursor();
+  if (!paint.hidden && draftTimer !== undefined) savePaintingDraft();
+  if (!onlinePaint) return;
+  const { local } = onlinePaint;
+  onlinePaint = undefined;
+  const painting = paintings[0];
+  painting.cancelStroke();
+  painting.restoreLayers(local.layers);
+  painting.restoreHistory(local.history);
+  paintWorkspace.inert = false;
+  setPaintOwner();
+  focusedPainting = local.focused;
+  comparePaint.setAttribute('aria-pressed',String(!focusedPainting));
+  if (!focusedPainting) boards.removeAttribute('data-focus');
+  selectPainting(local.active);
+  updateZoom(0, local.zoom);
+  if (!composition.hidden) updateComposition();
+}
+
+function capturePaint() {
+  if (!onlinePaint || paintings[0].drawing) return;
+  savePaintingDraft();
+  return paintings[0].canvas.toDataURL('image/png').split(',')[1];
+}
+
+function openOnlineStudio(editor: OnlineStudio) {
+  if (editor.mode === 'sculpt') openSculpture(editor);
+  else openOnlinePaint(editor);
+}
+
 // Mount after the existing draft restoration and control bindings.
-mountGameShell({openStudio,leaveStudio:()=>{stopTemporaryPan();closeQuick();closeShapes();closeProject();hidePaintCursor();if(!paint.hidden&&draftTimer!==undefined)savePaintingDraft();}});
+mountGameShell({ openStudio, leaveStudio, openOnlineStudio, capturePaint });

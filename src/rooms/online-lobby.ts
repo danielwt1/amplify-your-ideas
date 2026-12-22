@@ -1,11 +1,21 @@
+import { mountPaintingRound } from './online-paint.ts';
 import type { MatchConfig } from '../match-config.ts';
 import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type PublicRoom } from './amplify-lobby.ts';
 
 declare const __SHADOWVERSE_BACKEND_URL__: string;
 declare const __SHADOWVERSE_PUBLISHABLE_KEY__: string;
 
-type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; code?: string };
+type Invitation = { code: string; expiresAt: number };
+type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; invitation?: Invitation; guestSecret?: string };
+const issueInvitation = (code?: string): Invitation | undefined => code ? { code, expiresAt: Date.now() + 86_400_000 } : undefined;
+const validInvitation = (value?: Invitation) => value && isOnlineInvite(value.code) && value.expiresAt > Date.now();
+export type OnlineStudio = { key: string; slot: LobbyRoom['me']; mode: 'paint' | 'sculpt' };
+type EntryIdentity = { name: string; guestSecret?: string };
 const roomKey = 'shadowverse-online-room-v1';
+const guestHostKey = 'shadowverse-guest-host-v1';
+const nicknameKey = 'shadowverse-guest-nickname-v1';
+const newGuestSecret = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),
+  byte => byte.toString(16).padStart(2, '0')).join('');
 const modeLabel = (mode: LobbyRoom['mode']) => mode === 'painting' ? 'Pintura' : 'Escultura';
 
 function describe(error: unknown): string {
@@ -14,21 +24,26 @@ function describe(error: unknown): string {
       case 'room_inaccessible': return 'La sala o la invitación ya no está disponible.';
       case 'room_full': return 'La sala se llenó. Busca otra partida o vuelve a intentarlo más tarde.';
       case 'room_started': return 'La partida ya comenzó.';
-      case 'room_creation_limit': return 'Alcanzaste el límite de salas por hoy.';
+      case 'room_creation_limit': return 'Se alcanzó el límite de creación de salas. Inténtalo más tarde.';
     }
     if (error.code === '42501') return 'Tu sesión ya no tiene acceso. Vuelve a iniciar sesión.';
   }
   return 'No se pudo conectar con la sala. Vuelve a intentarlo.';
 }
 
-export function mountOnlineLobby(go: (hash: string) => void) {
+export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () => void, capturePaint: () => string | undefined) {
   const url = typeof __SHADOWVERSE_BACKEND_URL__ === 'string' ? __SHADOWVERSE_BACKEND_URL__ : '';
   const key = typeof __SHADOWVERSE_PUBLISHABLE_KEY__ === 'string' ? __SHADOWVERSE_PUBLISHABLE_KEY__ : '';
   if (!url || !key) return;
 
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const deliver = get<HTMLButtonElement>('online-paint-submit');
+  const progress = get('online-paint-progress');
+  const start = get<HTMLButtonElement>('game-lobby-start');
   const account = get<HTMLDialogElement>('game-account');
   const form = get<HTMLFormElement>('game-account-form');
+  const guestDialog = get<HTMLDialogElement>('game-guest');
+  const guestForm = get<HTMLFormElement>('game-guest-form');
   const accountStatus = get('game-account-status');
   const lobbyStatus = get('game-lobby-message');
   const listStatus = get('game-public-status');
@@ -37,16 +52,31 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   const renew = get<HTMLButtonElement>('game-invite-renew');
   const leave = get<HTMLButtonElement>('game-lobby-leave');
   const invite = get<HTMLInputElement>('game-invite-link');
-  const resume = get<HTMLButtonElement>('game-online-resume');
+  const resumeButtons = [get<HTMLButtonElement>('game-online-resume'), get<HTMLButtonElement>('game-home-resume')];
   const listing = get<HTMLButtonElement>('game-public-refresh');
   let connection: ReturnType<typeof connectAmplifyLobby> | undefined;
   let current: Seat | undefined;
-  let saved: Pick<Seat, 'privacy'> & { id: string } | undefined;
+  let saved: Pick<Seat, 'privacy' | 'guestSecret' | 'invitation'> & { id: string } | undefined;
   try { saved = JSON.parse(sessionStorage.getItem(roomKey) ?? 'null') ?? undefined; } catch {}
   const client = () => connection ??= connectAmplifyLobby(url, key);
   let authentication: Promise<string | undefined> | undefined;
   let fetching = false;
   let mutating = false;
+  let copiedCode: string | undefined;
+  let sendingPainting = false;
+  let submission: { roomId: string; png: string; failed: boolean } | undefined;
+  let pendingGuest: { target: string; secret: string } | undefined;
+  let guestHostSecret: string | undefined;
+  let hostRequest: { configuration: string; roomId: string } | undefined;
+  try { guestHostSecret = sessionStorage.getItem(guestHostKey) ?? undefined; } catch {}
+
+  function tabGuestSecret() {
+    if (!guestHostSecret || !/^[a-f0-9]{64}$/.test(guestHostSecret)) {
+      guestHostSecret = newGuestSecret();
+      try { sessionStorage.setItem(guestHostKey, guestHostSecret); } catch {}
+    }
+    return guestHostSecret;
+  }
 
   const getName = async () => {
     const { auth } = await client();
@@ -98,22 +128,125 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     });
   };
 
+  async function entryIdentity(target: string, creating: boolean): Promise<EntryIdentity | undefined> {
+    get('game-guest-title').textContent = creating ? 'Crear sala como invitado' : 'Entrar como invitado';
+    get('game-guest-submit').textContent = creating ? 'Crear sin cuenta' : 'Entrar sin cuenta';
+    const choice = await new Promise<{ nickname: string } | 'account' | undefined>(resolve => {
+      let selection: { nickname: string } | 'account' | undefined;
+      guestForm.reset();
+      const nickname = guestForm.elements.namedItem('nickname') as HTMLInputElement;
+      nickname.oninput = () => nickname.setCustomValidity('');
+      guestDialog.onclose = () => resolve(selection);
+      guestForm.onsubmit = event => {
+        event.preventDefault();
+        const name = nickname.value.trim();
+        if (!name) {
+          nickname.setCustomValidity('Escribe un apodo.');
+          nickname.reportValidity();
+          return;
+        }
+        selection = { nickname: name };
+        guestDialog.close();
+      };
+      get('game-guest-account').onclick = () => { selection = 'account'; guestDialog.close(); };
+      get('game-guest-cancel').onclick = () => guestDialog.close();
+      guestDialog.showModal();
+    });
+    if (!choice) return;
+    if (choice === 'account') {
+      const name = await getName();
+      return name ? { name } : undefined;
+    }
+    try { sessionStorage.setItem(nicknameKey, choice.nickname); } catch {}
+    if (creating) return { name: choice.nickname, guestSecret: tabGuestSecret() };
+    if (pendingGuest?.target !== target) pendingGuest = { target, secret: newGuestSecret() };
+    return { name: choice.nickname, guestSecret: pendingGuest.secret };
+  }
+
   const remember = (seat?: Seat) => {
     current = seat;
-    saved = seat && { id: seat.room.id, privacy: seat.privacy };
-    resume.hidden = !saved;
+    saved = seat && { id: seat.room.id, privacy: seat.privacy, guestSecret: seat.guestSecret,
+      invitation: seat.room.isHost && seat.privacy === 'private' ? seat.invitation : undefined };
+    resumeButtons.forEach(button => { button.hidden = !saved; });
     try {
       if (saved) sessionStorage.setItem(roomKey, JSON.stringify(saved));
       else sessionStorage.removeItem(roomKey);
     } catch {}
   };
 
+  const editor = (): OnlineStudio | undefined => {
+    const room = current?.room;
+    if (room?.phase !== 'creating') return;
+    if (room.sculptOnline) return { key: `shadowverse-sculpt-round:${room.id}:${room.round}:${room.me}`, slot: room.me, mode: 'sculpt' };
+    if (!room.paintOnline || room.players.some(player => player.slot === room.me && player.ready)) return;
+    return { key: `shadowverse-paint-round:${room.id}:${room.round}:${room.me}`, slot: room.me, mode: 'paint' };
+  };
+
+  start.onclick = async () => {
+    if (!current || mutating || current.room.players.length < 2 || !current.room.isHost) return;
+    const seat = current;
+    mutating = true;
+    start.disabled = true;
+    lobbyStatus.textContent = 'Iniciando partida…';
+    try {
+      const room = await (await client()).lobby.startOnline(seat.room.id, seat.guestSecret);
+      if (current?.room.id === room.id) { remember({ ...current, room }); draw(); }
+    } catch (error) { lobbyStatus.textContent = describe(error); }
+    finally { mutating = false; start.disabled = false; }
+  };
+
+  const paintingRound = mountPaintingRound(async () => {
+    if (!current) throw Error('No active painting round');
+    const { room, guestSecret } = current;
+    return (await client()).lobby.paintingResult(room.id, guestSecret);
+  });
+
+  deliver.onclick = async () => {
+    if (!current || mutating || editor()?.mode !== 'paint') return;
+    const seat = current;
+    const png = submission?.roomId === seat.room.id ? submission.png : capturePaint();
+    if (!png) { progress.textContent = 'Termina el trazo antes de entregar.'; return; }
+    submission = { roomId: seat.room.id, png, failed: false };
+    sendingPainting = mutating = true;
+    draw();
+    try {
+      const room = await (await client()).lobby.submitPainting(seat.room.id, png, seat.guestSecret);
+      if (current?.room.id === room.id) remember({ ...current, room });
+      submission = undefined;
+    } catch {
+      submission = { roomId: seat.room.id, png, failed: true };
+    } finally {
+      sendingPainting = mutating = false;
+      if (location.hash === '#sala') draw();
+    }
+  };
+
   function draw() {
     if (!current) return;
-    const { room, privacy, code } = current;
+    const { room, privacy, invitation } = current;
+    const painting = room.paintOnline === true && room.phase !== 'lobby';
+    get('game-lobby-setup').hidden = painting;
+    get('game-online-paint').hidden = !painting;
+    get('game-lobby-back').textContent = '← Menú';
+    editorChanged();
+    const active = editor();
+    if (active?.mode === 'sculpt') return;
+    if (active) {
+      const pending = submission?.roomId === room.id ? submission : undefined;
+      get('paint-workspace').inert = Boolean(pending);
+      deliver.disabled = sendingPainting;
+      deliver.textContent = pending?.failed ? 'Reintentar entrega' : 'Entregar mi pintura';
+      const ready = room.players.filter(player => player.ready).length;
+      const message = sendingPainting ? 'Entregando tu pintura…' : pending?.failed ? 'No se pudo confirmar la entrega.'
+        : `${ready} de ${room.players.length} entregaron`;
+      if (progress.textContent !== message) progress.textContent = message;
+      return;
+    }
+    if (painting) { paintingRound(room); return; }
     get('game-lobby-title').textContent = 'Sala de partida';
     get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
-    lobbyStatus.textContent = room.players.length === room.capacity ? 'La sala está completa.' : 'Esperando participantes.';
+    lobbyStatus.textContent = room.players.length < 2 ? 'Esperando a otro participante.'
+      : room.isHost ? 'Puedes iniciar con los jugadores presentes.' : 'El anfitrión ya puede iniciar la partida.';
     get('game-lobby-mode').textContent = modeLabel(room.mode);
     get('game-lobby-privacy').textContent = privacy === 'public' ? 'Pública' : 'Privada';
     get('game-lobby-blind').textContent = 'A ciegas';
@@ -128,49 +261,80 @@ export function mountOnlineLobby(go: (hash: string) => void) {
     }));
     const privateHost = privacy === 'private' && room.isHost;
     get('game-lobby-invitation').hidden = !privateHost;
-    renew.hidden = !privateHost;
+    const code = privateHost && validInvitation(invitation) ? invitation?.code : undefined;
+    renew.hidden = !privateHost || room.phase !== 'lobby';
+    renew.textContent = code ? 'Renovar enlace' : 'Generar enlace';
     invite.value = code ? `${location.origin}${location.pathname}#unirse?codigo=${code}` : '';
     copy.disabled = !code;
-    get('game-invite-note').textContent = code ? 'La invitación caduca en 24 horas.' : 'Renueva el enlace para volver a compartirlo.';
+    get('game-invite-note').textContent = code
+      ? copiedCode === code ? 'Enlace copiado.' : 'El enlace vence 24 horas después de generarlo.'
+      : 'Genera un enlace para compartir esta sala.';
     leave.hidden = room.isHost || room.phase !== 'lobby';
-    get('game-lobby-free').textContent = 'Abrir taller libre';
     get('game-lobby-back').textContent = '← Menú';
-    get('game-lobby-start').hidden = true;
+    start.hidden = !room.isHost || room.phase !== 'lobby';
+    start.disabled = room.players.length < 2 || !(room.paintOnline || room.sculptOnline) || mutating;
   }
 
   async function refresh() {
     if (!saved || fetching || mutating || location.hash !== '#sala') return;
-    const { id, privacy } = saved;
+    const { id, privacy, guestSecret } = saved;
     fetching = true;
     try {
       const { lobby } = await client();
-      const room = await lobby.get(id);
-      if (saved?.id !== id || location.hash !== '#sala') return;
-      remember({ room, privacy, code: current?.code });
-      draw();
+      const applyRoom = (room: LobbyRoom) => {
+        if (saved?.id !== id || location.hash !== '#sala' || (current?.room.id === id && current.room.revision > room.revision)) return false;
+        remember({ room, privacy, guestSecret, invitation: saved.invitation });
+        draw();
+        return true;
+      };
+      const room = guestSecret ? await lobby.getAsGuest(id, guestSecret) : await lobby.get(id);
+      if (applyRoom(room) && room.isHost && room.phase === 'lobby' && !room.paintOnline && !room.sculptOnline) {
+        const enabled = room.mode === 'painting' ? await lobby.enablePainting(id, guestSecret) : await lobby.enableSculpture(id, guestSecret);
+        applyRoom(enabled);
+      }
     } catch (error) {
       if (saved?.id === id && location.hash === '#sala') lobbyStatus.textContent = describe(error);
     } finally { fetching = false; }
   }
 
-  async function enter(status: HTMLElement, action: (name: string) => Promise<Seat>) {
+  async function enter(status: HTMLElement, action: (identity: EntryIdentity) => Promise<Seat>, target: string, creating = false) {
     if (mutating) return;
     mutating = true;
     const origin = location.hash;
     try {
-      const name = await getName();
-      if (!name || location.hash !== origin) return;
+      const identity = await entryIdentity(target, creating);
+      if (!identity || location.hash !== origin) return;
       status.textContent = 'Conectando con la sala…';
-      const seat = await action(name);
+      const seat = await action(identity);
       remember(seat);
       if (location.hash === origin) go('#sala');
     } catch (error) { status.textContent = describe(error); }
     finally { mutating = false; }
   }
 
-  function join(code: string, status: HTMLElement) {
+  async function join(code: string, status: HTMLElement) {
     if (!isOnlineInvite(code)) { status.textContent = 'El código debe tener 32 caracteres hexadecimales.'; return; }
-    void enter(status, async name => ({ room: await (await client()).lobby.join(code, name), privacy: 'private' }));
+    if (mutating) return;
+    mutating = true;
+    const origin = location.hash;
+    try {
+      status.textContent = 'Entrando en la sala…';
+      if (current?.invitation?.code !== code) {
+        const guestSecret = tabGuestSecret();
+        let name = `Invitado ${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+        try {
+          name = sessionStorage.getItem(nicknameKey) ?? name;
+          sessionStorage.setItem(nicknameKey, name);
+        } catch {}
+        const room = await (await client()).lobby.joinAsGuest({ code }, guestSecret, name);
+        remember({ room, privacy: 'private', guestSecret });
+      }
+      if (location.hash === origin) {
+        history.replaceState(null, '', '#sala');
+        go('#sala');
+      }
+    } catch (error) { status.textContent = describe(error); }
+    finally { mutating = false; }
   }
 
   function renderList(rooms: PublicRoom[]) {
@@ -181,9 +345,11 @@ export function mountOnlineLobby(go: (hash: string) => void) {
       button.type = 'button';
       button.dataset.roomId = room.id;
       button.textContent = `${modeLabel(room.mode)} · ${room.occupied}/${room.capacity} · Unirse`;
-      button.onclick = () => void enter(listStatus, async name => ({
-        room: await (await client()).lobby.joinPublic(room.id, name), privacy: 'public',
-      }));
+      button.onclick = () => void enter(listStatus, async ({ name, guestSecret }) => {
+        const { lobby } = await client();
+        const joined = guestSecret ? await lobby.joinAsGuest({ id: room.id }, guestSecret, name) : await lobby.joinPublic(room.id, name);
+        return { room: joined, privacy: 'public', guestSecret };
+      }, room.id);
       row.append(button);
       return row;
     }));
@@ -193,38 +359,50 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   listing.onclick = async () => {
     listing.disabled = true;
     try {
-      if (!await getName() || !location.hash.startsWith('#unirse')) return;
       listStatus.textContent = 'Buscando salas…';
-      renderList(await (await client()).lobby.listPublic());
+      renderList(await (await client()).lobby.listAsVisitor());
     } catch (error) { listStatus.textContent = describe(error); }
     finally { listing.disabled = false; }
   };
   copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(invite.value); get('game-invite-note').textContent = 'Enlace copiado.'; }
+    const invitation = current?.invitation;
+    if (!invite.value || !invitation) return;
+    try { await navigator.clipboard.writeText(invite.value); copiedCode = invitation.code; get('game-invite-note').textContent = 'Enlace copiado.'; }
     catch { invite.select(); get('game-invite-note').textContent = 'Copia el enlace seleccionado.'; }
   };
   renew.onclick = async () => {
     if (!current || mutating) return;
     mutating = true;
-    const seat = current;
+    const { room, guestSecret } = current;
+    renew.disabled = true;
     try {
-      seat.code = await (await client()).lobby.rotate(seat.room.id);
-      if (current === seat) draw();
-    } catch (error) { lobbyStatus.textContent = describe(error); }
-    finally { mutating = false; }
+      const { lobby } = await client();
+      const code = guestSecret ? await lobby.rotateAsGuest(room.id, guestSecret) : await lobby.rotate(room.id);
+      if (current?.room.id === room.id && current.guestSecret === guestSecret) {
+        remember({ ...current, invitation: issueInvitation(code) });
+        draw();
+      }
+    } catch (error) { get('game-invite-note').textContent = describe(error); }
+    finally { mutating = false; renew.disabled = false; }
   };
   leave.onclick = async () => {
     if (!current || mutating) return;
     mutating = true;
     try {
-      await (await client()).lobby.leave(current.room.id);
+      const { lobby } = await client();
+      const { room, guestSecret } = current;
+      if (guestSecret) await lobby.leaveAsGuest(room.id, guestSecret);
+      else await lobby.leave(room.id);
+      pendingGuest = undefined;
       remember();
       go('#unirse');
     } catch (error) { lobbyStatus.textContent = describe(error); }
     finally { mutating = false; }
   };
-  resume.hidden = !saved;
-  resume.onclick = () => go('#sala');
+  for (const button of resumeButtons) {
+    button.hidden = !saved;
+    button.onclick = () => go('#sala');
+  }
   get('game-account-cancel').onclick = () => account.close();
   get('game-public-rooms').hidden = false;
   get('game-match-submit').textContent = 'Crear sala';
@@ -234,25 +412,36 @@ export function mountOnlineLobby(go: (hash: string) => void) {
   const blind = get<HTMLInputElement>('game-match-blind');
   blind.checked = true;
   blind.disabled = true;
-  window.setInterval(() => { if (!document.hidden && current) void refresh(); }, 12_000);
+  window.setInterval(() => { if (!document.hidden) void refresh(); }, 2_500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
 
   return {
     create(match: MatchConfig) {
-      void enter(get('game-match-status'), async name => {
+      const configuration = `${match.mode}:${match.capacity}:${match.privacy}`;
+      void enter(get('game-match-status'), async ({ name, guestSecret }) => {
         const { lobby } = await client();
         const mode = match.mode === 'paint' ? 'painting' : 'sculpture';
-        if (match.privacy === 'public') return { room: await lobby.createPublic(name, mode, match.capacity), privacy: 'public' };
-        const { room, inviteCode } = await lobby.create(name, mode, match.capacity);
-        return { room, privacy: 'private', code: inviteCode };
-      });
+        if (guestSecret) {
+          if (hostRequest?.configuration !== configuration) {
+            hostRequest = { configuration, roomId: crypto.randomUUID() };
+          }
+          const { room, inviteCode } = await lobby.createAsGuest(hostRequest.roomId, guestSecret, name, mode, match.capacity, match.privacy);
+          hostRequest = undefined;
+          return { room, privacy: match.privacy, invitation: issueInvitation(inviteCode), guestSecret };
+        }
+        const { room, inviteCode } = match.privacy === 'public'
+          ? { room: await lobby.createPublic(name, mode, match.capacity), inviteCode: undefined }
+          : await lobby.create(name, mode, match.capacity);
+        return { room, privacy: match.privacy, invitation: issueInvitation(inviteCode) };
+      }, configuration, true);
     },
     join,
+    editor,
     showRoom() {
       if (current) draw();
       else if (!saved) { go('#unirse'); return; }
       else lobbyStatus.textContent = 'Recuperando sala…';
       void refresh();
     },
-    openWorkshop() { return current?.room.mode === 'sculpture' ? 'sculpt' as const : 'paint' as const; },
   };
 }

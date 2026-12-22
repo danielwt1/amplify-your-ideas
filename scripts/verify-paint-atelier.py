@@ -10,7 +10,7 @@ with sync_playwright() as w:
         p.goto(URL+'#taller/pintura')
         c=p.locator('#canvas-a');c.wait_for()
         assert not p.locator('#sculpt-tab').count()
-        assert p.locator('#studio-mode-label').text_content()=='Pintura'
+        assert p.locator('#studio-mode-label').text_content()=='Pintura local'
         p.wait_for_timeout(300)
         original=c.evaluate('(c)=>c.toDataURL()')
         box=c.bounding_box()

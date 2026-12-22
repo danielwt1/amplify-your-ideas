@@ -94,3 +94,12 @@ export function decodePaintingDraft(raw: string): PaintingDraft {
   }
   return { version,...(reliefProfile?{reliefProfile:reliefProfile as PaintingDraft["reliefProfile"]}:{}),...(typeof reliefSmooth==="boolean"?{reliefSmooth}:{}),...(retouch?{retouch:retouch as PaintLayers}:{}),...(retouchHistory?{retouchHistory:retouchHistory as LayerHistoryArchive}:{}), ...(typeof balance==="number"?{balance}:{}), ...(blend?{blend:blend as PaintingDraft["blend"]}:{}), ...(typeof reliefDepth==="number"?{reliefDepth}:{}), canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
 }
+
+/** A round has a single editable project. Older round drafts stored only strokes. */
+export function decodeOnlinePaintingDraft(raw: string): { layers?: PaintLayers; history?: LayerHistoryArchive; strokes?: PaintOperation[] } {
+  const value: unknown = JSON.parse(raw);
+  if (value && typeof value === 'object' && 'layers' in value && validLayerProject(value.layers)) {
+    return { layers: value.layers, ...('history' in value && validHistory(value.history) ? { history: value.history } : {}) };
+  }
+  return { strokes: decodePaintingDraft(raw).canvases[0] };
+}

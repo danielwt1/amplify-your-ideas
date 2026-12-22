@@ -81,9 +81,10 @@ export function startWorkshop() {
   const brushButtons = (Object.entries(brushIds) as [Brush, string][]).map(([brush, id]) => ({ brush, button: button(id) }));
   const participants = ['A', 'B'] as const;
   const storageKey = (id: Participant) => `shadowverse-sculptor-${id}-v1`;
-  const pieces: Record<Participant, Piece[]> = { A: [], B: [] };
-  const selections: Record<Participant, string[]> = { A: [], B: [] };
-  const selection: Record<Participant, string | null> = { A: null, B: null };
+  let onlineKey: string | undefined;
+  let pieces: Record<Participant, Piece[]> = { A: [], B: [] };
+  let selections: Record<Participant, string[]> = { A: [], B: [] };
+  let selection: Record<Participant, string | null> = { A: null, B: null };
   let participant: Participant = 'A';
   let combined = false;
   let comparing = false;
@@ -138,7 +139,12 @@ export function startWorkshop() {
   for(const id of participants)if(pieces[id].length){selection[id]=pieces[id][0].id;selections[id]=[pieces[id][0].id];}
   if(selection[participant])tool='hands';
   const snapshot = (id: Participant): WorkshopSnapshot => ({encoded: encodePieces(pieces[id]), selected: [...selections[id]]});
-  const histories = { A: new WorkshopHistory(snapshot('A')), B: new WorkshopHistory(snapshot('B')) };
+  let histories = { A: new WorkshopHistory(snapshot('A')), B: new WorkshopHistory(snapshot('B')) };
+  const localProjects = { pieces, selections, selection, histories };
+  type Projects = typeof localProjects;
+  let onlineProjects: { key: string; data: Projects } | undefined;
+  let localParticipant: Participant = 'A';
+  let localClipboard: Piece[] = [];
   const fusionSnapshot = (): WorkshopSnapshot => ({encoded: encodePieces(editedFusion ? [editedFusion] : []), selected: []});
   let fusionHistory = new WorkshopHistory(fusionSnapshot());
 
@@ -289,7 +295,7 @@ export function startWorkshop() {
   };
 
   function save(id: Participant) {
-    try { localStorage.setItem(storageKey(id), histories[id].current.encoded); }
+    try { localStorage.setItem(onlineKey ?? storageKey(id), histories[id].current.encoded); }
     catch { status.textContent = 'No se pudo guardar el borrador en este navegador. Puedes guardar un archivo.'; }
   }
   function saveEditedFusion() {
@@ -300,6 +306,7 @@ export function startWorkshop() {
   }
   function discardPendingFusion() { pendingFusion = undefined; pendingBaseline = undefined; }
   function invalidateFusion() {
+    if (onlineKey) return;
     discardPendingFusion();
     if (!editedFusion && !fusionHistory.canRedo && !fusionHistory.canUndo) return;
     editedFusion = undefined;
@@ -670,6 +677,7 @@ export function startWorkshop() {
   }
 
   function open(id: Participant) {
+    if (onlineKey && id !== 'A') return;
     quickTools.close();
     endTemporaryNavigation();
     participant = id;
@@ -698,6 +706,7 @@ export function startWorkshop() {
   }
 
   button('combine').onclick = () => {
+    if (onlineKey) return;
     if (!editedFusion && (!pieces.A.length || !pieces.B.length)) {
       status.textContent = 'Cada escultor necesita al menos una pieza para juntar las dos obras.';
       return;
@@ -992,6 +1001,7 @@ export function startWorkshop() {
   button('side-view').onclick = () => viewer.frame('side');
   button('top-view').onclick = () => viewer.frame('top');
   button('compare').onclick = () => {
+    if (onlineKey) return;
     if (comparing) { open(participant); return; }
     if (!pieces.A.length || !pieces.B.length) {
       status.textContent = 'Añade una pieza a cada taller para comparar las dos obras.';
@@ -1010,9 +1020,10 @@ export function startWorkshop() {
   let clearedFusion: {A: WorkshopSnapshot; B: WorkshopSnapshot; encoded: string}|undefined;
   button('sculpt-clear-all').onclick=()=>{
     if(!individual()||pendingBase||cutActive||booleanActive||!pieces[participant].length)return;
-    const warning=editedFusion?' También se quitarán los retoques de la unión.':'';
-    if(!confirm('¿Borrar todas las piezas del escultor '+participant+'? Puedes deshacer el borrado de las piezas.'+warning))return;
-    if(editedFusion)clearedFusion={A:histories.A.current,B:histories.B.current,encoded:fusionHistory.current.encoded};
+    const warning=!onlineKey&&editedFusion?' También se quitarán los retoques de la unión.':'';
+    const owner = onlineKey ? 'de tu escultura' : 'del escultor '+participant;
+    if(!confirm('¿Borrar todas las piezas '+owner+'? Puedes deshacer el borrado de las piezas.'+warning))return;
+    if(!onlineKey&&editedFusion)clearedFusion={A:histories.A.current,B:histories.B.current,encoded:fusionHistory.current.encoded};
     pieces[participant].length=0;
     setSelected([]);isolated=false;tool='orbit';
     register();refresh();
@@ -1042,7 +1053,7 @@ export function startWorkshop() {
     if (!next) return;
     restoreSource(participant, next);
     invalidateFusion();
-    if(clearedFusion && histories.A.current===clearedFusion.A && histories.B.current===clearedFusion.B){
+    if(!onlineKey && clearedFusion && histories.A.current===clearedFusion.A && histories.B.current===clearedFusion.B){
       editedFusion=decodePieces(clearedFusion.encoded)[0];
       fusionHistory=new WorkshopHistory(fusionSnapshot());
       saveEditedFusion();
@@ -1131,11 +1142,13 @@ export function startWorkshop() {
     const file = fileInput.files?.[0];
     const owner = participant;
     const project = pieces[owner];
+    const scope = onlineKey;
     fileInput.value = '';
     if (!file) return;
     try {
       if (file.size > workshopFileLimit) throw new Error('El archivo es demasiado grande.');
       const source = decodePieces(await file.text());
+      if (scope !== onlineKey) return;
       if (!source.length) throw new Error('El archivo no trae piezas.');
       if (project.length + source.length > pieceLimit) throw new Error('El taller admite hasta 24 piezas.');
       const imported = clonePieces(source, [0,0,0]);
@@ -1153,10 +1166,35 @@ export function startWorkshop() {
         histories[owner].record(next); save(owner); invalidateFusion();
         if (combined) { editingFusion = false; refreshFusion(); previewContributions(); }
       }
-      status.textContent = `Piezas añadidas al taller ${owner}.`;
+      status.textContent = onlineKey ? 'Piezas añadidas a tu escultura.' : `Piezas añadidas al taller ${owner}.`;
     } catch (error) { status.textContent = errorText(error, 'No se pudo leer la escultura.'); }
   };
 
+  function setOnlineRoom(key?: string) {
+    if (onlineKey === key) return;
+    viewer.cancelStroke();
+    if (!onlineKey) { localParticipant = participant; localClipboard = clipboard; }
+    if (key && onlineProjects?.key !== key) {
+      let ownPieces: Piece[] = [];
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) ownPieces = decodePieces(raw);
+      } catch { status.textContent = 'No se pudo recuperar la escultura de esta partida.'; }
+      const first = ownPieces[0]?.id ?? null;
+      const selected = first ? [first] : [];
+      onlineProjects = { key, data: { pieces: { A: ownPieces, B: [] },
+        selections: { A: selected, B: [] }, selection: { A: first, B: null },
+        histories: { A: new WorkshopHistory({ encoded: encodePieces(ownPieces), selected }),
+          B: new WorkshopHistory({ encoded: encodePieces([]), selected: [] }) } } };
+    }
+    const project = key && onlineProjects ? onlineProjects.data : localProjects;
+    ({ pieces, selections, selection, histories } = project);
+    onlineKey = key;
+    clipboard = key ? [] : localClipboard;
+    open(key ? 'A' : localParticipant);
+  }
+
   refresh();
   viewer.frame();
+  return { setOnlineRoom };
 }

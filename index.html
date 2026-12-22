@@ -14,10 +14,11 @@
       <div id="game-home" class="game-page">
         <h1>Crea. Comparte.<br>Descubre.</h1>
         <nav class="game-menu" aria-label="Menú principal">
-          <button id="game-continue" hidden><span>Continuar taller</span><small id="game-last-label"></small></button>
+          <button id="game-home-resume" hidden><span>Volver a mi partida</span><small>Sala online</small></button>
+          <button id="game-continue" hidden><span>Continuar taller local</span><small id="game-last-label"></small></button>
           <button id="game-new"><span>Nueva partida</span><small>Configura una sala cooperativa</small></button>
           <button id="game-join"><span>Unirse a partida</span><small>Por invitación o sala pública</small></button>
-          <button id="game-free"><span>Taller libre</span><small>Crear y combinar dos aportes locales</small></button>
+          <button id="game-free"><span>Taller libre A/B</span><small>Dos aportes en este dispositivo</small></button>
           <button id="game-settings"><span>Ajustes</span></button>
         </nav>
       </div>
@@ -61,6 +62,7 @@
       </div>
       <div id="game-lobby" class="game-page game-room-page" hidden>
         <button id="game-lobby-back" class="game-back">← Editar configuración</button>
+        <div id="game-lobby-setup">
         <h1 id="game-lobby-title">Preparación de sala</h1>
         <div class="game-lobby-meta"><span id="game-lobby-mode"></span><span id="game-lobby-privacy"></span><span id="game-lobby-blind"></span></div>
         <div class="game-lobby-status"><span class="game-status-icon" aria-hidden="true"></span><div><strong id="game-lobby-state">Sala sin crear</strong><small id="game-lobby-message" role="status">Se habilitará con la conexión a Amplify.</small></div></div>
@@ -72,9 +74,34 @@
           <button id="game-invite-renew" class="game-room-secondary" hidden type="button">Renovar enlace</button>
           <small id="game-invite-note">Todavía no existe un enlace para compartir.</small>
         </div>
-        <button id="game-lobby-start" class="game-room-primary" type="button" disabled>Iniciar partida</button>
+        <button id="game-lobby-start" class="game-room-primary" type="button" disabled hidden>Iniciar partida</button>
         <button id="game-lobby-leave" class="game-room-secondary" type="button" hidden>Salir de la sala</button>
-        <button id="game-lobby-free" type="button" class="game-room-secondary">Abrir taller libre mientras tanto</button>
+        <button id="game-lobby-free" type="button" class="game-room-secondary" hidden>Abrir taller libre mientras tanto</button>
+        </div>
+        <section id="game-online-paint" aria-labelledby="game-online-paint-title" hidden>
+          <h1 id="game-online-paint-title">Tu pintura</h1>
+          <p id="game-online-paint-status" class="game-room-notice" role="status"></p>
+          <ul id="game-online-paint-players" class="game-online-players" aria-label="Progreso de participantes"></ul>
+          <button id="game-online-paint-mix" class="game-room-primary" type="button" hidden>Mezclar pinturas</button>
+          <button id="game-online-paint-retry" class="game-room-secondary" type="button" hidden>Reintentar mezcla</button>
+          <div id="game-online-paint-gallery" hidden>
+            <canvas id="game-online-paint-result" class="game-online-canvas" width="512" height="512" aria-label="Pintura revelada"></canvas>
+            <div id="game-online-paint-views" class="game-online-tools" role="group" aria-label="Ver pinturas reveladas"></div>
+            <button id="game-online-paint-relief-toggle" class="game-room-secondary" type="button" aria-expanded="false" aria-controls="game-online-paint-relief">Ver relieve 3D</button>
+            <section id="game-online-paint-relief" aria-label="Relieve de la pintura revelada" hidden>
+              <div class="game-online-tools" role="group" aria-label="Ajustes del relieve">
+                <label>Altura por <select id="game-online-paint-relief-profile"><option value="dark">Tonos oscuros</option><option value="light">Tonos claros</option><option value="flat">Silueta</option></select></label>
+                <label>Profundidad <input id="game-online-paint-relief-depth" type="range" min="25" max="200" value="100"></label>
+                <label><input id="game-online-paint-relief-smooth" type="checkbox" checked> Detalle suave</label>
+                <button id="game-online-paint-relief-frame" type="button">Centrar</button>
+                <button id="game-online-paint-relief-front" type="button">Frontal</button>
+                <button id="game-online-paint-relief-side" type="button">Lateral</button>
+              </div>
+              <div id="game-online-paint-relief-viewer" class="viewer" aria-label="Visor de relieve 3D"></div>
+              <p id="game-online-paint-relief-status" class="game-room-notice" role="status"></p>
+            </section>
+          </div>
+        </section>
       </div>
       <div id="game-join-page" class="game-page game-room-page" hidden>
         <button class="game-back" data-game-back>← Menú</button>
@@ -100,6 +127,15 @@
         <label class="game-setting"><span>Modo de alto contraste<small>Refuerza los límites y el texto de los controles.</small></span><input type="checkbox" id="game-high-contrast"></label>
         <button id="game-fullscreen" class="game-back">Pantalla completa</button>
       </div>
+      <dialog id="game-guest" class="game-room-page game-account" aria-labelledby="game-guest-title">
+        <h2 id="game-guest-title">Entrar como invitado</h2>
+        <form id="game-guest-form" class="game-room-form">
+          <label class="game-form-label">Tu apodo<input name="nickname" type="text" maxlength="40" autocomplete="nickname" required></label>
+          <button id="game-guest-submit" class="game-room-primary" type="submit">Entrar sin cuenta</button>
+          <button id="game-guest-account" class="game-room-secondary" type="button">Usar mi cuenta</button>
+          <button id="game-guest-cancel" class="game-back" type="button">Cancelar</button>
+        </form>
+      </dialog>
       <dialog id="game-account" class="game-room-page game-account" aria-labelledby="game-account-title">
         <h2 id="game-account-title">Tu cuenta de Shadowverse</h2>
         <form id="game-account-form" class="game-room-form">
@@ -117,7 +153,11 @@
   </section>
   <header class="masthead">
     <button type="button" id="game-menu-button" class="game-menu-button" title="Volver al menú" aria-label="Volver al menú">☰ <span>Menú</span></button><span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</span>
-    <span id="studio-mode-label" class="studio-mode-label">Pintura</span>
+    <span id="studio-mode-label" class="studio-mode-label">Pintura local</span>
+      <div id="online-paint-actions" class="paint-project-bar" hidden>
+        <span id="online-paint-progress" role="status"></span>
+        <button id="online-paint-submit" class="primary" type="button">Entregar mi pintura</button>
+      </div>
       <div class="paint-project-bar" id="paint-project-bar">
         <div class="segmented player-picker" role="group" aria-label="Lienzo activo">
           <button id="select-a" data-participant="a" aria-pressed="true" aria-controls="canvas-a">Pintura A</button>
@@ -213,7 +253,7 @@
           </div>
         </div>
       <div id="boards" class="boards" data-focus="0">
-        <figure class="board selected"><figcaption><span class="board-index" aria-hidden="true">A</span> Lienzo A <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></div></figure>
+        <figure class="board selected"><figcaption><span id="paint-owner-slot" class="board-index" aria-hidden="true">A</span> <span id="paint-owner-label">Lienzo A</span> <button class="board-focus" data-focus="0" aria-label="Enfocar A" title="Enfocar A">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-a" aria-label="Lienzo editable de pintura A"></canvas></div></figure>
         <figure class="board"><figcaption><span class="board-index" aria-hidden="true">B</span> Lienzo B <button class="board-focus" data-focus="1" aria-label="Enfocar B" title="Enfocar B">⤢</button></figcaption><div class="paint-viewport"><canvas id="canvas-b" aria-label="Lienzo editable de pintura B"></canvas></div></figure>
       </div>
       </div>

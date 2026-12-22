@@ -49,3 +49,12 @@ body[data-game-screen=studio][data-studio-mode=paint] .masthead .primary{backgro
  #paint #boards:not([data-focus]) .board{align-self:center}
  #paint.clean-view #boards{min-height:calc(100dvh - 125px)}
 }
+/* Online painting uses the same atelier with one editable board. */
+#online-paint-actions[hidden]{display:none}
+#online-paint-progress{font-size:13px;color:var(--game-sand)}
+body[data-paint-scope=online] #paint #boards[data-focus]{grid-template-columns:minmax(0,1fr)}
+body[data-paint-scope=online] #paint #boards .board:nth-child(2),
+body[data-paint-scope=online] #paint #boards .board-focus,
+body[data-paint-scope=online] #paint #compare-paint,
+body[data-paint-scope=online] #paint #composition,
+body[data-paint-scope=online] #paint-project-bar{display:none!important}

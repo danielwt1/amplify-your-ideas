@@ -126,3 +126,17 @@ body.studio-shell[data-game-screen=studio]{--desk:#202520;--surface:#292f2a;--ho
 .game-public-list .game-room-secondary{margin-top:0;text-align:left}
 .game-invitation-row button:not(:disabled){opacity:1;cursor:pointer}
 .game-lobby-seat{overflow-wrap:anywhere;min-width:0}
+.game-room-page:has(#game-online-paint:not([hidden])){max-width:720px}
+.game-online-canvas{display:block;width:min(100%,512px);height:auto;aspect-ratio:1;background:#fffdf7;border-radius:5px;margin-inline:auto;touch-action:none}
+.game-online-tools,.game-online-players{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.game-online-players{padding:0;list-style:none;font-size:13px;color:#e9d5b7}
+.game-online-players li{border:1px solid #bc9f725c;border-radius:4px;padding:5px 8px}
+.game-online-tools button,.game-online-tools label{background:#19201adf;border:1px solid #bc9f725c;border-radius:4px;padding:5px 9px;min-height:44px}
+.game-online-tools label{display:flex;align-items:center;gap:6px;font-size:13px}
+.game-online-tools input[type=range]{width:80px}
+.game-online-tools button[aria-pressed=true]{border-color:#e4c18a;background:#393b2be8}
+#game-online-paint-views{margin-top:10px}
+#game-online-paint-relief {margin-top:12px}
+#game-online-paint-relief .viewer {width:100%; height:clamp(280px,55vh,500px); margin-top:8px}
+body[data-sculpt-scope=online] .sculpt-project-bar,
+body[data-sculpt-scope=online] #sculpt #compare{display:none!important}

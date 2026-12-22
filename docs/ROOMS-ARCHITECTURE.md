@@ -71,8 +71,30 @@ Referencias oficiales: [Amplify backend](https://docs.aws.amazon.com/amplify/lat
 
 ## Salas públicas y privadas en el menú
 
-`20261221180000_shadowverse_public_lobby.sql` conserva las salas existentes como privadas y agrega descubrimiento de salas públicas. El listado requiere autenticación y muestra hasta 50 salas abiertas con cupo creadas en las últimas 24 horas. Devuelve ID, modo y ocupación. Las tablas privadas conservan RLS y el acceso directo sigue revocado. La entrada pública y la entrada por invitación adquieren el mismo bloqueo de fila y reutilizan la reserva de plaza. Los enlaces privados permanecen en memoria del anfitrión y se pueden renovar tras recargar.
+`20261221180000_shadowverse_public_lobby.sql` conserva las salas existentes como privadas y agrega descubrimiento de salas públicas. El listado muestra hasta 50 salas abiertas con cupo creadas en las últimas 24 horas. La migración de invitados agrega una RPC con la misma proyección mínima para visitantes. Devuelve ID, modo y ocupación. Las tablas privadas conservan RLS y el acceso directo sigue revocado. La entrada pública y la entrada por invitación adquieren el mismo bloqueo de fila y reutilizan la reserva de plaza. El enlace privado se conserva en la pestaña del anfitrión hasta su vencimiento. Renovarlo invalida el enlace anterior.
 
 El menú usa registro e inicio de sesión de Better Auth a través del SDK. Actualiza las plazas cada 12 segundos mientras el lobby está visible y recupera la última sala de esa pestaña al recargar. La creación online es a ciegas en ambas modalidades. El taller compartido y la revelación online siguen pendientes.
 
 Para reproducir la validación, ejecutar `aws amplifygen3 local run` y, en otra terminal, `node scripts/verify-amplify-lobby.mjs`. Para verificar la UI con Playwright, apuntar `SCULPT_URL` a la URL local impresa por Amplify y ejecutar `python3 scripts/verify-online-rooms.py`. Las pruebas usan cuentas desechables en el backend local.
+
+### Entrada sin cuenta
+
+`20261221185236_shadowverse_guest_lobby.sql` permite a un visitante elegir un apodo y ocupar una plaza mediante el listado público o una invitación privada vigente. Las cuentas de Amplify Auth siguen siendo una opción para participantes y anfitriones. El invitado conserva una credencial aleatoria por sala en el almacenamiento de la pestaña. PostgreSQL deriva un identificador de invitado del ID de sala y esa credencial. La credencial se envía en el cuerpo de la llamada y nunca forma parte del enlace ni de la proyección de sala. La reconexión en la misma pestaña conserva la plaza. Salir elimina la membresía y deja de autorizar esa credencial.
+
+Los RPC de invitado permiten listar, ingresar, consultar la propia sala y salir. La entrada comparte el bloqueo y la reserva de plaza con las cuentas registradas. La migración conserva la eliminación en cascada de las membresías autenticadas y las tablas privadas mantienen RLS y permisos directos revocados.
+
+`20261221213434_shadowverse_guest_hosts.sql` permite crear salas públicas y privadas con apodo. El anfitrión invitado ocupa la plaza A y puede renovar la invitación privada. La credencial de anfitrión se conserva en la pestaña y el servidor la vincula a cada sala. Un mismo intento de creación recupera la misma sala si se repite tras un fallo de red. La base conserva el límite de 10 salas por credencial de anfitrión en 24 horas y aplica un límite compartido de 100 salas creadas por invitados durante ese periodo. Las salas existentes de anfitriones con cuenta conservan su vínculo a Amplify Auth y la eliminación en cascada.
+
+## Primera ronda de Pintura a ciegas
+
+Los enlaces privados de 32 caracteres ingresan directamente como invitado con una identidad guardada en la pestaña. El enlace se retira de la URL al confirmar la membresía. Al crear una sala de Pintura desde el menú, el anfitrión habilita la ronda automática. Las sesiones existentes conservan sus datos y el anfitrión habilita el flujo online al recuperar el lobby.
+
+La última reserva de plaza arranca la ronda en la misma transacción. Cada persona usa el atelier existente con un solo lienzo, sus herramientas y capas. Su borrador editable y su historial se guardan en ese navegador con una clave por sala, ronda y jugador, separada del borrador A/B local. La interfaz muestra el progreso de los participantes. La entrega fija una imagen PNG de 512 × 512 y el servidor reserva sus bytes a la tabla privada `paint_submissions`. El resultado exige membresía y la fase `revealed`, que se alcanza cuando todos entregan. La misma composición de 2 a 4 aportes se construye en cada navegador a partir de esas imágenes selladas. Cada jugador abre la revelación con **Mezclar pinturas**, disponible después de la última entrega. Ahí puede consultar la obra conjunta y cada original, y abrir el visor de relieve del taller para la pintura seleccionada.
+
+Para validar, ejecutar `node scripts/verify-amplify-lobby.mjs` y `python3 scripts/verify-online-paint.py` contra el backend oficial local. La prueba en Chromium cubre la entrada directa, el aislamiento de lienzos, la recuperación del borrador, la entrega y una revelación idéntica con 2 y 4 participantes en ventanas de escritorio y móvil. El archivo `verify-online-rooms.py` verifica también el arranque de Escultura, el aislamiento de proyectos y el regreso al taller local.
+
+### Escultura online y arranque con plazas libres
+
+`20261222001101_shadowverse_sculpt_and_early_start.sql` habilita el taller individual de Escultura y agrega el inicio anticipado para ambos modos. El anfitrión puede pulsar **Iniciar partida** a partir de dos participantes. El servidor bloquea la sala, cierra nuevos ingresos y usa el número de miembros presentes como tamaño efectivo de la ronda. La última plaza sigue iniciando el taller automáticamente si se completa el cupo configurado.
+
+Escultura abre el visor y las herramientas existentes para un solo proyecto que se guarda en el navegador por sala, ronda y jugador. La entrega y la fusión de piezas entre dispositivos siguen pendientes.

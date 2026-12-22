@@ -1,11 +1,12 @@
 import type { Capacity, Mode, Slot } from './room.ts';
 
 export type LobbyRoom = Readonly<{
-  id: string; mode: Mode; capacity: Capacity; phase: 'lobby' | 'creating';
+  id: string; mode: Mode; capacity: Capacity; phase: 'lobby' | 'creating' | 'revealed'; paintOnline?: true; sculptOnline?: true;
   revision: number; round: number; me: Slot; isHost: boolean;
   players: readonly Readonly<{slot: Slot; name: string; ready: boolean; hasDraft: boolean}>[];
   previousRounds: readonly number[];
 }>;
+export type PaintContribution = Readonly<{slot: Slot; name: string; png: string}>;
 export type PublicRoom = Readonly<{ id: string; mode: Mode; capacity: Capacity; occupied: number }>;
 export type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{
   data: unknown; error: {message: string; code?: string} | null;
@@ -41,7 +42,7 @@ function decodeRoom(value: unknown): LobbyRoom {
   const v=object(value);
   if(!isRoomId(v.id)
      ||(v.mode!=='painting'&&v.mode!=='sculpture')||(v.capacity!==2&&v.capacity!==3&&v.capacity!==4)
-     ||(v.phase!=='lobby'&&v.phase!=='creating')||!integer(v.revision)||!integer(v.round)
+     ||(v.phase!=='lobby'&&v.phase!=='creating'&&v.phase!=='revealed')||!integer(v.revision)||!integer(v.round)
      ||!isSlot(v.me)||typeof v.isHost!=='boolean'||!Array.isArray(v.players)
      ||!Array.isArray(v.previousRounds)||!v.previousRounds.every(integer)) return invalid();
   const players=v.players.map(raw=>{
@@ -52,7 +53,8 @@ function decodeRoom(value: unknown): LobbyRoom {
   if(!players.length||players.length>v.capacity||new Set(players.map(p=>p.slot)).size!==players.length
      ||!players.some(p=>p.slot===v.me)) return invalid();
   return {id:v.id,mode:v.mode,capacity:v.capacity,phase:v.phase,revision:v.revision,round:v.round,
-    me:v.me,isHost:v.isHost,players,previousRounds:[...v.previousRounds]};
+    me:v.me,isHost:v.isHost,players,...(v.paintOnline===true?{paintOnline:true as const}:{}),
+    ...(v.sculptOnline===true?{sculptOnline:true as const}:{}),previousRounds:[...v.previousRounds]};
 }
 
 /** No actor ID comes from this browser. Amplify supplies the authenticated session.
@@ -73,6 +75,31 @@ export function createLobbyClient(rpc:Rpc) {
       return decodeRoom(await invoke('create_public_room', {p_name: name, p_mode: mode, p_capacity: capacity}));
     },
     async listPublic() { return decodePublicRooms(await invoke('list_public_rooms', {})); },
+    async listAsVisitor() { return decodePublicRooms(await invoke('guest_list', {})); },
+    async joinAsGuest(where: { id?: string; code?: string }, secret: string, name: string) {
+      return decodeRoom(await invoke('guest_join', {
+        p_room: where.id ?? null, p_code: where.code ?? null, p_secret: secret, p_name: name,
+      }));
+    },
+    async createAsGuest(id: string, secret: string, name: string, mode: Mode, capacity: Capacity, privacy: 'public' | 'private') {
+      const result = object(await invoke('guest_create', {
+        p_room: id, p_secret: secret, p_name: name, p_mode: mode, p_capacity: capacity, p_privacy: privacy,
+      }));
+      const token = result.inviteCode;
+      if (token !== null && !isOnlineInvite(token)) return invalid();
+      return { room: decodeRoom(result.room), inviteCode: token ?? undefined };
+    },
+    async rotateAsGuest(id: string, secret: string) {
+      const token = await invoke('guest_rotate', {p_room: id, p_secret: secret});
+      if (!isOnlineInvite(token)) return invalid();
+      return token;
+    },
+    async getAsGuest(id: string, secret: string) {
+      return decodeRoom(await invoke('guest_get', {p_room: id, p_secret: secret}));
+    },
+    async leaveAsGuest(id: string, secret: string) {
+      await invoke('guest_leave', {p_room: id, p_secret: secret});
+    },
     async joinPublic(id: string, name: string) {
       return decodeRoom(await invoke('join_public_room', {p_room: id, p_name: name}));
     },
@@ -88,6 +115,28 @@ export function createLobbyClient(rpc:Rpc) {
       return token;
     },
     async leave(id:string) {await invoke('leave_lobby',{p_room:id});},
+    async enablePainting(id: string, secret?: string) {
+      return decodeRoom(await invoke('paint_enable', {p_room: id, p_secret: secret ?? null}));
+    },
+    async enableSculpture(id: string, secret?: string) {
+      return decodeRoom(await invoke('sculpt_enable', {p_room: id, p_secret: secret ?? null}));
+    },
+    async startOnline(id: string, secret?: string) {
+      return decodeRoom(await invoke('start_online', {p_room: id, p_secret: secret ?? null}));
+    },
+    async submitPainting(id: string, png: string, secret?: string) {
+      return decodeRoom(await invoke('paint_submit', {p_room: id, p_secret: secret ?? null, p_png: png}));
+    },
+    async paintingResult(id: string, secret?: string): Promise<PaintContribution[]> {
+      const result = await invoke('paint_result', {p_room: id, p_secret: secret ?? null});
+      if (!Array.isArray(result) || result.length < 2 || result.length > 4) return invalid();
+      return result.map(raw => {
+        const { slot, name, png } = object(raw);
+        if (!isSlot(slot) || typeof name !== 'string' || typeof png !== 'string' || png.length > 1420000
+          || !/^[A-Za-z0-9+/]+={0,2}$/.test(png)) return invalid();
+        return { slot, name, png };
+      });
+    },
     async start(id:string) {return decodeRoom(await invoke('start_round',{p_room:id}));},
   };
 }
