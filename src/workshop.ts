@@ -8,7 +8,7 @@ import { mountViewer, type Tool } from './viewer.ts';
 import { surfaceProvenance } from './provenance.ts';
 import { assemble } from './assembly.ts';
 import { artisticFusion } from './artistic-fusion.ts';
-import { booleanPieces, booleanResult, clonePieces, groupCopyOffset, splitPiece, selectionSurface, type CutAxis } from './sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, prepareComponentCopies, splitPiece, selectionSurface, type CutAxis } from './sculpt-operations.ts';
 import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
@@ -83,6 +83,7 @@ export function startWorkshop() {
   const participants = ['A', 'B'] as const;
   const storageKey = (id: Participant) => `shadowverse-sculptor-${id}-v1`;
   let onlineKey: string | undefined;
+  let workshopEpoch=0;
   let pieces: Record<Participant, Piece[]> = { A: [], B: [] };
   let selections: Record<Participant, string[]> = { A: [], B: [] };
   let selection: Record<Participant, string | null> = { A: null, B: null };
@@ -168,6 +169,19 @@ export function startWorkshop() {
   }
   function selectedPiece() { return pieces[participant].find(piece => piece.id === selection[participant]); }
   function individual() { return !combined && !comparing; }
+  function componentEditorAvailable() {
+    const studio=get('sculpt');
+    return individual() && !studio.hidden && !studio.closest('[inert]')
+      && !cutActive && !booleanActive && !pendingBase && (!onlineKey || participant==='A');
+  }
+  function guardComponents() {
+    if(!componentEditorAvailable())return false;
+    if(viewer.hasActiveStroke()){
+      status.textContent='Termina el gesto antes de copiar, importar o exportar piezas.';
+      return false;
+    }
+    return true;
+  }
   function clearPreview() {
     cutActive = booleanActive = booleanReady = false;
     button('cut-preview').setAttribute('aria-pressed', 'false');
@@ -713,7 +727,8 @@ export function startWorkshop() {
   }
 
   function open(id: Participant) {
-    if (onlineKey && id !== 'A') return;
+    if (onlineKey && id!=='A')return;
+    workshopEpoch++;
     quickTools.close();
     endTemporaryNavigation();
     participant = id;
@@ -920,17 +935,16 @@ export function startWorkshop() {
   button('sculpt-clear-selection').onclick = clearSelection;
 
   function copySelection() {
-    if (!individual() || cutActive || booleanActive || pendingBase || !selectedPieces().length) return;
+    if (!guardComponents() || !selectedPieces().length) return;
     clipboard = clonePieces(selectedPieces(), [0, 0, 0]);
     syncSelectionControls();
     status.textContent = `${clipboard.length} pieza(s) copiadas. Puedes pegarlas en este taller.`;
   }
   function pastePieces(source: Piece[], inPlace = false) {
-    if (!individual() || cutActive || booleanActive || pendingBase || !source.length) return;
+    if (!guardComponents() || !source.length) return;
     const project = pieces[participant];
-    if (project.length + source.length > pieceLimit) { status.textContent = 'El taller admite hasta 24 piezas.'; return; }
     try {
-      const copies = clonePieces(source, inPlace ? [0, 0, 0] : groupCopyOffset(source, project));
+      const copies=prepareComponentCopies(project,source,inPlace,onlineKey?decodeOnlineSculpture:undefined);
       project.push(...copies);
       setSelected(copies.map(piece => piece.id));
       isolated = false; tool = 'translate'; useNavigation(false);
@@ -1076,6 +1090,8 @@ export function startWorkshop() {
   };
 
   function stepHistory(redo: boolean) {
+    if(viewer.hasActiveStroke()){ viewer.cancelStroke(); return; }
+    workshopEpoch++;
     clearPreview(); cancelPlacement();
     if (editingFusion) {
       const next = redo ? fusionHistory.redo() : fusionHistory.undo();
@@ -1102,15 +1118,18 @@ export function startWorkshop() {
   redoButton.onclick = () => stepHistory(true);
 
   document.addEventListener('keydown', event => {
-    if (get('sculpt').hidden || event.defaultPrevented || event.repeat || event.altKey) return;
+    const studio=get('sculpt');
+    if (studio.hidden || studio.closest('[inert]') || event.defaultPrevented || event.repeat || event.altKey) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.matches('input,textarea,select') || target.isContentEditable || (target !== document.body && !target.closest('#sculpt')))) return;
+    if(event.key==='Escape'&&viewer.hasActiveStroke()){viewer.cancelStroke();event.preventDefault();return;}
     if (event.key === 'Escape' && (pendingBase || booleanActive || cutActive)) {
       clearPreview(); cancelPlacement(); refresh(); status.textContent = 'Operación cancelada.';
       event.preventDefault(); return;
     }
     if (event.key === 'Escape' && individual() && tool === 'select') { clearSelection(); event.preventDefault(); return; }
     if (!(event.ctrlKey || event.metaKey)) return;
+    if(viewer.hasActiveStroke())return;
     if (!individual() || cutActive || booleanActive || pendingBase) {
       if (!editingFusion) return;
     }
@@ -1132,13 +1151,18 @@ export function startWorkshop() {
     link.href = url; link.download = name; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  saveButton.onclick = () => download(new Blob([encodePieces(pieces[participant])], {type: 'application/json'}), `shadowverse-escultura-${participant}.json`);
+  saveButton.onclick = () => {
+    if(!guardComponents())return;
+    download(new Blob([encodePieces(pieces[participant])], {type: 'application/json'}), `shadowverse-escultura-${participant}.json`);
+  };
   button('export-selection').onclick = () => {
+    if(!guardComponents())return;
     const selected = selectedPieces();
     if (!selected.length) return;
     download(new Blob([encodePieces(selected)], {type: 'application/json'}), 'shadowverse-componentes.json');
   };
   button('export-selection-stl').onclick = () => {
+    if(!guardComponents())return;
     const selected = selectedPieces();
     const height = input('selection-height');
     if (!selected.length || !height.reportValidity()) return;
@@ -1174,37 +1198,37 @@ export function startWorkshop() {
       status.textContent = 'STL descargado. Revisa el encaje y el espesor en el laminador.';
     } catch (error) { status.textContent = errorText(error, 'No se pudo exportar el conjunto.'); }
   };
-  button('import-part').onclick = () => fileInput.click();
+  const importScope=()=>({owner:participant,project:pieces[participant],scope:onlineKey,epoch:workshopEpoch});
+  let pendingImport:ReturnType<typeof importScope>|undefined;
+  button('import-part').onclick = () => {
+    if(!guardComponents())return;
+    pendingImport=importScope();
+    fileInput.click();
+  };
+  fileInput.addEventListener('cancel',()=>{pendingImport=undefined;});
   fileInput.onchange = async () => {
     const file = fileInput.files?.[0];
-    const owner = participant;
-    const project = pieces[owner];
-    const scope = onlineKey;
     fileInput.value = '';
-    if (!file) return;
+    const {owner,project,scope,epoch}=pendingImport??importScope();
+    pendingImport=undefined;
+    if (!file || !guardComponents() || epoch!==workshopEpoch || scope!==onlineKey || owner!==participant || project!==pieces[owner]) return;
+    // File.text() is asynchronous: a room or author switch, hiding the studio
+    // or restoring history must not apply a late import to another draft.
     try {
       if (file.size > workshopFileLimit) throw new Error('El archivo es demasiado grande.');
-      const source = decodePieces(await file.text());
-      if (scope !== onlineKey) return;
-      if (!source.length) throw new Error('El archivo no trae piezas.');
-      if (project.length + source.length > pieceLimit) throw new Error('El taller admite hasta 24 piezas.');
-      const imported = clonePieces(source, [0,0,0]);
+      const source=decodePieces(await file.text());
+      if (epoch!==workshopEpoch || scope!==onlineKey || owner!==participant || project!==pieces[owner] || !guardComponents()) return;
+      const imported=prepareComponentCopies(project,source,true,onlineKey?decodeOnlineSculpture:undefined);
       project.push(...imported);
-      const next = snapshot(owner);
-      if (next.encoded.length > workshopFileLimit) {
-        project.splice(project.length - imported.length, imported.length);
-        throw new Error('El taller supera el límite de 8 MB.');
-      }
-      if (owner === participant && individual()) {
-        setSelected(imported.map(piece => piece.id));
-        clearPreview(); cancelPlacement(); tool = 'translate';
-        register(); refresh(); viewer.frame();
-      } else {
-        histories[owner].record(next); save(owner); invalidateFusion();
-        if (combined) { editingFusion = false; refreshFusion(); previewContributions(); }
-      }
-      status.textContent = onlineKey ? 'Piezas añadidas a tu escultura.' : `Piezas añadidas al taller ${owner}.`;
-    } catch (error) { status.textContent = errorText(error, 'No se pudo leer la escultura.'); }
+      setSelected(imported.map(piece => piece.id));
+      tool='translate';isolated=false;
+      if(!register())return;
+      refresh(); viewer.frame();
+      status.textContent=onlineKey?'Piezas añadidas a tu escultura.':`Piezas añadidas al taller ${owner}.`;
+    } catch (error) {
+      if(epoch===workshopEpoch && scope===onlineKey && owner===participant)
+        status.textContent=errorText(error,'No se pudo leer la escultura.');
+    }
   };
 
   function setOnlineRoom(key?: string) {
