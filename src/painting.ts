@@ -2,7 +2,7 @@ import { blendPigment, diffusePaint } from './paint-pigment.ts';
 import { mirrored,type Symmetry } from './paint-color.ts';
 import { MASK_SIZE, type Mask } from './geometry.ts';
 import { colorAt, fillRegion } from './paint-fill.ts';
-import { decodeBlock, encodeBlock, placementMatrix, type Rect, type RegionEdit } from './paint-region.ts';
+import { decodeBlock, encodeBlock, placementMatrix, rasterizeWarp, validRegionEdit, type Rect, type RegionEdit } from './paint-region.ts';
 import { LayerHistory, layerLimit, moveLayer, newLayer, type LayerHistoryArchive, type PaintLayer, type PaintLayers } from './paint-layers.ts';
 
 type Point = Readonly<{ x: number; y: number; pressure?: number }>;
@@ -299,7 +299,7 @@ export class Painting {
   get editable(): boolean { return !this.active && !this.layer.locked && this.layer.visible; }
 
   applyRegion(edit: RegionEdit): boolean {
-    if(!this.editable)return false;
+    if(!this.editable||!validRegionEdit(edit))return false;
     this.drawRegion(edit);
     this.commit(edit);
     this.compositeLayers();
@@ -332,12 +332,23 @@ export class Painting {
     const bc=block.getContext('2d')!;bc.putImageData(image,0,0);
     const path=(ctx:CanvasRenderingContext2D,dx=0,dy=0)=>{ctx.beginPath();ctx.moveTo(mask![0].x+dx,mask![0].y+dy);for(const point of mask!.slice(1))ctx.lineTo(point.x+dx,point.y+dy);ctx.closePath();};
     if(mask&&mode!=='paste'){bc.globalCompositeOperation='destination-in';path(bc);bc.fill();bc.globalCompositeOperation='source-over';}
+    // Prepare the new raster before removing any material from the original.
+    const warped=placement.warp?rasterizeWarp(bc.getImageData(0,0,source.width,source.height).data,source.width,source.height,placement.warp):undefined;
+    let tile:HTMLCanvasElement|undefined;
+    if(warped){
+      tile=document.createElement('canvas');tile.width=warped.width;tile.height=warped.height;
+      tile.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(warped.pixels),warped.width,warped.height),0,0);
+    }
     ctx.save();
     ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
     if(mode==='move'){if(mask){ctx.save();path(ctx,source.x,source.y);ctx.clip();ctx.clearRect(source.x,source.y,source.width,source.height);ctx.restore();}else ctx.clearRect(source.x,source.y,source.width,source.height);}
-    ctx.transform(...placementMatrix(placement));
-    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-    ctx.drawImage(block,-source.width/2,-source.height/2);
+    if(warped&&tile){
+      ctx.drawImage(tile,warped.x,warped.y);
+    }else{
+      ctx.transform(...placementMatrix(placement));
+      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+      ctx.drawImage(block,-source.width/2,-source.height/2);
+    }
     ctx.restore();
   }
 
