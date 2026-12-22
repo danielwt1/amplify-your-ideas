@@ -34,3 +34,36 @@ test('escultura online comprueba bytes y presupuesto de expansión antes de leer
   const pieces=Array.from({length:2},()=>({grid:{dimensions:[128,128,128]}}));
   assert.throws(()=>decodeOnlineSculpture(JSON.stringify({version:1,pieces})),/presupuesto/);
 });
+
+test('encaje manual directo 2–4: conserva las poses, produce una única malla y es determinista',()=>{
+  for(const n of [2,3,4]){
+    const contributions=sources.slice(0,n).map((c,i)=>({...c,project:encodePieces([{...newPiece('sphere',0),id:'manual-'+i}])}));
+    const slots=contributions.map(c=>c.slot);
+    const input=JSON.stringify(contributions);
+    const placements=slots.map((slot,i)=>({slot,offset:[i*1.15,0,0]}));
+    const result=composeSculptureRound(contributions,slots,placements);
+    assert.ok(result.surface,result.error);
+    assert.ok(checkSurface(result.surface));
+    assert.equal(result.originals.length,n);
+    const reversed=composeSculptureRound([...contributions].reverse(),[...slots].reverse(),[...placements].reverse());
+    assert.deepEqual(result.surface,reversed.surface);
+    assert.equal(JSON.stringify(contributions),input);
+    const xs=result.surface.positions.filter((_,i)=>i%3===0);
+    assert.ok(Math.abs(Math.min(...xs)+.75)<.04);
+    assert.ok(Math.abs(Math.max(...xs)-((n-1)*1.15+.75))<.04);
+  }
+});
+
+test('encaje manual no inventa puentes ni oculta aportes; originales disponibles',()=>{
+  const inputs=sources.slice(0,2),slots=['A','B'];
+  const disconnected=composeSculptureRound(inputs,slots,[{slot:'A',offset:[0,0,0]},{slot:'B',offset:[4,0,0]}]);
+  assert.equal(disconnected.surface,undefined);
+  assert.match(disconnected.error,/Acerca.*B/);
+  assert.equal(disconnected.originals.length,2);
+  const buried=composeSculptureRound([inputs[0],{...inputs[0],slot:'B'}],slots,[{slot:'A',offset:[0,0,0]},{slot:'B',offset:[0,0,0]}]);
+  assert.equal(buried.surface,undefined);
+  assert.match(buried.error,/oculto/);
+  const invalid=composeSculptureRound(inputs,slots,[{slot:'A',offset:[0,0,0]},{slot:'B',offset:[Infinity,0,0]}]);
+  assert.equal(invalid.surface,undefined);
+  assert.match(invalid.error,/límites/);
+});

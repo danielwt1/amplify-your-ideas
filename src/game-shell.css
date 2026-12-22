@@ -161,3 +161,7 @@ body[data-sculpt-scope=online] #sculpt #compare{display:none!important}
 #game-round-tools[hidden],#game-round-tools [hidden]{display:none}
 #game-round-tools select{color:inherit;background:#19201adf;border:1px solid #bc9f725c;border-radius:4px;padding:5px 9px;min-height:44px}
 #game-round-tools #game-next-round:not(:disabled){border-color:#e4c18a}
+
+#game-online-sculpt-offsets fieldset{display:flex;gap:6px;flex-wrap:wrap;margin:0;padding:6px;border:1px solid #bc9f725c;border-radius:4px}
+#game-online-sculpt-offsets legend{font-size:13px;padding:0 4px}
+#game-online-sculpt-offsets input{width:70px;min-height:40px;color:inherit;background:transparent;border:1px solid #bc9f725c;border-radius:4px;padding:4px}
