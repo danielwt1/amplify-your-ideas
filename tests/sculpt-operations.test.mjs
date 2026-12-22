@@ -183,3 +183,29 @@ test('transformed thin cut fragments export the same local mesh without world-gr
     assert.ok(stlOf(result,65).byteLength>84);
   }
 });
+
+test('sphere halves remain independent, and a completed boolean union can be cut and reloaded',()=>{
+  const sphere=newPiece('sphere',0);
+  const sphereParts=splitPiece(sphere,'y',.5,'both');
+  assert.equal(sphereParts.length,2);
+  const savedOther=encodePieces([sphereParts[1]]);
+  sphereParts[0].position[0]+=.5;
+  assert.equal(encodePieces([sphereParts[1]]),savedOther);
+  for(const part of sphereParts)assert.ok(checkSurface(selectionSurface([part])));
+
+  const cylinder=newPiece('cylinder',0);
+  const second=newPiece('sphere',0);
+  second.position=[cylinder.position[0],cylinder.position[1]+.25,cylinder.position[2]];
+  const source=encodePieces([cylinder,second]);
+  const union=booleanPieces([cylinder,second],'union');
+  assert.equal(encodePieces([cylinder,second]),source);
+  const parts=splitPiece(union,'y',.5,'both');
+  assert.equal(parts.length,2);
+  assert.equal(parts.reduce((sum,p)=>sum+count(p.clay),0),count(union.clay));
+  const restored=decodePieces(encodePieces(parts));
+  for(let i=0;i<restored.length;i++){
+    const surface=selectionSurface([restored[i]]);
+    assert.ok(checkSurface(surface));
+    assert.deepEqual(stlOf(surface,65),stlOf(selectionSurface([parts[i]]),65));
+  }
+});

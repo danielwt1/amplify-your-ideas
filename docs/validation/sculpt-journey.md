@@ -18,6 +18,7 @@ python -m playwright install chromium
 SCULPT_TEST_ARTIFACTS=/tmp/sculpt-qa python scripts/verify-sculpt-precision.py
 SCULPT_TEST_ARTIFACTS=/tmp/sculpt-qa python scripts/verify-sculpt-journey.py
 SCULPT_TEST_ARTIFACTS=/tmp/sculpt-qa python scripts/verify-sculpt-journey.py --free-clay-only
+SCULPT_TEST_ARTIFACTS=/tmp/sculpt-qa python scripts/verify-sculpt-journey.py --handle-only
 ```
 
 `SCULPT_URL` permite cambiar la URL y `SCULPT_BROWSER` usar un ejecutable
@@ -74,7 +75,7 @@ Cuerpo y cavidad del jarrón: **OK** en ambos viewports. Exportación de
 gestos discretos del ratón y del toque. Ambos STL superan las comprobaciones
 de finitud, no degeneración, aristas compartidas por dos caras y orientación.
 
-**Pendiente — exportación del corte oblicuo:** el corte XY al 50% de una
+**Fallo inicial — exportación del corte oblicuo (corregido):** el corte XY al 50% de una
 copia del jarrón hueco, rotada 15° en Z y escalada 1,1 × 0,9 × 1, pasa
 previsualización/cancelación, confirmación, conservación exacta del número
 de celdas, pose de los fragmentos, deshacer/rehacer y conservación del
@@ -87,14 +88,26 @@ solo conserva el campo local cuando `preservedClayData` está presente y
 para las otras piezas usa `assemble`, que vuelve a muestrear la pieza
 transformada y puede separar celdas. El test incluye conteo independiente
 por conectividad local y continúa hacia la variante con asa, pero mantiene
-un resultado fallido si alguna exportación del corte falla. No se ha
-certificado el recorrido integral.
+un resultado fallido si alguna exportación del corte falla.
 
-**Corrección posterior:** la exportación de una única pieza de arcilla editada
-usa su malla local y su matriz de pose en vez de remuestrear en el mundo.
-Mantiene la comprobación de conectividad y el preflight de impresión.
-La nueva regresión `transformed thin cut fragments export the same local mesh
-without world-grid resampling` comprueba ambos fragmentos del cilindro hueco
-rotado y escalado, igualdad de índices respecto a la malla local, superficie
-cerrada y STL no vacío. 9/9 pruebas de operaciones aprobadas. El recorrido de
-navegador completo se está repitiendo; no se da por aprobado todavía.
+Tras corregir `selectionSurface` para extraer la malla del volumen local y
+aplicar la transformación sin remuestrear, una nueva compilación estática
+pasó el corte oblicuo en ambos viewports: **dos fragmentos independientes**,
+cada uno conexo y con descarga STL verificada. El test unitario
+`transformed thin cut fragments export the same local mesh without world-grid resampling`
+protege la corrección. La prueba llegó también a crear y renombrar la tercera
+copia; no llegó a montar el asa porque la prueba solicitaba dimensiones
+1,0 × 0,55 × 1,45, inválidas para el incremento de 0,1 de la interfaz. Se
+corrigieron a 1,0 × 0,6 × 1,4.
+
+El recorrido independiente `--handle-only` pasó en escritorio y móvil: parte
+de un jarrón hueco simple (sin los cuatro trazos del recorrido completo),
+copia original, crea un toroide, transforma y agrupa/desagrupa, rechaza y
+cancela una unión desconectada sin perder las fuentes, confirma una unión
+con contacto, verifica el historial, exporta un STL cerrado y comprueba que
+es idéntico byte por byte tras recargar. Conserva el original y deja B vacío.
+El escenario integral con las tres copias y el asa en el mismo contexto no
+se reejecutó tras ajustar las dimensiones del toroide; los subflujos se
+comprobaron por separado.
+
+Regresión adicional: esfera partida y unión booleana cortada, con recarga y STL idéntico; 10/10 pruebas de operaciones aprobadas.

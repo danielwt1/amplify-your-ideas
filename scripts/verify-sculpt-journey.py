@@ -279,6 +279,76 @@ def free_clay_trial(page, mobile):
     print(f"OK free clay placement and three brushes: {'touch' if mobile else 'mouse'}", flush=True)
 
 
+def handle_variant(page, jar, original, mobile):
+    handled = copy_piece(page, jar)
+    rename(page, handled, "Jarrón con asa")
+    position = get_piece(page, handled)["position"]
+    handle = base(page, "torus", (1.0, .6, 1.4))
+    pose(page, handle["id"], "rotate", {"x": 90})
+    pose(page, handle["id"], "translate", {
+        "x": position[0] + .85, "y": position[1], "z": position[2]
+    })
+    select(page, handled)
+    selection(page, handled, [handle["id"]])
+    ungrouped = pieces(page)
+    ensure_montage(page, "#group-pieces")
+    click(page, "#group-pieces")
+    grouped = pieces(page)
+    assert all(get_piece(page, i).get("group") for i in (handled, handle["id"]))
+    click(page, "#sculpt-undo")
+    assert pieces(page) == ungrouped
+    click(page, "#sculpt-redo")
+    assert pieces(page) == grouped
+    click(page, "#ungroup-pieces")
+    assert pieces(page) == ungrouped
+    # A disconnected preview must remain recoverable and must not remove the sources.
+    pose(page, handle["id"], "translate", {"x": position[0] + 3})
+    selection(page, handled, [handle["id"]])
+    disconnected = pieces(page)
+    reveal(page, "#boolean-mode").select_option("union")
+    click(page, "#boolean-preview")
+    expect(page.locator("#boolean-confirm")).to_be_disabled()
+    assert pieces(page) == disconnected
+    click(page, "#boolean-cancel")
+    assert pieces(page) == disconnected
+    pose(page, handle["id"], "translate", {"x": position[0] + .85})
+    joined = boolean(page, "union", handled, [handle["id"]])
+    select(page, joined["id"])
+    rename(page, joined["id"], "Jarrón con asa unida")
+    assert get_piece(page, jar) == original
+    select(page, joined["id"])
+    click(page, "#isolate")
+    click(page, "#frame")
+    click(page, "#front-view")
+    helpers.assert_clay_visible(page)
+    helpers.screenshot(page, f"journey-handle-{mobile}")
+    _, final_stl = stl_closed(page)
+    final_project = pieces(page)
+    page.reload()
+    page.locator(CANVAS).wait_for()
+    assert pieces(page) == final_project
+    select(page, joined["id"])
+    _, restored_stl = stl_closed(page)
+    assert restored_stl == final_stl
+    assert get_piece(page, jar) == original
+    assert not pieces(page, "B")
+    return final_project
+
+
+def handle_trial(page, mobile):
+    page.goto(ORIGIN + "#taller/escultura")
+    page.locator(CANVAS).wait_for()
+    assert not pieces(page)
+    body = base(page, "cylinder", (1.6, 2.2, 1.6))
+    cutter = base(page, "cylinder", (1.0, 1.9, 1.0))
+    pose(page, cutter["id"], "translate", {"x": 0, "y": 1.55, "z": 0})
+    jar = boolean(page, "difference", body["id"], [cutter["id"]])["id"]
+    rename(page, jar, "Jarrón original")
+    original = get_piece(page, jar)
+    project = handle_variant(page, jar, original, mobile)
+    print(f"OK independent handle variant: {len(project)} pieces, {'mobile' if mobile else 'desktop'}", flush=True)
+
+
 def journey(page, mobile):
     page.goto(ORIGIN + "#taller/escultura")
     page.locator(CANVAS).wait_for()
@@ -361,58 +431,7 @@ def journey(page, mobile):
     assert get_piece(page, jar) == original
     print("Independent transformed fragments:", len(fragment_ids), flush=True)
 
-    handled = copy_piece(page, jar)
-    rename(page, handled, "Jarrón con asa")
-    position = get_piece(page, handled)["position"]
-    handle = base(page, "torus", (1.0, .55, 1.45))
-    pose(page, handle["id"], "rotate", {"x": 90})
-    pose(page, handle["id"], "translate", {
-        "x": position[0] + .85, "y": position[1], "z": position[2]
-    })
-    select(page, handled)
-    selection(page, handled, [handle["id"]])
-    ungrouped = pieces(page)
-    ensure_montage(page, "#group-pieces")
-    click(page, "#group-pieces")
-    grouped = pieces(page)
-    assert all(get_piece(page, i).get("group") for i in (handled, handle["id"]))
-    click(page, "#sculpt-undo")
-    assert pieces(page) == ungrouped
-    click(page, "#sculpt-redo")
-    assert pieces(page) == grouped
-    click(page, "#ungroup-pieces")
-    assert pieces(page) == ungrouped
-    # A disconnected preview must remain recoverable and must not remove the sources.
-    pose(page, handle["id"], "translate", {"x": position[0] + 3})
-    selection(page, handled, [handle["id"]])
-    disconnected = pieces(page)
-    reveal(page, "#boolean-mode").select_option("union")
-    click(page, "#boolean-preview")
-    expect(page.locator("#boolean-confirm")).to_be_disabled()
-    assert pieces(page) == disconnected
-    click(page, "#boolean-cancel")
-    assert pieces(page) == disconnected
-    pose(page, handle["id"], "translate", {"x": position[0] + .85})
-    joined = boolean(page, "union", handled, [handle["id"]])
-    select(page, joined["id"])
-    rename(page, joined["id"], "Jarrón con asa unida")
-    assert get_piece(page, jar) == original
-    select(page, joined["id"])
-    click(page, "#isolate")
-    click(page, "#frame")
-    click(page, "#front-view")
-    helpers.assert_clay_visible(page)
-    helpers.screenshot(page, f"journey-handle-{mobile}")
-    _, final_stl = stl_closed(page)
-    final_project = pieces(page)
-    page.reload()
-    page.locator(CANVAS).wait_for()
-    assert pieces(page) == final_project
-    select(page, joined["id"])
-    _, restored_stl = stl_closed(page)
-    assert restored_stl == final_stl
-    assert get_piece(page, jar) == original
-    assert not pieces(page, "B")
+    final_project = handle_variant(page, jar, original, mobile)
     layout = page.locator(CANVAS).bounding_box()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not cut_exports, cut_exports
@@ -422,7 +441,9 @@ def journey(page, mobile):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--free-clay-only", action="store_true")
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument("--free-clay-only", action="store_true")
+    phase.add_argument("--handle-only", action="store_true")
     parser.add_argument("--viewport", choices=["desktop", "mobile", "both"], default="both")
     args = parser.parse_args()
     launch = {"args": ["--no-sandbox", "--no-proxy-server", "--enable-unsafe-swiftshader",
@@ -443,6 +464,8 @@ def main():
             try:
                 if args.free_clay_only:
                     free_clay_trial(page, mobile)
+                elif args.handle_only:
+                    handle_trial(page, mobile)
                 else:
                     journey(page, mobile)
                 assert not errors, errors
