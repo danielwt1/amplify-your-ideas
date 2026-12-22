@@ -761,7 +761,13 @@ try {
 }
 
 element('paint-layer-duplicate').onclick=()=>withLayer(p=>p.duplicateLayer());
-element('paint-layer-merge').onclick=()=>withLayer(p=>p.mergeLayer());
+element('paint-layer-merge').onclick=()=>{
+  const plan=paintings[activePainting].mergePlan;
+  if(!plan)return;
+  if(plan.dependent&&!confirm('Estas capas dependen del fondo. Se combinarán las '+(plan.end-plan.start+1)+' capas desde el fondo hasta la activa. Puedes deshacerlo. ¿Continuar?'))return;
+  try{withLayer(p=>p.mergeLayer());}
+  catch(error){paintStatus.textContent=error instanceof Error?error.message:'No se pudieron combinar las capas.';}
+};
 element<HTMLSelectElement>('paint-layer-blend').onchange=()=>withLayer((p,id)=>p.changeLayer(id,{blend:element<HTMLSelectElement>('paint-layer-blend').value as 'source-over'|'multiply'|'screen'|'overlay'}));
 const withLayer = (action: (painting: Painting, id: string)=>void) => {
   region.clear();curve.clear();

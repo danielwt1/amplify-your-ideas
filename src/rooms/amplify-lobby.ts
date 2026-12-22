@@ -1,3 +1,4 @@
+import type { RoundPlacement } from './manual-placement-pose.ts';
 import type { Capacity, Mode, Slot } from './room.ts';
 
 export type LobbyRoom = Readonly<{
@@ -7,6 +8,7 @@ export type LobbyRoom = Readonly<{
   previousRounds: readonly number[];
 }>;
 export const privateDraftLimit = 2_000_000;
+export type SharedPlacement = Readonly<{version:number;positions:RoundPlacement[]|null}>;
 export type PrivateDraft = Readonly<{version:number;payload:string|null}>;
 export type PaintContribution = Readonly<{slot: Slot; name: string; png: string}>;
 export type SculptureContribution = Readonly<{slot: Slot; name: string; project: string}>;
@@ -30,6 +32,19 @@ const isSlot=(value:unknown):value is Slot=>typeof value==='string' && ['A','B',
 const integer=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
 export const isOnlineInvite=(value:unknown):value is string=>typeof value==='string'&&/^[A-F0-9]{32}$/.test(value);
 
+function decodePlacement(value:unknown):SharedPlacement {
+  const {version,positions}=object(value);
+  if(!integer(version))return invalid();
+  if(positions===null)return {version,positions:null};
+  if(!Array.isArray(positions)||positions.length<2||positions.length>4||version===0)return invalid();
+  const decoded=positions.map(raw=>{
+    const {slot,offset}=object(raw);
+    if(!isSlot(slot)||!Array.isArray(offset)||offset.length!==3||offset.some(n=>typeof n!=='number'||!Number.isFinite(n)||Math.abs(n)>40))return invalid();
+    return {slot,offset:[...offset] as RoundPlacement['offset']};
+  });
+  if(decoded.some((p,i)=>i>0&&decoded[i-1].slot>=p.slot))return invalid();
+  return {version,positions:decoded};
+}
 const isRoomId = (value: unknown): value is string => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
@@ -143,6 +158,16 @@ export function createLobbyClient(rpc:Rpc) {
       const {version}=object(await invoke('draft_put',{p_room:id,p_secret:secret??null,p_round:round,p_expected:expected,p_payload:payload}));
       if(!integer(version)||version<=0)return invalid();
       return version;
+    },
+    async placementGet(id:string,round:number,secret?:string):Promise<SharedPlacement>{
+      if(!integer(round)||round<1||round>10)return invalid();
+      return decodePlacement(await invoke('placement_get',{p_room:id,p_secret:secret??null,p_round:round}));
+    },
+    async placementPut(id:string,round:number,expected:number,positions:RoundPlacement[]|null,secret?:string):Promise<SharedPlacement>{
+      if(!integer(round)||round<1||round>10||!integer(expected))return invalid();
+      // Apply the same bounds on both transport directions.
+      decodePlacement({version:1,positions});
+      return decodePlacement(await invoke('placement_put',{p_room:id,p_secret:secret??null,p_round:round,p_expected:expected,p_positions:positions}));
     },
     async nextRound(id: string, round:number, secret?:string) {
       if (!integer(round) || round < 1 || round > 10) return invalid();

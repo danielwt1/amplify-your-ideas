@@ -1,12 +1,12 @@
 import { placedRoundPieces, placementLimit, type RoundPlacement } from './manual-placement-pose.ts';
 import type { mountViewer } from '../viewer.ts';
-import type { LobbyRoom, SculptureContribution } from './amplify-lobby.ts';
+import type { LobbyRoom, SculptureContribution, SharedPlacement } from './amplify-lobby.ts';
 import type { SculptRoundResult } from './sculpt-round-composition.ts';
 import { stlOf,type Surface } from '../mesh.ts';
 import { inspectPrint } from '../print-check.ts';
 
 /** A real room's revealed sculptures. This viewer never mutates the submitted projects. */
-export function mountSculptureRound(resultForRoom: () => Promise<SculptureContribution[]>,artifactChanged?:(room:LobbyRoom,artifact?:{kind:'sculpture';surface:Surface})=>void) {
+export function mountSculptureRound(resultForRoom: () => Promise<SculptureContribution[]>,artifactChanged:(room:LobbyRoom,artifact?:{kind:'sculpture';surface:Surface})=>void, sharedApi:{get:(room:LobbyRoom)=>Promise<SharedPlacement>;put:(room:LobbyRoom,expected:number,positions:RoundPlacement[]|null)=>Promise<SharedPlacement>}) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById('game-online-sculpt-' + id) as T;
   const title = get('title'), status = get('status'), players = get('players');
   const mix = get<HTMLButtonElement>('mix'), retry = get<HTMLButtonElement>('retry');
@@ -15,6 +15,12 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   const camera = get('camera');
   const adjust=get<HTMLButtonElement>('adjust'), panel=get('placement'), offsets=get('offsets');
   const fuse=get<HTMLButtonElement>('manual-fuse'), reset=get<HTMLButtonElement>('manual-reset'), auto=get<HTMLButtonElement>('auto');
+  const save=document.createElement('button'),setAutomatic=document.createElement('button');
+  save.type=setAutomatic.type='button';save.textContent='Guardar encaje para la sala';
+  setAutomatic.textContent='Compartir fusión automática';fuse.after(save,setAutomatic);
+  auto.textContent='Cancelar ajustes';
+  let shared:SharedPlacement|undefined,confirmed:SculptRoundResult|undefined;
+  let checkedRevision=-1,canEdit=false;
   let manual=false, placement:RoundPlacement[]|undefined, previewing=false;
   let contributionsCache:SculptureContribution[]|undefined, automatic:SculptRoundResult|undefined;
   let previewRevision=0;
@@ -43,16 +49,21 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
       status.textContent = loading ? 'Fusionando los aportes sellados…'
         : failure || revealError || result?.error || (result ? 'Consulta la obra conjunta o cada original.' : 'Todos entregaron. Ya puedes fusionar.');
     }
-    adjust.hidden=manual||!result?.placementDefaults;
+    adjust.hidden=manual||!result?.placementDefaults||!canEdit||!shared;
+    save.hidden=!manual||!canEdit||previewing||!result?.surface;
+    save.disabled=loading;
+    setAutomatic.hidden=!manual||!canEdit||!shared?.positions||!automatic?.surface;
+    setAutomatic.disabled=loading;
     adjust.disabled=loading;
     adjust.setAttribute('aria-expanded',String(manual));
     panel.hidden=!manual;
     fuse.disabled=reset.disabled=auto.disabled=loading;
     for(const control of offsets.querySelectorAll('input'))control.disabled=loading;
-    if(manual&&!loading)status.textContent=revealError||result?.error||(previewing?'Montaje sin fusionar. Ajusta los aportes y confirma la unión.':'Unión manual local válida. Puedes exportarla o proponerla para publicación.');
-    exportButton.hidden = previewing || !result?.surface || selected !== -1;
+    if(manual&&!loading)status.textContent=failure||revealError||result?.error||(previewing?'Montaje sin fusionar. Ajusta los aportes y confirma la unión.':'Encaje válido. Guarda los ajustes para que toda la sala vea la misma obra.');
+    if(!manual&&!loading&&!failure&&!revealError&&shared?.positions&&result?.surface)status.textContent='Encaje compartido · versión '+shared.version;
+    exportButton.hidden = Boolean(failure) || loading || manual || previewing || !result?.surface || selected !== -1;
     originalButton.hidden = selected < 0 || !result?.originals[selected];
-    if(room)artifactChanged?.(room,!previewing&&result?.surface?{kind:'sculpture',surface:result.surface}:undefined);
+    if(room)artifactChanged(room,!failure&&!loading&&!manual&&!previewing&&result?.surface?{kind:'sculpture',surface:result.surface}:undefined);
   }
 
   async function renderSelected(key: string) {
@@ -132,15 +143,21 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   async function showResult() {
     if (room?.phase!=='revealed'||loading||result) return;
     const key=activeRound;
+    const requestRoom=room;
     const slots=room.players.map(player=>player.slot);
     loading=true;failure='';revealError='';drawReveal();
     try {
       const contributions=await resultForRoom();
       if (key!==activeRound) return;
       contributionsCache=contributions;
+      const snapshot=await sharedApi.get(requestRoom);
+      if(key!==activeRound)return;
       const next=await runComposition(contributions, slots);
       if (key!==activeRound) return;
-      result=automatic=next;
+      automatic=next;
+      const composed=snapshot.positions?await runComposition(contributions,slots,snapshot.positions):next;
+      if(key!==activeRound)return;
+      shared=snapshot;checkedRevision=requestRoom.revision;result=confirmed=composed;
       showChoices(key);
     } catch(error) {
       if (key!==activeRound) return;
@@ -149,7 +166,49 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
       if (key===activeRound) {loading=false;drawReveal();}
     }
   }
-  mix.onclick=retry.onclick=()=>void showResult();
+  mix.onclick=retry.onclick=()=>{
+    if(result&&failure){checkedRevision=-1;void refreshShared();}
+    else void showResult();
+  };
+
+  async function refreshShared(){
+    if(!room||room.phase!=='revealed'||!result||!contributionsCache||loading||checkedRevision===room.revision)return;
+    const requestRoom=room,key=activeRound,contributions=contributionsCache;
+    loading=true;failure='';drawReveal();
+    try{
+      const snapshot=await sharedApi.get(requestRoom);
+      if(key!==activeRound)return;
+      if(snapshot.version!==shared?.version){
+        const composed=snapshot.positions?await runComposition(contributions,requestRoom.players.map(p=>p.slot),snapshot.positions):automatic;
+        if(key!==activeRound)return;
+        if(!composed)throw Error('No se pudo recuperar el encaje automático.');
+        shared=snapshot;confirmed=result=composed;
+        manual=false;previewing=false;placement=undefined;previewRevision++;
+        showChoices(key);
+      }
+      checkedRevision=requestRoom.revision;
+    }catch(error){if(key===activeRound)failure=error instanceof Error?error.message:'No se pudo consultar el encaje compartido.';}
+    finally{if(key===activeRound){loading=false;drawReveal();}}
+  }
+
+  async function publishPlacement(positions:RoundPlacement[]|null){
+    if(!room||!canEdit||loading||!manual||!shared||!contributionsCache||
+      (positions?!result?.surface||previewing:!automatic?.surface))return;
+    const requestRoom=room,key=activeRound,expected=shared.version;
+    loading=true;failure='';drawReveal();
+    try{
+      const snapshot=await sharedApi.put(requestRoom,expected,positions);
+      if(key!==activeRound)return;
+      const composed=positions?result:automatic;
+      if(!composed)throw Error('No se pudo confirmar el encaje.');
+      shared=snapshot;confirmed=result=composed;
+      manual=false;previewing=false;placement=undefined;previewRevision++;checkedRevision=-1;
+      showChoices(key);
+    }catch(error){if(key===activeRound){failure=error instanceof Error?error.message:'No se pudo guardar el encaje.';checkedRevision=-1;}}
+    finally{if(key===activeRound){loading=false;drawReveal();}}
+  }
+  save.onclick=()=>{if(placement)void publishPlacement(clonePlacement(placement));};
+  setAutomatic.onclick=()=>void publishPlacement(null);
 
   async function renderPlacement(key:string) {
     const revision=++previewRevision;
@@ -194,9 +253,9 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     }));
   }
   adjust.onclick=()=>{
-    if(loading||!automatic?.placementDefaults)return;
+    if(loading||!canEdit||!automatic?.placementDefaults||!shared)return;
     if(manual)return;
-    manual=true;previewing=true;placement=clonePlacement(automatic.placementDefaults);
+    manual=true;previewing=true;placement=clonePlacement(shared.positions??automatic.placementDefaults);
     result={...automatic,surface:undefined,error:undefined};drawOffsets();showChoices(activeRound);
   };
   reset.onclick=()=>{
@@ -205,8 +264,8 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     result={...automatic,surface:undefined,error:undefined};drawOffsets();showChoices(activeRound);
   };
   auto.onclick=()=>{
-    if(loading||!automatic)return;
-    manual=false;previewing=false;placement=undefined;result=automatic;previewRevision++;showChoices(activeRound);
+    if(loading||!confirmed)return;
+    manual=false;previewing=false;placement=undefined;result=confirmed;previewRevision++;showChoices(activeRound);
   };
   fuse.onclick=async()=>{
     if(loading||!manual||!placement||!contributionsCache||room?.phase!=='revealed')return;
@@ -229,7 +288,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   exportButton.onclick=()=>{
-    if (previewing || !result?.surface || selected!==-1 || room?.phase!=='revealed') return;
+    if (failure || loading || manual || previewing || !result?.surface || selected!==-1 || room?.phase!=='revealed') return;
     try {
       const report=inspectPrint(result.surface,65);
       if(!report.ok) throw new Error(report.errors.join(' '));
@@ -246,14 +305,14 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   get('front').onclick=()=>viewer?.frame('front');
   get('side').onclick=()=>viewer?.frame('side');
 
-  return (next: LobbyRoom) => {
-    room=next;
+  return (next: LobbyRoom,editable=false) => {
+    room=next;canEdit=editable&&next.isHost;
     const key=`shadowverse-sculpt-round:${room.id}:${room.round}:${room.me}`;
     if (key!==activeRound) {
       activeRound=key;
       cancelWorker?.();
       loading=false;result=undefined;failure='';revealError='';selected=-1;
-      automatic=undefined;contributionsCache=undefined;manual=false;previewing=false;placement=undefined;previewRevision++;offsets.replaceChildren();
+      shared=undefined;confirmed=undefined;checkedRevision=-1;automatic=undefined;contributionsCache=undefined;manual=false;previewing=false;placement=undefined;previewRevision++;offsets.replaceChildren();
       choices.replaceChildren();camera.hidden=true;
       viewer?.showSurface();
     }
@@ -264,5 +323,6 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
       return item;
     }));
     drawReveal();
+    void refreshShared();
   };
 }

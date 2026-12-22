@@ -503,7 +503,16 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     const room=presentedRoom();if(!room)throw Error('No active sculpture round');
     const guestSecret=current?.guestSecret;
     return (await client()).lobby.sculptureResult(room.id, room.round, guestSecret);
-  },artifactChanged);
+  },artifactChanged,{
+    get:async room=>{
+      const seat=current;if(!seat||seat.room.id!==room.id)throw Error('La sala cambió.');
+      return (await client()).lobby.placementGet(room.id,room.round,seat.guestSecret);
+    },
+    put:async (room,expected,positions)=>{
+      const seat=current;if(!seat||seat.room.id!==room.id||seat.room.round!==room.round||!seat.room.isHost)throw Error('Solo el anfitrión de la ronda actual puede compartir el encaje.');
+      return (await client()).lobby.placementPut(room.id,room.round,expected,positions,seat.guestSecret);
+    }
+  });
 
   deliverSculpture.onclick = async () => {
     if (!current || mutating || linkState !== 'connected' || editor()?.mode !== 'sculpt') return;
@@ -591,7 +600,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       });
       drawConnection(); return;
     }
-    if (sculpting) { sculptureRound(presentedRoom()!); drawConnection(); return; }
+    if (sculpting) { sculptureRound(presentedRoom()!,historyRound===undefined); drawConnection(); return; }
     get('game-lobby-title').textContent = 'Sala de partida';
     get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
     lobbyStatus.textContent = room.players.length < 2 ? 'Esperando a otro participante.'
