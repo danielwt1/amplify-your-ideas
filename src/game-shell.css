@@ -136,3 +136,7 @@ body.studio-shell[data-game-screen=studio]{--desk:#202520;--surface:#292f2a;--ho
 .game-online-tools input[type=range]{width:80px}
 .game-online-tools button[aria-pressed=true]{border-color:#e4c18a;background:#393b2be8}
 #game-online-paint-views{margin-top:10px}
+#game-online-paint-relief {margin-top:12px}
+#game-online-paint-relief .viewer {width:100%; height:clamp(280px,55vh,500px); margin-top:8px}
+body[data-sculpt-scope=online] .sculpt-project-bar,
+body[data-sculpt-scope=online] #sculpt #compare{display:none!important}

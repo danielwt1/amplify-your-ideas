@@ -1,7 +1,7 @@
 import type { Capacity, Mode, Slot } from './room.ts';
 
 export type LobbyRoom = Readonly<{
-  id: string; mode: Mode; capacity: Capacity; phase: 'lobby' | 'creating' | 'revealed'; paintOnline?: true;
+  id: string; mode: Mode; capacity: Capacity; phase: 'lobby' | 'creating' | 'revealed'; paintOnline?: true; sculptOnline?: true;
   revision: number; round: number; me: Slot; isHost: boolean;
   players: readonly Readonly<{slot: Slot; name: string; ready: boolean; hasDraft: boolean}>[];
   previousRounds: readonly number[];
@@ -53,7 +53,8 @@ function decodeRoom(value: unknown): LobbyRoom {
   if(!players.length||players.length>v.capacity||new Set(players.map(p=>p.slot)).size!==players.length
      ||!players.some(p=>p.slot===v.me)) return invalid();
   return {id:v.id,mode:v.mode,capacity:v.capacity,phase:v.phase,revision:v.revision,round:v.round,
-    me:v.me,isHost:v.isHost,players,...(v.paintOnline===true?{paintOnline:true as const}:{}),previousRounds:[...v.previousRounds]};
+    me:v.me,isHost:v.isHost,players,...(v.paintOnline===true?{paintOnline:true as const}:{}),
+    ...(v.sculptOnline===true?{sculptOnline:true as const}:{}),previousRounds:[...v.previousRounds]};
 }
 
 /** No actor ID comes from this browser. Amplify supplies the authenticated session.
@@ -116,6 +117,12 @@ export function createLobbyClient(rpc:Rpc) {
     async leave(id:string) {await invoke('leave_lobby',{p_room:id});},
     async enablePainting(id: string, secret?: string) {
       return decodeRoom(await invoke('paint_enable', {p_room: id, p_secret: secret ?? null}));
+    },
+    async enableSculpture(id: string, secret?: string) {
+      return decodeRoom(await invoke('sculpt_enable', {p_room: id, p_secret: secret ?? null}));
+    },
+    async startOnline(id: string, secret?: string) {
+      return decodeRoom(await invoke('start_online', {p_room: id, p_secret: secret ?? null}));
     },
     async submitPainting(id: string, png: string, secret?: string) {
       return decodeRoom(await invoke('paint_submit', {p_room: id, p_secret: secret ?? null, p_png: png}));

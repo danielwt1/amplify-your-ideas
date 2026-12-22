@@ -1,4 +1,4 @@
-import { mountOnlineLobby, type OnlinePaintEditor } from './rooms/online-lobby.ts';
+import { mountOnlineLobby, type OnlineStudio } from './rooms/online-lobby.ts';
 import {DEFAULT_MATCH,MATCH_STORAGE_KEY,normalizeMatch,inviteCode,parseInvitation,type MatchConfig} from './match-config.ts';
 export type GameMode='paint'|'sculpt';
 type GamePage='home'|'modes'|'preferences'|'studio'|'match'|'lobby'|'join';
@@ -27,9 +27,9 @@ function read():GamePreferences {
     motion:p.motion===true,contrast:p.contrast===true,
   };}catch{return {};}
 }
-export function mountGameShell({openStudio, leaveStudio, openOnlinePaint, capturePaint}: {
+export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, capturePaint}: {
   openStudio: (mode: GameMode) => void; leaveStudio: () => void;
-  openOnlinePaint: (editor: OnlinePaintEditor) => void; capturePaint: () => string | undefined;
+  openOnlineStudio: (editor: OnlineStudio) => void; capturePaint: () => string | undefined;
 }) {
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const shell=get('game-shell'),header=document.querySelector<HTMLElement>('.masthead')!,main=document.querySelector<HTMLElement>('main')!;
@@ -97,7 +97,7 @@ export function mountGameShell({openStudio, leaveStudio, openOnlinePaint, captur
     header.inert=!studio;main.inert=!studio;shell.inert=studio;
     for(const [id,route] of [['game-home','home'],['game-modes','modes'],['game-preferences','preferences'],['game-match','match'],['game-lobby','lobby'],['game-join-page','join']])get(id).hidden=next.page!==route;
     if (editor) {
-      if (changed) { openOnlinePaint(editor); online?.showRoom(); get('game-menu-button').focus({preventScroll:true}); }
+      if (changed) { openOnlineStudio(editor); online?.showRoom(); get('game-menu-button').focus({preventScroll:true}); }
       return;
     }
     if(studio&&next.mode){prefs.last=next.mode;save();openStudio(next.mode);get('game-menu-button').focus({preventScroll:true});return;}
@@ -125,6 +125,7 @@ export function mountGameShell({openStudio, leaveStudio, openOnlinePaint, captur
   form.onsubmit=e=>{e.preventDefault();readMatch();if (online) online.create(match); else go('#sala');};
   get('game-lobby-back').onclick=()=>go(online ? '#menu' : '#nueva-partida');
   if (!online) {
+    get('game-lobby-start').hidden = false;
     const localWorkshop = get<HTMLButtonElement>('game-lobby-free');
     localWorkshop.hidden = false;
     localWorkshop.onclick = () => enter(match.mode);

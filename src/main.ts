@@ -13,7 +13,7 @@ import { reframePaint, mixPaint, softenPaintEdges } from './composition.ts';
 import { paintProvenance } from './provenance.ts';
 import { decodeOnlinePaintingDraft, decodePaintingDraft } from './painting-draft.ts';
 import { newLayer } from './paint-layers.ts';
-import type { OnlinePaintEditor } from './rooms/online-lobby.ts';
+import type { OnlineStudio } from './rooms/online-lobby.ts';
 import { bindReveal } from './reveal.ts';
 import type { createRelief } from './relief.ts';
 
@@ -160,7 +160,7 @@ const smoothPaint = element<HTMLInputElement>('smooth-paint');
 const paintFusionMode = element<HTMLSelectElement>('paint-fusion-mode');
 const paintDraftKey = 'shadowverse-painting-draft-v1';
 let onlinePaint: {
-  editor: OnlinePaintEditor;
+  editor: OnlineStudio;
   local: { layers: ReturnType<Painting['exportLayers']>; history: ReturnType<Painting['exportHistory']>;
     active: number; zoom: number; focused: boolean };
 } | undefined;
@@ -502,20 +502,40 @@ function showMode(sculpting: boolean) {
   modeLabel.textContent=sculpting?'Escultura local':'Pintura local';
   document.body.dataset.studioMode=sculpting?'sculpt':'paint';
 }
-let workshop: Promise<unknown> | undefined;
-function openStudio(mode:GameMode) {
-  const sculpting=mode==='sculpt';
-  if(sculpting&&!paint.hidden&&draftTimer!==undefined)savePaintingDraft();
-  showMode(sculpting);
-  if(sculpting&&!workshop){
-    // Do not allow clicks on the unbound controls during the lazy import.
-    sculpt.inert=true;
-    sculpt.setAttribute('aria-busy','true');
-    workshop=import('./workshop.ts').then(module=>module.startWorkshop()).catch(()=>{
-      element('sculpt-status').textContent='No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
-      workshop=undefined;
-    }).finally(()=>{sculpt.inert=false;sculpt.removeAttribute('aria-busy');});
+type SculptureWorkshop = ReturnType<typeof import('./workshop.ts').startWorkshop>;
+let workshop: Promise<SculptureWorkshop> | undefined;
+let sculptureWorkshop: SculptureWorkshop;
+let sculptureRoom: OnlineStudio | undefined;
+
+function openSculpture(editor?: OnlineStudio) {
+  sculptureRoom = editor;
+  showMode(true);
+  if (editor) {
+    document.body.dataset.sculptScope = 'online';
+    modeLabel.textContent = `Escultura online · ${editor.slot}`;
+  } else delete document.body.dataset.sculptScope;
+  if (sculptureWorkshop) {
+    sculptureWorkshop.setOnlineRoom(editor?.key);
+    return;
   }
+  if (workshop) return;
+  sculpt.inert = true;
+  sculpt.setAttribute('aria-busy','true');
+  workshop = import('./workshop.ts').then(module => {
+    sculptureWorkshop = module.startWorkshop();
+    sculptureWorkshop?.setOnlineRoom(sculptureRoom?.key);
+    return sculptureWorkshop;
+  }).catch(() => {
+    element('sculpt-status').textContent = 'No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
+    workshop = undefined;
+    return undefined;
+  }).finally(() => { sculpt.inert = false; sculpt.removeAttribute('aria-busy'); });
+}
+
+function openStudio(mode:GameMode) {
+  if (mode === 'paint') { showMode(false); return; }
+  if (!paint.hidden && draftTimer !== undefined) savePaintingDraft();
+  openSculpture();
 }
 
 function compositionJob(a:ImageData,b:ImageData):CompositionJob {
@@ -765,7 +785,7 @@ function setPaintOwner(slot?: string) {
   else delete document.body.dataset.paintScope;
 }
 
-function openOnlinePaint(editor: OnlinePaintEditor) {
+function openOnlinePaint(editor: OnlineStudio) {
   if (draftTimer !== undefined) savePaintingDraft();
   const painting = paintings[0];
   painting.cancelStroke();
@@ -796,6 +816,8 @@ function openOnlinePaint(editor: OnlinePaintEditor) {
 }
 
 function leaveStudio() {
+  sculptureRoom = undefined;
+  delete document.body.dataset.sculptScope;
   stopTemporaryPan();closeQuick();closeShapes();closeProject();hidePaintCursor();
   if (!paint.hidden && draftTimer !== undefined) savePaintingDraft();
   if (!onlinePaint) return;
@@ -821,5 +843,10 @@ function capturePaint() {
   return paintings[0].canvas.toDataURL('image/png').split(',')[1];
 }
 
+function openOnlineStudio(editor: OnlineStudio) {
+  if (editor.mode === 'sculpt') openSculpture(editor);
+  else openOnlinePaint(editor);
+}
+
 // Mount after the existing draft restoration and control bindings.
-mountGameShell({ openStudio, leaveStudio, openOnlinePaint, capturePaint });
+mountGameShell({ openStudio, leaveStudio, openOnlineStudio, capturePaint });

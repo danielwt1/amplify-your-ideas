@@ -147,3 +147,20 @@ await assert.rejects(anonymous.lobby.paintingResult(blindRoom.room.id, finalPain
 await assert.rejects(anonymous.lobby.submitPainting(blindRoom.room.id, 'wrong', wrongSecret), {code: '42501'});
 await assert.rejects(anonymous.lobby.submitPainting(blindRoom.room.id, 'wrong', finalPainter), {message: 'invalid_paint'});
 console.log('Blind painting verified: automatic start at capacity and no preview access before revelation.');
+
+const earlySecret = randomBytes(32).toString('hex');
+const earlyRoom = await anonymous.lobby.createAsGuest(randomUUID(), earlySecret, 'Sculpt host', 'sculpture', 4, 'private');
+assert.equal((await anonymous.lobby.enableSculpture(earlyRoom.room.id, earlySecret)).sculptOnline, true);
+await assert.rejects(anonymous.lobby.startOnline(earlyRoom.room.id, earlySecret), { message: 'room_not_ready' });
+const secondSculptor = randomBytes(32).toString('hex');
+const thirdSculptor = randomBytes(32).toString('hex');
+await anonymous.lobby.joinAsGuest({code: earlyRoom.inviteCode}, secondSculptor, 'Sculptor B');
+await anonymous.lobby.joinAsGuest({code: earlyRoom.inviteCode}, thirdSculptor, 'Sculptor C');
+await assert.rejects(anonymous.lobby.startOnline(earlyRoom.room.id, secondSculptor), { code: '42501' });
+const earlyStart = await anonymous.lobby.startOnline(earlyRoom.room.id, earlySecret);
+assert.equal(earlyStart.capacity, 3);
+assert.equal(earlyStart.phase, 'creating');
+assert.equal((await anonymous.lobby.startOnline(earlyRoom.room.id, earlySecret)).revision, earlyStart.revision);
+await assert.rejects(anonymous.lobby.joinAsGuest({code: earlyRoom.inviteCode}, wrongSecret, 'Late sculptor'), { message: 'room_started' });
+assert.equal((await anonymous.lobby.getAsGuest(earlyRoom.room.id, thirdSculptor)).phase, 'creating');
+console.log('Online sculpture verified: early start is host-only, closes admissions and supports recovery.');

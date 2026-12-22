@@ -9,7 +9,7 @@ type Invitation = { code: string; expiresAt: number };
 type Seat = { room: LobbyRoom; privacy: MatchConfig['privacy']; invitation?: Invitation; guestSecret?: string };
 const issueInvitation = (code?: string): Invitation | undefined => code ? { code, expiresAt: Date.now() + 86_400_000 } : undefined;
 const validInvitation = (value?: Invitation) => value && isOnlineInvite(value.code) && value.expiresAt > Date.now();
-export type OnlinePaintEditor = { key: string; slot: LobbyRoom['me'] };
+export type OnlineStudio = { key: string; slot: LobbyRoom['me']; mode: 'paint' | 'sculpt' };
 type EntryIdentity = { name: string; guestSecret?: string };
 const roomKey = 'shadowverse-online-room-v1';
 const guestHostKey = 'shadowverse-guest-host-v1';
@@ -39,6 +39,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const deliver = get<HTMLButtonElement>('online-paint-submit');
   const progress = get('online-paint-progress');
+  const start = get<HTMLButtonElement>('game-lobby-start');
   const account = get<HTMLDialogElement>('game-account');
   const form = get<HTMLFormElement>('game-account-form');
   const guestDialog = get<HTMLDialogElement>('game-guest');
@@ -173,10 +174,25 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     } catch {}
   };
 
-  const editor = (): OnlinePaintEditor | undefined => {
+  const editor = (): OnlineStudio | undefined => {
     const room = current?.room;
-    if (!room?.paintOnline || room.phase !== 'creating' || room.players.some(player => player.slot === room.me && player.ready)) return;
-    return { key: `shadowverse-paint-round:${room.id}:${room.round}:${room.me}`, slot: room.me };
+    if (room?.phase !== 'creating') return;
+    if (room.sculptOnline) return { key: `shadowverse-sculpt-round:${room.id}:${room.round}:${room.me}`, slot: room.me, mode: 'sculpt' };
+    if (!room.paintOnline || room.players.some(player => player.slot === room.me && player.ready)) return;
+    return { key: `shadowverse-paint-round:${room.id}:${room.round}:${room.me}`, slot: room.me, mode: 'paint' };
+  };
+
+  start.onclick = async () => {
+    if (!current || mutating || current.room.players.length < 2 || !current.room.isHost) return;
+    const seat = current;
+    mutating = true;
+    start.disabled = true;
+    lobbyStatus.textContent = 'Iniciando partida…';
+    try {
+      const room = await (await client()).lobby.startOnline(seat.room.id, seat.guestSecret);
+      if (current?.room.id === room.id) { remember({ ...current, room }); draw(); }
+    } catch (error) { lobbyStatus.textContent = describe(error); }
+    finally { mutating = false; start.disabled = false; }
   };
 
   const paintingRound = mountPaintingRound(async () => {
@@ -186,7 +202,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   });
 
   deliver.onclick = async () => {
-    if (!current || mutating || !editor()) return;
+    if (!current || mutating || editor()?.mode !== 'paint') return;
     const seat = current;
     const png = submission?.roomId === seat.room.id ? submission.png : capturePaint();
     if (!png) { progress.textContent = 'Termina el trazo antes de entregar.'; return; }
@@ -213,7 +229,9 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     get('game-online-paint').hidden = !painting;
     get('game-lobby-back').textContent = '← Menú';
     editorChanged();
-    if (editor()) {
+    const active = editor();
+    if (active?.mode === 'sculpt') return;
+    if (active) {
       const pending = submission?.roomId === room.id ? submission : undefined;
       get('paint-workspace').inert = Boolean(pending);
       deliver.disabled = sendingPainting;
@@ -227,8 +245,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     if (painting) { paintingRound(room); return; }
     get('game-lobby-title').textContent = 'Sala de partida';
     get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
-    lobbyStatus.textContent = room.mode === 'sculpture' ? 'El taller online de Escultura sigue pendiente.'
-      : room.players.length === room.capacity ? 'La sala está completa.' : 'Esperando participantes.';
+    lobbyStatus.textContent = room.players.length < 2 ? 'Esperando a otro participante.'
+      : room.isHost ? 'Puedes iniciar con los jugadores presentes.' : 'El anfitrión ya puede iniciar la partida.';
     get('game-lobby-mode').textContent = modeLabel(room.mode);
     get('game-lobby-privacy').textContent = privacy === 'public' ? 'Pública' : 'Privada';
     get('game-lobby-blind').textContent = 'A ciegas';
@@ -253,7 +271,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       : 'Genera un enlace para compartir esta sala.';
     leave.hidden = room.isHost || room.phase !== 'lobby';
     get('game-lobby-back').textContent = '← Menú';
-    get('game-lobby-start').hidden = true;
+    start.hidden = !room.isHost || room.phase !== 'lobby';
+    start.disabled = room.players.length < 2 || !(room.paintOnline || room.sculptOnline) || mutating;
   }
 
   async function refresh() {
@@ -269,8 +288,9 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
         return true;
       };
       const room = guestSecret ? await lobby.getAsGuest(id, guestSecret) : await lobby.get(id);
-      if (applyRoom(room) && room.isHost && room.mode === 'painting' && room.phase === 'lobby' && !room.paintOnline) {
-        applyRoom(await lobby.enablePainting(id, guestSecret));
+      if (applyRoom(room) && room.isHost && room.phase === 'lobby' && !room.paintOnline && !room.sculptOnline) {
+        const enabled = room.mode === 'painting' ? await lobby.enablePainting(id, guestSecret) : await lobby.enableSculpture(id, guestSecret);
+        applyRoom(enabled);
       }
     } catch (error) {
       if (saved?.id === id && location.hash === '#sala') lobbyStatus.textContent = describe(error);

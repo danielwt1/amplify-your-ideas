@@ -74,7 +74,7 @@
           <button id="game-invite-renew" class="game-room-secondary" hidden type="button">Renovar enlace</button>
           <small id="game-invite-note">Todavía no existe un enlace para compartir.</small>
         </div>
-        <button id="game-lobby-start" class="game-room-primary" type="button" disabled>Iniciar partida</button>
+        <button id="game-lobby-start" class="game-room-primary" type="button" disabled hidden>Iniciar partida</button>
         <button id="game-lobby-leave" class="game-room-secondary" type="button" hidden>Salir de la sala</button>
         <button id="game-lobby-free" type="button" class="game-room-secondary" hidden>Abrir taller libre mientras tanto</button>
         </div>
@@ -87,6 +87,19 @@
           <div id="game-online-paint-gallery" hidden>
             <canvas id="game-online-paint-result" class="game-online-canvas" width="512" height="512" aria-label="Pintura revelada"></canvas>
             <div id="game-online-paint-views" class="game-online-tools" role="group" aria-label="Ver pinturas reveladas"></div>
+            <button id="game-online-paint-relief-toggle" class="game-room-secondary" type="button" aria-expanded="false" aria-controls="game-online-paint-relief">Ver relieve 3D</button>
+            <section id="game-online-paint-relief" aria-label="Relieve de la pintura revelada" hidden>
+              <div class="game-online-tools" role="group" aria-label="Ajustes del relieve">
+                <label>Altura por <select id="game-online-paint-relief-profile"><option value="dark">Tonos oscuros</option><option value="light">Tonos claros</option><option value="flat">Silueta</option></select></label>
+                <label>Profundidad <input id="game-online-paint-relief-depth" type="range" min="25" max="200" value="100"></label>
+                <label><input id="game-online-paint-relief-smooth" type="checkbox" checked> Detalle suave</label>
+                <button id="game-online-paint-relief-frame" type="button">Centrar</button>
+                <button id="game-online-paint-relief-front" type="button">Frontal</button>
+                <button id="game-online-paint-relief-side" type="button">Lateral</button>
+              </div>
+              <div id="game-online-paint-relief-viewer" class="viewer" aria-label="Visor de relieve 3D"></div>
+              <p id="game-online-paint-relief-status" class="game-room-notice" role="status"></p>
+            </section>
           </div>
         </section>
       </div>

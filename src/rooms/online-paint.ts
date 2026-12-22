@@ -1,3 +1,4 @@
+import type { createRelief } from '../relief.ts';
 import type { LobbyRoom, PaintContribution } from './amplify-lobby.ts';
 
 const size = 512;
@@ -49,6 +50,13 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
   const result = get<HTMLCanvasElement>('result');
   const choices = get('views');
   const retry = get<HTMLButtonElement>('retry');
+  const relief = get('relief');
+  const reliefToggle = get<HTMLButtonElement>('relief-toggle');
+  const reliefProfile = get<HTMLSelectElement>('relief-profile');
+  const reliefDepth = get<HTMLInputElement>('relief-depth');
+  const reliefSmooth = get<HTMLInputElement>('relief-smooth');
+  const reliefStatus = get('relief-status');
+  let reliefViewer: ReturnType<typeof createRelief> | undefined;
   let activeRound = '';
   let allDelivered = false;
   let loaded = false;
@@ -63,6 +71,33 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
     title.textContent = loaded ? 'Revelación' : 'Pinturas listas';
     if (!loaded && !failed) status.textContent = loading ? 'Mezclando las pinturas…' : 'Todos entregaron. Ya puedes ver la obra conjunta.';
   }
+
+  function updateRelief(frame = false) {
+    if (relief.hidden || !reliefViewer) return;
+    try {
+      reliefViewer.update(result, frame, reliefSmooth.checked, reliefDepth.valueAsNumber / 100,
+        reliefProfile.value as 'dark' | 'light' | 'flat');
+      reliefStatus.textContent = '';
+    } catch { reliefStatus.textContent = 'No se pudo generar este relieve.'; }
+  }
+
+  reliefToggle.onclick = async () => {
+    relief.hidden = !relief.hidden;
+    reliefToggle.setAttribute('aria-expanded', String(!relief.hidden));
+    reliefToggle.textContent = relief.hidden ? 'Ver relieve 3D' : 'Ocultar relieve 3D';
+    if (relief.hidden) return;
+    reliefToggle.disabled = true;
+    try {
+      reliefViewer ??= (await import('../relief.ts')).createRelief(get('relief-viewer'));
+      updateRelief(true);
+      if (!relief.hidden) relief.scrollIntoView({block: 'nearest'});
+    } catch { reliefStatus.textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.'; }
+    finally { reliefToggle.disabled = false; }
+  };
+  reliefProfile.onchange = reliefDepth.onchange = reliefSmooth.onchange = () => updateRelief();
+  get('relief-frame').onclick = () => reliefViewer?.frame();
+  get('relief-front').onclick = () => reliefViewer?.frame('front');
+  get('relief-side').onclick = () => reliefViewer?.frame('side');
 
   function showResult() {
     if (!allDelivered || loading || loaded) return;
@@ -84,6 +119,7 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
         context.putImageData(scenes[index].pixels, 0, 0);
         result.setAttribute('aria-label', scenes[index].name);
         Array.from(choices.children).forEach((item, i) => item.setAttribute('aria-pressed', String(i === index)));
+        updateRelief();
       };
       choices.replaceChildren(...scenes.map((scene, index) => {
         const button = document.createElement('button');
@@ -113,6 +149,9 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
     if (key !== activeRound) {
       activeRound = key;
       loaded = loading = failed = false;
+      relief.hidden = true;
+      reliefToggle.textContent = 'Ver relieve 3D';
+      reliefToggle.setAttribute('aria-expanded', 'false');
       choices.replaceChildren();
       result.getContext('2d')!.clearRect(0, 0, size, size);
     }
