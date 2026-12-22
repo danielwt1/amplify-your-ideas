@@ -1,8 +1,10 @@
+import { mountMuseum } from './gallery/museum.ts';
+import { isArtworkId } from './gallery/publication-client.ts';
 import { mountOnlineLobby, type OnlineStudio } from './rooms/online-lobby.ts';
 import {DEFAULT_MATCH,MATCH_STORAGE_KEY,normalizeMatch,inviteCode,parseInvitation,type MatchConfig} from './match-config.ts';
 export type GameMode='paint'|'sculpt';
-type GamePage='home'|'modes'|'preferences'|'studio'|'match'|'lobby'|'join';
-export type GameRoute={page:GamePage;mode?:GameMode;code?:string;invalidInvite?:boolean};
+type GamePage='home'|'modes'|'preferences'|'studio'|'match'|'lobby'|'join'|'museum'|'artwork';
+export type GameRoute={page:GamePage;mode?:GameMode;code?:string;invalidInvite?:boolean;artworkId?:string};
 const key='shadowverse-game-v1';
 export function gameRoute(hash:string):GameRoute {
   if(hash==='#taller/pintura')return {page:'studio',mode:'paint'};
@@ -16,6 +18,8 @@ export function gameRoute(hash:string):GameRoute {
     const code=params.getAll('codigo').length===1?inviteCode(params.get('codigo')??''):undefined;
     return code?{page:'join',code}:{page:'join',invalidInvite:true};
   }
+  if(hash==='#museo')return {page:'museum'};
+  if(hash.startsWith('#obra/')) {const id=hash.slice(6);return {page:'artwork',artworkId:isArtworkId(id)?id:undefined};}
   if(hash==='#ajustes')return {page:'preferences'};
   return {page:'home'};
 }
@@ -83,6 +87,7 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
   const online = mountOnlineLobby(go, () => {
     if (location.hash === '#sala' && studioKey !== online?.editor()?.key) render();
   }, capturePaint, captureSculpture);
+  const museum=mountMuseum(online?.publicationRpc,()=>online?.publicationIdentity(),go);
   function render(){
     const next=gameRoute(location.hash);
     const editor = next.page === 'lobby' ? online?.editor() : undefined;
@@ -95,7 +100,8 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
     document.body.dataset.gameScreen=studio?'studio':'menu';
     shell.hidden=studio;header.hidden=!studio;main.hidden=!studio;
     header.inert=!studio;main.inert=!studio;shell.inert=studio;
-    for(const [id,route] of [['game-home','home'],['game-modes','modes'],['game-preferences','preferences'],['game-match','match'],['game-lobby','lobby'],['game-join-page','join']])get(id).hidden=next.page!==route;
+    for(const [id,route] of [['game-home','home'],['game-modes','modes'],['game-preferences','preferences'],['game-match','match'],['game-lobby','lobby'],['game-join-page','join'],['game-museum','museum'],['game-artwork','artwork']])get(id).hidden=next.page!==route;
+    if(next.page==='museum'||next.page==='artwork')museum.render(next.page,next.artworkId);else museum.leave();
     if (editor) {
       if (changed) { openOnlineStudio(editor); online?.showRoom(); get('game-menu-button').focus({preventScroll:true}); }
       return;
@@ -138,6 +144,7 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
     showJoinStatus('Formato válido. No se puede verificar si la sala existe hasta conectar el servicio online.');
   };
   joinInput.oninput=()=>showJoinStatus(online ? '' : 'El servicio de salas todavía no está conectado.');
+  get('game-museum-button').onclick=()=>go('#museo');
   get('game-settings').onclick=()=>go('#ajustes');
   shell.querySelectorAll<HTMLButtonElement>('[data-game-back]').forEach(b=>b.onclick=()=>go('#menu'));
   shell.querySelectorAll<HTMLButtonElement>('[data-game-mode]').forEach(b=>b.onclick=()=>enter(b.dataset.gameMode as GameMode));

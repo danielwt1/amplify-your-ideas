@@ -156,3 +156,8 @@ body[data-sculpt-scope=online] #sculpt #compare{display:none!important}
 .game-connection-notice button { border:1px solid #bca17e!important; border-radius:4px!important; min-height:36px; padding:6px 9px!important; font-size:13px!important; }
 #studio-lobby-connectivity:not([hidden]) { margin-inline:8px; }
 @media (pointer:coarse), (max-width:680px) { .game-connection-notice button { min-height:44px; } }
+
+/* Historical rounds remain a lightweight control inside the online lobby. */
+#game-round-tools[hidden],#game-round-tools [hidden]{display:none}
+#game-round-tools select{color:inherit;background:#19201adf;border:1px solid #bc9f725c;border-radius:4px;padding:5px 9px;min-height:44px}
+#game-round-tools #game-next-round:not(:disabled){border-color:#e4c18a}

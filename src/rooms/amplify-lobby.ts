@@ -48,7 +48,7 @@ function decodeRoom(value: unknown): LobbyRoom {
      ||(v.mode!=='painting'&&v.mode!=='sculpture')||(v.capacity!==2&&v.capacity!==3&&v.capacity!==4)
      ||(v.phase!=='lobby'&&v.phase!=='creating'&&v.phase!=='revealed')||!integer(v.revision)||!integer(v.round)
      ||!isSlot(v.me)||typeof v.isHost!=='boolean'||!Array.isArray(v.players)
-     ||!Array.isArray(v.previousRounds)||!v.previousRounds.every(integer)) return invalid();
+     ||v.round>10||!Array.isArray(v.previousRounds)||v.previousRounds.length!==Math.max(0,v.round-1)||!v.previousRounds.every((n,i)=>integer(n)&&n===i+1&&n<(v.round as number))) return invalid();
   const players=v.players.map(raw=>{
     const p=object(raw);
     if(!isSlot(p.slot)||typeof p.name!=='string'||typeof p.ready!=='boolean'||typeof p.hasDraft!=='boolean')return invalid();
@@ -128,18 +128,26 @@ export function createLobbyClient(rpc:Rpc) {
     async startOnline(id: string, secret?: string) {
       return decodeRoom(await invoke('start_online', {p_room: id, p_secret: secret ?? null}));
     },
-    async submitPainting(id: string, png: string, secret?: string) {
-      return decodeRoom(await invoke('paint_submit', {p_room: id, p_secret: secret ?? null, p_png: png}));
+    async nextRound(id: string, round:number, secret?:string) {
+      if (!integer(round) || round < 1 || round > 10) return invalid();
+      return decodeRoom(await invoke('next_round', {p_room:id,p_secret:secret??null,p_round:round}));
     },
-    async paintingResult(id: string, secret?: string): Promise<PaintContribution[]> {
-      const result = await invoke('paint_result', {p_room: id, p_secret: secret ?? null});
+    async submitPainting(id: string, png: string, secret?: string, round=1) {
+      if (!integer(round) || round < 1) return invalid();
+      return decodeRoom(await invoke('paint_submit', {p_room: id, p_secret: secret ?? null, p_round:round, p_png: png}));
+    },
+    async paintingResult(id: string, secret?: string, round=1): Promise<PaintContribution[]> {
+      if (!integer(round) || round < 1) return invalid();
+      const result = await invoke('paint_result', {p_room: id, p_secret: secret ?? null, p_round:round});
       if (!Array.isArray(result) || result.length < 2 || result.length > 4) return invalid();
-      return result.map(raw => {
+      const contributions = result.map(raw => {
         const { slot, name, png } = object(raw);
         if (!isSlot(slot) || typeof name !== 'string' || typeof png !== 'string' || png.length > 1420000
           || !/^[A-Za-z0-9+/]+={0,2}$/.test(png)) return invalid();
         return { slot, name, png };
       });
+      if (contributions.some((art,index)=>index>0&&contributions[index-1].slot>=art.slot)) return invalid();
+      return contributions;
     },
     async submitSculpture(id: string, round: number, project: string, secret?: string) {
       if (!integer(round) || round < 1 || typeof project !== 'string' || !project.length
@@ -171,5 +179,6 @@ export function createLobbyClient(rpc:Rpc) {
 export async function connectAmplifyLobby(url:string,key:string) {
   const {createClient}=await import('@aws-amplifygen3/backend-client-js');
   const backend=createClient(url,key,{db:{timeout:12000,retry:false}});
-  return {auth:backend.auth,lobby:createLobbyClient((name,args)=>backend.rpc(name,args))};
+  const rpc:Rpc=(name,args)=>backend.rpc(name,args);
+  return {auth:backend.auth,lobby:createLobbyClient(rpc),rpc};
 }

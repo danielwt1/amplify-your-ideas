@@ -1,3 +1,4 @@
+import './gallery/gallery.css';
 import './style.css';
 import './game-shell.css';
 import './paint-atelier.css';
