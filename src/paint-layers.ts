@@ -55,3 +55,38 @@ export function moveLayer(state: PaintLayers, id: string, delta: -1 | 1): PaintL
   [layers[index],layers[other]]=[layers[other],layers[index]];
   return {...state,layers};
 }
+
+/** Replace exactly one confirmed cubic path, not the raster it draws.
+ * The expected object guards against a stale selection after undo/reorder. */
+export function replaceCurveNodes(state:PaintLayers,layerId:string,index:number,expected:PaintOperation,
+  points:readonly {x:number;y:number}[]):PaintLayers|undefined {
+  const layer=state.layers.find(l=>l.id===layerId);
+  if(state.active!==layerId||!layer?.visible||layer.locked||layer.strokes[index]!==expected||
+      expected.tool!=='pen'||points.length!==4||points.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.y<0||p.x>512||p.y>512))return;
+  if(expected.points.every((p,i)=>p.x===points[i].x&&p.y===points[i].y))return;
+  const strokes=[...layer.strokes];
+  strokes[index]={...expected,points:points.map(p=>({x:p.x,y:p.y}))};
+  return {...state,layers:state.layers.map(l=>l===layer?{...layer,strokes}:l)};
+}
+
+/** Blended pairs depend on the backdrop. Their lowest safe flattening unit
+ * is the entire prefix through the active layer, not just the two layers. */
+export function mergeLayerPlan(state:PaintLayers):{start:number;end:number;dependent:boolean}|undefined{
+  const end=state.layers.findIndex(l=>l.id===state.active);
+  if(end<1)return;
+  const pair=state.layers.slice(end-1,end+1);
+  const dependent=pair.some(l=>l.blend&&l.blend!=='source-over');
+  const start=dependent?0:end-1;
+  if(!state.layers.slice(start,end+1).every(l=>l.visible&&!l.locked))return;
+  return {start,end,dependent};
+}
+/** Compare visible colors in premultiplied space; transparent RGB is not
+ * observable. Allow at most one 8-bit unit for Canvas quantization. */
+export function sameVisiblePixels(a:Uint8ClampedArray,b:Uint8ClampedArray,tolerance=1):boolean{
+  if(a.length!==b.length||a.length%4)return false;
+  for(let i=0;i<a.length;i+=4){
+    if(Math.abs(a[i+3]-b[i+3])>tolerance)return false;
+    for(let k=0;k<3;k++)if(Math.abs(a[i+k]*a[i+3]-b[i+k]*b[i+3])>tolerance*255)return false;
+  }
+  return true;
+}

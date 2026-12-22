@@ -61,6 +61,8 @@ def rpc(route):
             assert slot not in drafts or drafts[slot] == project
             drafts[slot] = project
             route.fulfill(status=200, json=room(slot))
+    elif path == 'shadowverse_placement_get':
+        route.fulfill(status=200,json={'version':0,'positions':None})
     elif path == 'shadowverse_sculpt_result':
         assert args['p_round'] == 1
         assert len(drafts) == 2

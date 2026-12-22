@@ -78,7 +78,20 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
   const surface: Surface = { positions: [], indices: [] };
   const { positions, indices } = surface;
   const offsets = corners.map(([x,y,z]) => y * layer + z * row + x);
-  const edges = new Map<number, number>();
+  // Full-volume and incremental boundary traversal advance monotonically
+  // in Y. An edge can only be shared by the current and next lattice plane.
+  // Retain just two planes of vertex IDs instead of hashing every mesh edge.
+  // Block extraction keeps its original map (small block, full-grid key capture).
+  const edges = capture ? new Map<number, number>() : undefined;
+  const planeCapacity = layer * 8;
+  const planes = edges ? undefined : [new Int32Array(planeCapacity),new Int32Array(planeCapacity)];
+  let planeY = -1;
+  function advancePlane(y:number) {
+    if(!planes || y===planeY)return;
+    if(y===planeY+1)planes[(y+1)&1].fill(0);
+    else {planes[0].fill(0);planes[1].fill(0);}
+    planeY=y;
+  }
   const ids = new Uint32Array(8);
   const weights = new Float32Array(8);
   // Every edge in this tetrahedral decomposition goes in one of the
@@ -90,6 +103,7 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
   const localEdges=new Int32Array(64);
 
   visit((x,y,z)=>{
+    advancePlane(y);
     const cell = y * layer + z * row + x;
     // The vast majority of cells in a fine grid are interior or exterior.
     // Determine the mask from field samples before populating scratch arrays.
@@ -114,8 +128,10 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
       if(local>=0)return local;
       const low = Math.min(ids[a], ids[b]);
       const key = low*8 + edgeDirections[pair];
-      const old = edges.get(key);
-      if (old !== undefined) {
+      const edgePlane = Math.floor(low/layer);
+      const edgeOffset = (low-edgePlane*layer)*8+edgeDirections[pair];
+      const old = edges ? (edges.get(key)??-1) : planes![edgePlane&1][edgeOffset]-1;
+      if (old >= 0) {
         localEdges[pair]=localEdges[b*8+a]=old;
         return old;
       }
@@ -130,7 +146,7 @@ function extractSurface(field:FieldValues, row:number, layer:number, threshold:n
       }
       positions.push(x - .5 + p[0] + t * (q[0] - p[0]), y - .5 + p[1] + t * (q[1] - p[1]),
         z - .5 + p[2] + t * (q[2] - p[2]));
-      edges.set(key, index);
+      if(edges)edges.set(key,index);else planes![edgePlane&1][edgeOffset]=index+1;
       localEdges[pair]=localEdges[b*8+a]=index;
       capture?.keys.push(key);
       return index;

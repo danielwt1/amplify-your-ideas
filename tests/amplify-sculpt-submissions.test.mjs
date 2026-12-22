@@ -154,3 +154,53 @@ test('sculpture RPC adapter includes round and rejects out-of-order result proje
   const broken=createLobbyClient(async()=>({data:[contributions[0],contributions[0]],error:null}));
   await assert.rejects(broken.sculptureResult(id,1),{code:'invalid_response'});
 });
+
+test('shared placement for 2–4 artists is versioned, private to room, and immutable in history', async()=>{
+  for(const capacity of [2,3,4]){
+    const {id,inviteCode}=await create(capacity);
+    await call(null,'sculpt_enable',[id,creds[0]]);
+    for(let i=1;i<capacity;i++)await join(inviteCode,i);
+    const get=(i,r=1)=>call(null,'placement_get',[id,creds[i],r]);
+    const put=(i,v,p,r=1)=>call(null,'placement_put',[id,creds[i],r,v,p===null?null:JSON.stringify(p)]);
+    const offsets=Array.from({length:capacity},(_,i)=>({slot:'ABCD'[i],offset:[i*1.1,0,0]}));
+    await assert.rejects(get(0),/sculpture_hidden/);
+    await assert.rejects(put(0,0,offsets),/round_mismatch/);
+    const projects=Array.from({length:capacity},()=>sample('sphere'));
+    for(let i=0;i<capacity;i++)await submit(id,i,projects[i]);
+    const rev=(await call(null,'guest_get',[id,creds[0]])).revision;
+    assert.deepEqual(await get(1),{version:0,positions:null});
+    await assert.rejects(put(1,0,offsets),/host_required/);
+    await assert.rejects(call('stranger','placement_get',[id,null,1]),/room_inaccessible/);
+    await assert.rejects(put(0,0,offsets.slice(1)),/invalid_placement/);
+    await assert.rejects(put(0,0,[...offsets].reverse()),/invalid_placement/);
+    await assert.rejects(put(0,0,offsets.map((p,i)=>i? p:{...p,offset:[41,0,0]})),/invalid_placement/);
+    const saved={version:1,positions:offsets};
+    assert.deepEqual(await put(0,0,offsets),saved);
+    assert.deepEqual(await put(0,0,offsets),saved); // retry after lost ACK
+    assert.equal((await call(null,'guest_get',[id,creds[1]])).revision,rev+1);
+    for(let i=0;i<capacity;i++)assert.deepEqual(await get(i),saved);
+    const changed=offsets.map(p=>({...p,offset:[p.offset[0],.1,0]}));
+    await assert.rejects(put(0,0,changed),/placement_conflict/);
+    assert.deepEqual(await put(0,1,null),{version:2,positions:null});
+    const last={version:3,positions:changed};
+    assert.deepEqual(await put(0,2,changed),last);
+    assert.deepEqual((await result(id,1)).map(p=>p.project),projects);
+    await call(null,'next_round',[id,creds[0],1]);
+    await assert.rejects(put(0,3,offsets),/round_mismatch/);
+    assert.deepEqual(await get(1,1),last);
+    await assert.rejects(get(0,2),/sculpture_hidden/);
+  }
+});
+
+test('shared placement client validates bounded coordinates and sorted slots',async()=>{
+  const id=randomUUID(), positions=[{slot:'A',offset:[0,0,0]},{slot:'B',offset:[1,0,0]}];
+  let calls=[];
+  const client=createLobbyClient(async(name,args)=>{calls.push({name,args});return {data:{version:1,positions},error:null}});
+  assert.deepEqual(await client.placementGet(id,1,creds[0]),{version:1,positions});
+  assert.deepEqual(await client.placementPut(id,1,0,positions,creds[0]),{version:1,positions});
+  assert.deepEqual(calls[1].args,{p_room:id,p_secret:creds[0],p_round:1,p_expected:0,p_positions:positions});
+  await assert.rejects(client.placementPut(id,1,0,[...positions].reverse()),/Respuesta/);
+  await assert.rejects(client.placementPut(id,1,0,[positions[0],{slot:'B',offset:[Infinity,0,0]}]),/Respuesta/);
+  const broken=createLobbyClient(async()=>({data:{version:0,positions},error:null}));
+  await assert.rejects(broken.placementGet(id,1),/Respuesta/);
+});

@@ -3,7 +3,7 @@ import { mirrored,type Symmetry } from './paint-color.ts';
 import { MASK_SIZE, type Mask } from './geometry.ts';
 import { colorAt, fillRegion } from './paint-fill.ts';
 import { decodeBlock, encodeBlock, placementMatrix, rasterizeWarp, validRegionEdit, type Rect, type RegionEdit } from './paint-region.ts';
-import { LayerHistory, layerLimit, moveLayer, newLayer, type LayerHistoryArchive, type PaintLayer, type PaintLayers } from './paint-layers.ts';
+import { LayerHistory, layerLimit, moveLayer, newLayer, replaceCurveNodes, mergeLayerPlan, sameVisiblePixels, type LayerHistoryArchive, type PaintLayer, type PaintLayers } from './paint-layers.ts';
 
 type Point = Readonly<{ x: number; y: number; pressure?: number }>;
 export type BrushStyle = "round" | "soft" | "pencil" | "marker" | "watercolor" | "oil" | "charcoal" | "airbrush" | "pastel" | "ink";
@@ -216,19 +216,31 @@ export class Painting {
     const layers=[...this.state.layers],index=layers.findIndex(l=>l.id===this.state.active);layers.splice(index+1,0,layer);
     this.history.record({active:layer.id,layers});this.rebuild();
   }
-  get canMergeLayer(){
-    const i=this.state.layers.indexOf(this.layer),pair=this.state.layers.slice(i-1,i+1);
-    return !this.active&&i>0&&pair.every(l=>l.visible&&!l.locked&&(!l.blend||l.blend==='source-over'));
-  }
-  mergeLayer(){
-    if(!this.canMergeLayer)return;
-    const i=this.state.layers.indexOf(this.layer),layers=[...this.state.layers],pair=layers.slice(i-1,i+1);
+  get mergePlan(){return this.active?undefined:mergeLayerPlan(this.state);}
+  get canMergeLayer(){return Boolean(this.mergePlan);}
+  mergeLayer(){ 
+    const plan=this.mergePlan;if(!plan)return false;
+    const layers=[...this.state.layers],group=layers.slice(plan.start,plan.end+1);
     const c=document.createElement('canvas');c.width=c.height=CANVAS_SIZE;const ctx=c.getContext('2d')!;
-    for(const l of pair){ctx.globalAlpha=l.opacity;ctx.drawImage(this.frame(l.id),0,0);}
+    for(const l of group){ctx.globalAlpha=l.opacity;ctx.globalCompositeOperation=l.blend??'source-over';ctx.drawImage(this.frame(l.id),0,0);}
     const source={x:0,y:0,width:CANVAS_SIZE,height:CANVAS_SIZE};
     const pixels=encodeBlock(CANVAS_SIZE,CANVAS_SIZE,ctx.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE).data);
-    const layer={...newLayer(pair[0].name),strokes:[{tool:'region',source,placement:{x:256,y:256,scale:1,angle:0},mode:'paste',pixels} as RegionEdit]};
-    layers.splice(i-1,2,layer);this.history.record({active:layer.id,layers});this.rebuild();
+    const edit:RegionEdit={tool:'region',source,placement:{x:CANVAS_SIZE/2,y:CANVAS_SIZE/2,scale:1,angle:0},mode:'paste',pixels};
+    // Replay the exact stored operation (including 8-bit alpha conversion)
+    // before committing; preserve current appearance or reject atomically.
+    const tile=document.createElement('canvas');tile.width=tile.height=CANVAS_SIZE;
+    this.drawRegion(edit,tile.getContext('2d')!);
+    const candidate=document.createElement('canvas');candidate.width=candidate.height=CANVAS_SIZE;
+    const next=candidate.getContext('2d')!;
+    for(let i=0;i<layers.length;i++){
+      if(i===plan.start){next.globalCompositeOperation='source-over';next.globalAlpha=1;next.drawImage(tile,0,0);i=plan.end;continue;}
+      const l=layers[i];if(!l.visible)continue;
+      next.globalAlpha=l.opacity;next.globalCompositeOperation=l.blend??'source-over';next.drawImage(this.frame(l.id),0,0);
+    }
+    if(!sameVisiblePixels(this.display.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE).data,next.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE).data))
+      throw Error('No se pueden combinar estas capas sin cambiar su apariencia.');
+    const layer={...newLayer(group[0].name),strokes:[edit]};
+    layers.splice(plan.start,group.length,layer);this.history.record({active:layer.id,layers});this.rebuild();return true;
   }
   changeLayer(id: string, patch: Partial<Pick<PaintLayer,'name'|'opacity'|'visible'|'locked'|'blend'>>) {
     if (this.active) return;
@@ -373,6 +385,12 @@ export class Painting {
     if(!this.editable||points.length!==4)return false;
     const stroke:Stroke={...brush,tool:'pen',points:[...points]};
     this.drawStroke(stroke);this.commit(stroke);this.compositeLayers();return true;
+  }
+  editCurve(layerId:string,index:number,expected:PaintOperation,points:Point[]):boolean {
+    if(!this.editable)return false;
+    const next=replaceCurveNodes(this.state,layerId,index,expected,points);
+    if(!next)return false;
+    this.history.record(next);this.rebuild();return true;
   }
   private curve(stroke:Stroke){
     const [a,b,c,d]=stroke.points;if(!d)return;
