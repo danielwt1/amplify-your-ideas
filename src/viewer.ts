@@ -8,11 +8,12 @@ import type { Surface } from './mesh.ts';
 import { ClaySurfaceCache, claySurface } from './clay-surface.ts';
 import {tessellateCurved} from './curved-tessellation.ts';
 import {preservedClayData} from './preserved-clay.ts';
-import { deformClayByHand, prepareHandSource,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type XYZ } from './sculpture.ts';
+import { deformClayByHand, prepareHandSource,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
-import { cutPosition } from './sculpt-operations.ts';
+import { cutPlane, type CutAxis } from './sculpt-operations.ts';
 
 export type BrushTool = ClayBrush | 'hands';
+export type CameraProjection = 'perspective' | 'orthographic';
 export type Tool = 'select' | 'orbit' | 'translate' | 'rotate' | 'scale' | 'place' | BrushTool;
 export function isBrushTool(tool: Tool): tool is BrushTool {
   return ['add', 'carve', 'smooth', 'pull', 'pinch', 'flatten', 'drill','hands'].includes(tool);
@@ -31,8 +32,9 @@ export type WorkshopView = {
   handMode?:HandMode;
   handRadius?:number;
   selectedIds?: string[];
-  cutPreview?: { axis: 'x' | 'y' | 'z'; fraction: number };
+  cutPreview?: { axis: CutAxis; fraction: number };
   placement?: (point: XYZ) => void;
+  placementPreview?: {shape: Shape; dimensions: XYZ};
   onError?: (message: string) => void;
   onBrushNoChange?: () => void;
   editPreview?: {surface: Surface; colors?: number[]; rounded: boolean};
@@ -58,19 +60,20 @@ function restorePose(state: PoseState) {
   Object.assign(state.piece, { position: [...state.position], rotation: [...state.rotation], scale: [...state.scale] });
 }
 
+function primitiveGeometry(shape:Shape, dimensions:XYZ): THREE.BufferGeometry {
+  let geometry:THREE.BufferGeometry;
+  switch(shape) {
+    case 'sphere': geometry=new THREE.SphereGeometry(.5,64,40);break;
+    case 'cube': geometry=new THREE.BoxGeometry(1,1,1);break;
+    case 'cylinder': geometry=new THREE.CylinderGeometry(.5,.5,1,64);break;
+    case 'cone': geometry=new THREE.ConeGeometry(.5,1,64);break;
+    case 'torus': geometry=new THREE.TorusGeometry(.34,.16,32,64).rotateX(Math.PI/2).scale(1,1/.32,1);break;
+  }
+  return geometry.scale(...dimensions);
+}
 function geometryOf(piece: Piece, cache?: ClaySurfaceCache, settled=true): THREE.BufferGeometry {
   const exact=pristineSize(piece);
-  if(exact) {
-    let shape:THREE.BufferGeometry;
-    switch(piece.shape) {
-      case 'sphere': shape=new THREE.SphereGeometry(.5,64,40);break;
-      case 'cube': shape=new THREE.BoxGeometry(1,1,1);break;
-      case 'cylinder': shape=new THREE.CylinderGeometry(.5,.5,1,64);break;
-      case 'cone': shape=new THREE.ConeGeometry(.5,1,64);break;
-      case 'torus': shape=new THREE.TorusGeometry(.34,.16,32,64).rotateX(Math.PI/2).scale(1,1/.32,1);break;
-    }
-    return shape.scale(...exact);
-  }
+  if(exact)return primitiveGeometry(piece.shape,exact);
   const grid = piece.grid ?? standardGrid;
   const volume=clayVolume(piece.clay!, grid);
   const data=preservedClayData(piece);
@@ -147,10 +150,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     scene.add(cursor);
   }
 
-  const camera = new THREE.PerspectiveCamera(42, 1, .02, 100);
-  const orbit = new OrbitControls(camera, canvas);
+  const perspective = new THREE.PerspectiveCamera(42, 1, .02, 100);
+  const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, .02, 100);
+  let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = perspective;
+  const orbit = new OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>(camera, canvas);
   orbit.minDistance = .5;
   orbit.maxDistance = 45;
+  orbit.minZoom = .1;
+  orbit.maxZoom = 50;
   orbit.rotateSpeed = .8;
   orbit.panSpeed = .8;
   orbit.zoomSpeed = .8;
@@ -160,6 +167,19 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   scene.add(transform.getHelper());
   const area = new THREE.Group();
   scene.add(area, new THREE.GridHelper(30, 30, '#68746c', '#373f39'));
+  // A separate, non-raycastable guide for the plane used by the local brush.
+  const symmetryPlane = new THREE.Group();
+  symmetryPlane.matrixAutoUpdate = false;
+  symmetryPlane.visible = false;
+  const planeGeometry = new THREE.PlaneGeometry(1, 1);
+  const planeFill = new THREE.Mesh(planeGeometry, new THREE.MeshBasicMaterial({
+    color: '#a5d6fc', transparent: true, opacity: .09, side: THREE.DoubleSide, depthWrite: false,
+  }));
+  const planeEdge = new THREE.LineSegments(new THREE.EdgesGeometry(planeGeometry), new THREE.LineBasicMaterial({
+    color: '#a5d6fc', transparent: true, opacity: .72, depthTest: false,
+  }));
+  symmetryPlane.add(planeFill, planeEdge);
+  scene.add(symmetryPlane);
   scene.add(new THREE.HemisphereLight('#fff0da', '#727f9d', 2.15));
   const key = new THREE.DirectionalLight('#ffe7bd', 2.5);
   key.position.set(4, 8, 5);
@@ -177,6 +197,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   let groupInitialMatrices = new Map<string, THREE.Matrix4>();
   let updatingGroup = false;
   let previewPlane: THREE.Group | undefined;
+  let placementGhost: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
   let down: { pointer: number; x: number; y: number; gizmo: boolean } | undefined;
   let navigating = false;
   const activeTouches = new Set<number>();
@@ -212,10 +233,54 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     hand?:HandDrag;
   } | undefined;
 
+  function aspect() { return Math.max(.01, host.clientWidth / Math.max(1, host.clientHeight)); }
+  function setOrthoExtent(halfHeight: number) {
+    orthographic.top = halfHeight;
+    orthographic.bottom = -halfHeight;
+    orthographic.left = -halfHeight * aspect();
+    orthographic.right = halfHeight * aspect();
+    orthographic.updateProjectionMatrix();
+  }
+  function viewHalfHeight(distance: number) {
+    return distance * Math.tan(THREE.MathUtils.degToRad(perspective.fov) / 2);
+  }
+  function setProjection(projection: CameraProjection) {
+    const next = projection === 'orthographic' ? orthographic : perspective;
+    if (camera === next || transform.dragging) return;
+    cancelStroke();
+    const distance = camera.position.distanceTo(orbit.target);
+    next.position.copy(camera.position);
+    next.quaternion.copy(camera.quaternion);
+    next.far = camera.far;
+    if (next === orthographic) {
+      orthographic.zoom = 1;
+      setOrthoExtent(viewHalfHeight(Math.max(distance,.5)));
+      // Keep equivalent navigation limits to the perspective projection.
+      orbit.minZoom = viewHalfHeight(Math.max(distance,.5)) / viewHalfHeight(orbit.maxDistance);
+      orbit.maxZoom = viewHalfHeight(Math.max(distance,.5)) / viewHalfHeight(orbit.minDistance);
+    } else {
+      const height = orthographic.top / orthographic.zoom;
+      const target = THREE.MathUtils.clamp(height / viewHalfHeight(1), orbit.minDistance, orbit.maxDistance);
+      if (distance > 0) next.position.sub(orbit.target).multiplyScalar(target / distance).add(orbit.target);
+      perspective.aspect = aspect();
+    }
+    camera = next;
+    orbit.object = camera;
+    transform.camera = camera;
+    camera.updateProjectionMatrix();
+    orbit.update();
+    render();
+  }
+  function setSnap(enabled: boolean) {
+    transform.setTranslationSnap(enabled ? .25 : null);
+    transform.setRotationSnap(enabled ? Math.PI / 12 : null);
+  }
+
   const resize = new ResizeObserver(() => {
     if (!host.clientWidth || !host.clientHeight) return;
-    camera.aspect = host.clientWidth / host.clientHeight;
-    camera.updateProjectionMatrix();
+    perspective.aspect = aspect();
+    perspective.updateProjectionMatrix();
+    setOrthoExtent(orthographic.top);
     renderer.setSize(host.clientWidth, host.clientHeight);
     render();
   });
@@ -232,7 +297,8 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function brushActive() { return clayTool() && !navigating; }
   function placementActive() { return view.tool === 'place' && !navigating; }
   function hideCursors() {
-    const visible = brushCursor.visible || mirroredCursor.visible;
+    const visible = brushCursor.visible || mirroredCursor.visible || placementGhost?.visible;
+    if (placementGhost) placementGhost.visible=false;
     brushCursor.visible = false;depthGuide.visible=false;
     mirroredCursor.visible = false;
     if (visible) render();
@@ -419,6 +485,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (placementActive() && event.buttons <= 1) {
       const point = floorPoint(event);
       if (point) {
+        if (placementGhost && view.placementPreview) {
+          placementGhost.position.set(point.x, view.placementPreview.dimensions[1]/2, point.z);
+          placementGhost.visible = true;
+        }
         placeCursor(brushCursor, undefined, point, new THREE.Vector3(0, 1, 0), Math.max(.1, view.radius));
         mirroredCursor.visible = false;
         render();
@@ -733,8 +803,17 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   canvas.addEventListener('pointercancel', finish);
   canvas.addEventListener('lostpointercapture', finish);
 
-  function frame(angle: 'orbit' | 'front' | 'side' | 'top' = 'orbit') {
-    const box = new THREE.Box3().setFromObject(area);
+  function frame(angle: 'orbit' | 'front' | 'side' | 'top' = 'orbit', selectionOnly = false) {
+    if (transform.dragging) return;
+    cancelStroke();
+    const box = new THREE.Box3();
+    if (selectionOnly && !view.combined) {
+      for (const piece of selectedPieces()) {
+        const mesh = meshes.get(piece.id);
+        if (mesh) box.expandByObject(mesh);
+      }
+    }
+    if (box.isEmpty()) box.setFromObject(area);
     const center = box.isEmpty() ? new THREE.Vector3(0, .55, 0) : box.getCenter(new THREE.Vector3());
     const size = box.isEmpty() ? 3.1 : Math.max(2, box.getSize(new THREE.Vector3()).length());
     orbit.target.copy(center);
@@ -744,6 +823,12 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const distance = size * 1.75 / Math.max(.25, visibleAspect);
     orbit.maxDistance = Math.max(45, distance * 2);
     camera.far = Math.max(100, distance * 4);
+    if (camera === orthographic) {
+      orthographic.zoom = 1;
+      setOrthoExtent(viewHalfHeight(distance));
+      orbit.minZoom = viewHalfHeight(distance) / viewHalfHeight(orbit.maxDistance);
+      orbit.maxZoom = viewHalfHeight(distance) / viewHalfHeight(orbit.minDistance);
+    }
     camera.updateProjectionMatrix();
     if (scene.fog instanceof THREE.Fog) {
       scene.fog.near = Math.max(10, distance + size);
@@ -771,6 +856,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     updateFrame = 0;
     dirtyPiece = undefined;
     hideCursors();
+    symmetryPlane.visible = false;
+    if (placementGhost) {
+      scene.remove(placementGhost);
+      placementGhost.geometry.dispose();
+      placementGhost.material.dispose();
+      placementGhost=undefined;
+    }
     clearCutPreview();
     poseBefore = undefined;
     groupStart = undefined;
@@ -831,11 +923,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const bounds = mesh.geometry.boundingBox;
     if (!bounds || bounds.isEmpty()) return;
     const pos = bounds.getCenter(new THREE.Vector3());
-    const axis = { x: 0, y: 1, z: 2 }[cut.axis];
-    const normal = new THREE.Vector3().setComponent(axis, 1);
-    try { pos.setComponent(axis, cutPosition(piece, cut.axis, cut.fraction)); }
-    catch { return; }
-    const extent = Math.max(.1, ...bounds.getSize(new THREE.Vector3()).toArray()) * 1.24;
+    let normal:THREE.Vector3;
+    try {
+      const plane=cutPlane(piece,cut.axis,cut.fraction);
+      normal=new THREE.Vector3(...plane.normal);
+      pos.addScaledVector(normal,plane.distance-pos.dot(normal));
+    } catch { return; }
+    const extent = Math.max(.1,bounds.getSize(new THREE.Vector3()).length()) * 1.24;
     const group = new THREE.Group();
     group.matrixAutoUpdate = false;
     const local = new THREE.Matrix4().compose(pos,
@@ -852,6 +946,24 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     group.add(fill, edge);
     scene.add(group);
     previewPlane = group;
+  }
+
+  function showSymmetryPlane() {
+    const axis = ['x','y','z'].indexOf(view.symmetry ?? 'none');
+    const mesh = view.selected && meshes.get(view.selected);
+    if (axis < 0 || !mesh || !isBrushTool(view.tool)) return;
+    mesh.geometry.computeBoundingBox();
+    const bounds = mesh.geometry.boundingBox;
+    if (!bounds || bounds.isEmpty()) return;
+    const center = bounds.getCenter(new THREE.Vector3()).setComponent(axis, 0);
+    const normal = new THREE.Vector3().setComponent(axis, 1);
+    const extent = Math.max(.1, ...bounds.getSize(new THREE.Vector3()).toArray()) * 1.15;
+    const matrix = new THREE.Matrix4().compose(center,
+      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),normal),
+      new THREE.Vector3(extent,extent,extent));
+    symmetryPlane.matrix.multiplyMatrices(mesh.matrixWorld, matrix);
+    symmetryPlane.matrixWorldNeedsUpdate = true;
+    symmetryPlane.visible = true;
   }
 
   let materialFinish:'authors'|'clay'|'plaster'|'ceramic'='authors';
@@ -894,7 +1006,21 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     applyFinish();
     configureTransform();
     showCutPreview();
+    showSymmetryPlane();
     setOrbit();
+    if (view.placementPreview && placementActive()) {
+      const {shape,dimensions}=view.placementPreview;
+      placementGhost=new THREE.Mesh(primitiveGeometry(shape,dimensions), new THREE.MeshBasicMaterial({
+        color:'#a2ecd4', transparent:true, opacity:.34, depthWrite:false, wireframe:true,
+      }));
+      placementGhost.position.set(THREE.MathUtils.clamp(orbit.target.x,-15,15),dimensions[1]/2,
+        THREE.MathUtils.clamp(orbit.target.z,-15,15));
+      scene.add(placementGhost);
+      // An orthographic front/side view is parallel to the work plane. Use
+      // the orbit view in that case so the new piece can actually be placed.
+      if (camera===orthographic && Math.abs(camera.getWorldDirection(new THREE.Vector3()).y)<.01)
+        frame();
+    }
     render();
   }
 
@@ -914,6 +1040,15 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
 
   function zoom(factor: number) {
+    if (transform.dragging) return;
+    cancelStroke();
+    if (camera === orthographic) {
+      orthographic.zoom = THREE.MathUtils.clamp(orthographic.zoom / factor, orbit.minZoom, orbit.maxZoom);
+      orthographic.updateProjectionMatrix();
+      orbit.update();
+      render();
+      return;
+    }
     const distance = camera.position.distanceTo(orbit.target);
     const target = THREE.MathUtils.clamp(distance * factor, orbit.minDistance, orbit.maxDistance);
     if (distance === 0) return;
@@ -964,5 +1099,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, setFinish, frame, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setFinish, frame, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
 }

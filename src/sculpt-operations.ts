@@ -7,9 +7,12 @@ import {preservedClayData} from './preserved-clay.ts';
 import type {Surface} from './mesh.ts';
 import { clayFrom, clayVolume, joinedPiece, pieceLimit, pristineSize, standardGrid, type ClayGrid, type Piece, type XYZ } from './sculpture.ts';
 
-export type CutAxis = 'x' | 'y' | 'z';
+export type CutAxis = 'x' | 'y' | 'z' | 'xy' | 'xz' | 'yz';
 export type CutKeep = 'both' | 'negative' | 'positive';
-const axes = { x: 0, y: 1, z: 2 } as const;
+const axes: Partial<Record<CutAxis, 0|1|2>> = { x: 0, y: 1, z: 2 };
+const normals: Record<CutAxis, XYZ> = { x:[1,0,0], y:[0,1,0], z:[0,0,1],
+  xy:[Math.SQRT1_2,Math.SQRT1_2,0], xz:[Math.SQRT1_2,0,Math.SQRT1_2], yz:[0,Math.SQRT1_2,Math.SQRT1_2] };
+
 
 export function clonePieces(pieces: Piece[], offset: XYZ = [.4, 0, 0]): Piece[] {
   const groups = new Map<string, string>();
@@ -79,28 +82,58 @@ function cutBoundary(grid: ClayGrid, volume: Volume, axis: CutAxis, fraction: nu
   return Math.round(min[index] + fraction * (max[index] - min[index] + 1));
 }
 
+type CutPlane = { normal: XYZ; distance: number; min: number; max: number };
+function planeFor(grid: ClayGrid, volume: Volume, axis: CutAxis, fraction: number): CutPlane {
+  if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) throw new Error('La posición del corte debe estar entre 0 y 1.');
+  const normal = Object.hasOwn(normals,axis) ? normals[axis] : undefined;
+  if (!normal) throw new Error('Eje de corte inválido.');
+  const dimension = axes[axis];
+  if (dimension !== undefined) {
+    const bounds=occupiedBounds(volume);
+    return {normal:[...normal], distance:grid.origin[dimension]+cutBoundary(grid,volume,axis,fraction)*grid.pitch,
+      min:grid.origin[dimension]+(bounds.min[dimension]+.5)*grid.pitch,
+      max:grid.origin[dimension]+(bounds.max[dimension]+.5)*grid.pitch};
+  }
+  const originProjection=grid.origin.reduce((acc,n,i)=>acc+n*normal[i],0);
+  let min=Infinity,max=-Infinity;
+  for(let y=0;y<volume.height;y++)for(let z=0;z<volume.depth;z++)for(let x=0;x<volume.width;x++){
+    if(!volume.cells[voxelIndex(volume,x,y,z)])continue;
+    const projected=originProjection+grid.pitch*((x+.5)*normal[0]+(y+.5)*normal[1]+(z+.5)*normal[2]);
+    min=Math.min(min,projected);max=Math.max(max,projected);
+  }
+  if(!Number.isFinite(min))throw new Error('No hay material que cortar.');
+  const half=grid.pitch*(Math.abs(normal[0])+Math.abs(normal[1])+Math.abs(normal[2]))/2;
+  return {normal:[...normal],distance:min-half+fraction*(max-min+2*half),min,max};
+}
+
+/** Preview and classification share the same local plane and transform. */
+export function cutPlane(piece: Piece, axis: CutAxis, fraction: number) {
+  const {grid,volume}=sourceOf(piece);
+  const {normal,distance}=planeFor(grid,volume,axis,fraction);
+  return {normal,distance};
+}
 export function cutPosition(piece: Piece, axis: CutAxis, fraction: number): number {
-  const { grid, volume } = sourceOf(piece);
-  return grid.origin[axes[axis]] + cutBoundary(grid, volume, axis, fraction) * grid.pitch;
+  return cutPlane(piece,axis,fraction).distance;
 }
 
 function location(volume: Volume, id: number): XYZ {
   return [id % volume.width, Math.floor(id / (volume.width * volume.depth)), Math.floor(id / volume.width) % volume.depth];
 }
 
-/** Cut on a local voxel boundary, preserving every connected fragment independently.
+/** Partition the local voxel centers with the selected plane, preserving every connected fragment independently.
  * New pivots are centered on each fragment, and world-space poses remain unchanged.
  */
 export function splitPiece(piece: Piece, axis: CutAxis, fraction: number, keep: CutKeep): Piece[] {
   if (keep !== 'both' && keep !== 'negative' && keep !== 'positive') throw new Error('Tipo de corte inválido.');
   const { grid, volume } = sourceOf(piece);
-  const boundary = cutBoundary(grid, volume, axis, fraction);
-  const dimension = axes[axis];
-  const bounds = occupiedBounds(volume);
-  if (boundary <= bounds.min[dimension] || boundary > bounds.max[dimension]) {
-    throw new Error('El plano no divide la pieza. Colócalo dentro del material.');
-  }
-  const sideOf = (point: XYZ) => point[dimension] < boundary ? 'negative' : 'positive';
+  const plane=planeFor(grid,volume,axis,fraction), dimension=axes[axis];
+  if(plane.distance<=plane.min || plane.distance>plane.max)throw new Error('El plano no divide la pieza. Colócalo dentro del material.');
+  const boundary=dimension===undefined?0:cutBoundary(grid,volume,axis,fraction);
+  const originProjection=grid.origin.reduce((acc,n,i)=>acc+n*plane.normal[i],0);
+  const sideOf=(point:XYZ):'negative'|'positive'=>(dimension!==undefined
+    ? point[dimension]<boundary
+    : originProjection+grid.pitch*((point[0]+.5)*plane.normal[0]+(point[1]+.5)*plane.normal[1]+(point[2]+.5)*plane.normal[2])<plane.distance-1e-10)
+      ?'negative':'positive';
   const visited = new Uint8Array(volume.cells.length);
   const queue = new Uint32Array(volume.cells.length);
   const fragments: Piece[] = [];
@@ -132,6 +165,7 @@ export function splitPiece(piece: Piece, axis: CutAxis, fraction: number, keep: 
       }
     }
 
+    if(size===1)throw new Error('El corte genera un fragmento de una sola celda. Ajusta el plano para conservar más material.');
     const dimensions = max.map((value, i) => value - min[i] + 1) as XYZ;
     const center = dimensions.map((value, i) => grid.origin[i] + (min[i] + value / 2) * grid.pitch) as XYZ;
     const metadata: ClayGrid = {
@@ -185,11 +219,13 @@ export function booleanPieces(pieces: Piece[], mode: BooleanMode): Piece {
 export function selectionSurface(pieces:Piece[]):Surface {
   const piece=pieces.length===1?pieces[0]:undefined;
   const data=piece&&preservedClayData(piece);
-  if(piece&&data&&piece.grid&&piece.clay){
-    const grid=piece.grid,volume=clayVolume(piece.clay,grid);
+  // An individual clay fragment already has a connected local grid. Do not
+  // resample into world voxels: a rotated thin wall can split during sampling.
+  if(piece&&piece.clay&&(data||!pristineSize(piece))){
+    const grid=piece.grid??standardGrid,volume=clayVolume(piece.clay,grid);
     if(countComponents(volume)!==1)throw new Error('La selección debe formar un solo cuerpo.');
-    let surface=claySurface(volume,data.signed,data.refinement);
-    if(data.project)surface=tessellateCurved(surface,data.project);
+    let surface=claySurface(volume,data?.signed,data?.refinement);
+    if(data?.project)surface=tessellateCurved(surface,data.project);
     const matrix=new Matrix4().compose(new Vector3(...piece.position),new Quaternion().setFromEuler(new Euler(...piece.rotation)),new Vector3(...piece.scale));
     const v=new Vector3(),origin=new Vector3(...grid.origin);
     for(let i=0;i<surface.positions.length;i+=3){

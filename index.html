@@ -337,7 +337,7 @@
             <details id="cut-controls" class="sculpt-options">
               <summary><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6 21 3v18L3 18zM3 12l18-3"/><circle cx="9" cy="20" r="1"/></svg>Cortar pieza</summary>
               <div class="sculpt-form">
-                <label class="field">Eje local <select id="cut-axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+                <label class="field">Plano local <select id="cut-axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option><option value="xy">Diagonal XY</option><option value="xz">Diagonal XZ</option><option value="yz">Diagonal YZ</option></select></label>
                 <label class="field">Posición del corte <input id="cut-position" aria-label="Posición del corte" type="range" min="0" max="1" value=".5" step=".01"></label>
                 <label class="field">Conservar <select id="cut-keep"><option value="both">Ambas partes</option><option value="negative">Lado negativo</option><option value="positive">Lado positivo</option></select></label>
                 <div class="sculpt-action-grid" role="group" aria-label="Vista previa y corte">
@@ -451,6 +451,7 @@
                 <button data-tool="translate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg>Mover</button>
                 <button data-tool="rotate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 7a9 9 0 1 0 1 8M20 2v6h-6"/></svg>Girar</button>
                 <button data-tool="scale" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5m-11 5H4v-5m3 2L17 7"/></svg>Escalar</button>
+                <button id="sculpt-snap" type="button" aria-pressed="false" title="Ajustar el gizmo de montaje a 0,25 unidades y 15°">Ajuste a pasos</button>
               </div>
                 <div class="tool-group sculpt-selection-actions" role="group" aria-label="Copias y grupos">
                   <button id="copy-piece" title="Copiar (Ctrl/Cmd+C)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 5V4H4v12h1"/></svg>Copiar</button>
@@ -484,6 +485,8 @@
               <button id="zoom-in" class="icon-control" aria-label="Acercar" title="Acercar">+</button>
               <button id="zoom-out" class="icon-control" aria-label="Alejar" title="Alejar">−</button>
               <button id="frame">Centrar</button>
+              <button id="center-selection" title="Centrar solo las piezas seleccionadas" disabled>Centrar selección</button>
+              <button id="sculpt-projection" type="button" aria-pressed="false" title="Vista ortográfica sin perspectiva">Ortográfica</button>
               <button id="front-view">Frontal</button>
               <button id="side-view">Lateral</button>
               <button id="top-view">Superior</button>

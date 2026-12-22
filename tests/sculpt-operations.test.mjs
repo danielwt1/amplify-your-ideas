@@ -5,7 +5,7 @@ import { assemble } from '../src/assembly.ts';
 import { claySurface } from '../src/clay-surface.ts';
 import { checkSurface, stlOf } from '../src/mesh.ts';
 import { clayFrom, clayVolume, decodePieces, encodePieces, newPiece, standardGrid } from '../src/sculpture.ts';
-import { booleanPieces, booleanResult, clonePieces, cutPosition, splitPiece } from '../src/sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, cutPlane, cutPosition, selectionSurface, splitPiece } from '../src/sculpt-operations.ts';
 
 const count = (cells) => cells.reduce((sum, cell) => sum + cell, 0);
 
@@ -134,4 +134,52 @@ test('group copies are placed beside the whole assembly, preserving relative pos
   const copies=clonePieces([a,b],offset);
   assert.equal(copies[1].position[0]-copies[0].position[0],4);
   assert.notEqual(copies[0].group,a.group);
+});
+
+
+test('oblique local planes partition a transformed piece without losing material or pose',()=>{
+  const original=newPiece('cylinder',0);
+  original.clay=clayFrom(original.shape);
+  original.position=[2,.9,-3];original.rotation=[.2,.9,-.4];original.scale=[1.8,.7,1.3];
+  const before=centers(original);
+  for(const axis of ['xy','xz','yz']){
+    const plane=cutPlane(original,axis,.5);
+    assert.ok(Math.abs(Math.hypot(...plane.normal)-1)<1e-12);
+    assert.equal(plane.normal.filter(Boolean).length,2);
+    const pieces=splitPiece(original,axis,.5,'both');
+    assert.equal(pieces.length,2);
+    assert.deepEqual(pieces.flatMap(centers).sort(),before);
+    assert.ok(pieces.every(p=>checkSurface(claySurface(clayVolume(p.clay,p.grid)))));
+    const kept=splitPiece(original,axis,.5,'negative');
+    assert.deepEqual(kept.flatMap(centers).sort(),centers(pieces[0]));
+    assert.throws(()=>splitPiece(original,axis,0,'both'),/plano no divide/);
+    assert.throws(()=>splitPiece(original,axis,1,'both'),/plano no divide/);
+  }
+  assert.deepEqual(centers(original),before);
+});
+test('reject a one-cell sliver without mutating the input',()=>{
+  const original=newPiece('cube',0);
+  original.grid={dimensions:[3,1,1],origin:[-1.5,-.5,-.5],pitch:1};
+  original.clay=new Uint8Array([1,1,1]);
+  const before=original.clay.slice();
+  assert.throws(()=>splitPiece(original,'x',.33,'both'),/una sola celda/);
+  assert.deepEqual(original.clay,before);
+});
+
+test('transformed thin cut fragments export the same local mesh without world-grid resampling',()=>{
+  const piece=newPiece('cylinder',0);
+  piece.grid={dimensions:[20,24,20],origin:[-.5,-.6,-.5],pitch:.05};
+  piece.clay=new Uint8Array(20*24*20);
+  for(let y=0;y<24;y++)for(let z=0;z<20;z++)for(let x=0;x<20;x++){
+    const r=Math.hypot(x-9.5,z-9.5);
+    if(r<9&&(y<3||r>6.8))piece.clay[(y*20+z)*20+x]=1;
+  }
+  piece.rotation=[.2,.9,-.4];piece.scale=[1.8,.7,1.3];
+  for(const part of splitPiece(piece,'xy',.5,'both')){
+    const local=claySurface(clayVolume(part.clay,part.grid));
+    const result=selectionSurface([part]);
+    assert.deepEqual(result.indices,local.indices);
+    assert.ok(checkSurface(result));
+    assert.ok(stlOf(result,65).byteLength>84);
+  }
 });
