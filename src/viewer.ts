@@ -1099,5 +1099,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, setFinish, frame, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setFinish, frame, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging), focus: () => canvas.focus({preventScroll: true}) };
 }

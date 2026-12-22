@@ -27,9 +27,9 @@ function read():GamePreferences {
     motion:p.motion===true,contrast:p.contrast===true,
   };}catch{return {};}
 }
-export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, capturePaint}: {
+export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, capturePaint, captureSculpture}: {
   openStudio: (mode: GameMode) => void; leaveStudio: () => void;
-  openOnlineStudio: (editor: OnlineStudio) => void; capturePaint: () => string | undefined;
+  openOnlineStudio: (editor: OnlineStudio) => void; capturePaint: () => string | undefined; captureSculpture: () => string | undefined;
 }) {
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const shell=get('game-shell'),header=document.querySelector<HTMLElement>('.masthead')!,main=document.querySelector<HTMLElement>('main')!;
@@ -82,7 +82,7 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
   let studioKey: string | undefined;
   const online = mountOnlineLobby(go, () => {
     if (location.hash === '#sala' && studioKey !== online?.editor()?.key) render();
-  }, capturePaint);
+  }, capturePaint, captureSculpture);
   function render(){
     const next=gameRoute(location.hash);
     const editor = next.page === 'lobby' ? online?.editor() : undefined;

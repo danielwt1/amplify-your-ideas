@@ -1,0 +1,5 @@
+#online-sculpt-actions[hidden]{display:none}
+#online-sculpt-progress{font-size:13px;color:var(--game-sand)}
+.game-room-page:has(#game-online-sculpt:not([hidden])){max-width:900px}
+#game-online-sculpt-gallery .viewer{width:100%;height:clamp(280px,55vh,540px);margin:12px 0;background:#222723}
+#game-online-sculpt-gallery .game-online-tools[hidden]{display:none}

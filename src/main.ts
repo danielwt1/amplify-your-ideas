@@ -1,6 +1,7 @@
 import './style.css';
 import './game-shell.css';
 import './paint-atelier.css';
+import './online-sculpt.css';
 import {cameraZoom,sceneScale} from './paint-camera.ts';
 import {mountGameShell,type GameMode} from './game-shell.ts';
 import type { Mask } from './geometry.ts';
@@ -509,6 +510,7 @@ let sculptureRoom: OnlineStudio | undefined;
 
 function openSculpture(editor?: OnlineStudio) {
   sculptureRoom = editor;
+  element('online-sculpt-actions').hidden = !editor;
   showMode(true);
   if (editor) {
     document.body.dataset.sculptScope = 'online';
@@ -817,6 +819,7 @@ function openOnlinePaint(editor: OnlineStudio) {
 
 function leaveStudio() {
   sculptureRoom = undefined;
+  element('online-sculpt-actions').hidden = true;
   delete document.body.dataset.sculptScope;
   stopTemporaryPan();closeQuick();closeShapes();closeProject();hidePaintCursor();
   if (!paint.hidden && draftTimer !== undefined) savePaintingDraft();
@@ -843,10 +846,15 @@ function capturePaint() {
   return paintings[0].canvas.toDataURL('image/png').split(',')[1];
 }
 
+function captureSculpture() {
+  if (!sculptureRoom || !sculptureWorkshop || sculpt.inert) return;
+  return sculptureWorkshop.captureOnlineProject(sculptureRoom.key);
+}
+
 function openOnlineStudio(editor: OnlineStudio) {
   if (editor.mode === 'sculpt') openSculpture(editor);
   else openOnlinePaint(editor);
 }
 
 // Mount after the existing draft restoration and control bindings.
-mountGameShell({ openStudio, leaveStudio, openOnlineStudio, capturePaint });
+mountGameShell({ openStudio, leaveStudio, openOnlineStudio, capturePaint, captureSculpture });

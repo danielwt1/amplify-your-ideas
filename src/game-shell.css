@@ -140,3 +140,19 @@ body.studio-shell[data-game-screen=studio]{--desk:#202520;--surface:#292f2a;--ho
 #game-online-paint-relief .viewer {width:100%; height:clamp(280px,55vh,500px); margin-top:8px}
 body[data-sculpt-scope=online] .sculpt-project-bar,
 body[data-sculpt-scope=online] #sculpt #compare{display:none!important}
+
+/* Stable seat identity. Letters and names remain visible without relying on color. */
+[data-slot="A"] { --seat-color: #80ddcc; }
+[data-slot="B"] { --seat-color: #ffa586; }
+[data-slot="C"] { --seat-color: #c9b5ff; }
+[data-slot="D"] { --seat-color: #f6d775; }
+.game-lobby-seat[data-slot], .game-online-players li[data-slot] { border-inline-start: 4px solid var(--seat-color); }
+.game-lobby-seat[data-occupied="true"] { border-style: solid; }
+.game-lobby-seat[data-occupied="false"] { border-inline-start-color: #b7a58766; }
+.studio-mode-label[data-slot] { color: var(--seat-color); border-inline-start-color: var(--seat-color); }
+.game-connection-notice:not([hidden]) { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-block:8px; padding:8px 10px; font-size:13px; color:#f3e5c6; background:#272b20; border:1px solid #b49b6b; border-radius:5px; }
+.game-connection-notice[data-state="connected"] { color:#b7e4c8; border-color:#6e9c82; }
+.game-connection-notice[data-state="unavailable"], .game-connection-notice[data-state="offline"] { color:#ffc3a6; border-color:#bd856c; }
+.game-connection-notice button { border:1px solid #bca17e!important; border-radius:4px!important; min-height:36px; padding:6px 9px!important; font-size:13px!important; }
+#studio-lobby-connectivity:not([hidden]) { margin-inline:8px; }
+@media (pointer:coarse), (max-width:680px) { .game-connection-notice button { min-height:44px; } }

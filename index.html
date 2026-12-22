@@ -102,6 +102,24 @@
             </section>
           </div>
         </section>
+        <section id="game-online-sculpt" aria-labelledby="game-online-sculpt-title" hidden>
+          <h1 id="game-online-sculpt-title">Tu escultura</h1>
+          <p id="game-online-sculpt-status" class="game-room-notice" role="status"></p>
+          <ul id="game-online-sculpt-players" class="game-online-players" aria-label="Progreso de participantes"></ul>
+          <button id="game-online-sculpt-mix" class="game-room-primary" type="button" hidden>Fusionar esculturas</button>
+          <button id="game-online-sculpt-retry" class="game-room-secondary" type="button" hidden>Reintentar fusión</button>
+          <div id="game-online-sculpt-gallery" hidden>
+            <div id="game-online-sculpt-views" class="game-online-tools" role="group" aria-label="Ver esculturas reveladas"></div>
+            <div id="game-online-sculpt-viewer" class="viewer" aria-label="Visor de escultura revelada"></div>
+            <div id="game-online-sculpt-camera" class="game-online-tools" role="group" aria-label="Cámara de la obra" hidden>
+              <button id="game-online-sculpt-frame" type="button">Centrar</button>
+              <button id="game-online-sculpt-front" type="button">Frontal</button>
+              <button id="game-online-sculpt-side" type="button">Lateral</button>
+            </div>
+            <button id="game-online-sculpt-export" class="game-room-secondary" type="button" hidden>Exportar STL · 65 mm</button>
+            <button id="game-online-sculpt-original" class="game-room-secondary" type="button" hidden>Guardar aporte original</button>
+          </div>
+        </section>
       </div>
       <div id="game-join-page" class="game-page game-room-page" hidden>
         <button class="game-back" data-game-back>← Menú</button>
@@ -157,6 +175,10 @@
       <div id="online-paint-actions" class="paint-project-bar" hidden>
         <span id="online-paint-progress" role="status"></span>
         <button id="online-paint-submit" class="primary" type="button">Entregar mi pintura</button>
+      </div>
+      <div id="online-sculpt-actions" class="paint-project-bar" hidden>
+        <span id="online-sculpt-progress" role="status"></span>
+        <button id="online-sculpt-submit" class="primary" type="button">Entregar mi escultura</button>
       </div>
       <div class="paint-project-bar" id="paint-project-bar">
         <div class="segmented player-picker" role="group" aria-label="Lienzo activo">

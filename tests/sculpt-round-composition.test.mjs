@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { composeSculptureRound, decodeOnlineSculpture } from '../src/rooms/sculpt-round-composition.ts';
+import { newPiece, encodePieces } from '../src/sculpture.ts';
+import { stlOf, checkSurface } from '../src/mesh.ts';
+
+const sources = ['sphere','cube','cylinder','cone'].map((shape,i) => ({
+  slot: 'ABCD'[i], name: 'Autor '+i, project: encodePieces([{ ...newPiece(shape,0), id: 'piece-'+i }]),
+}));
+for (const n of [2,3,4]) test('Escultura online: composición determinista y STL de '+n+' aportes', () => {
+  const contributions = sources.slice(0,n);
+  const expected = contributions.map(c=>c.slot);
+  const original = JSON.stringify(contributions);
+  const result = composeSculptureRound(contributions, expected);
+  assert.ok(result.surface, result.error);
+  assert.ok(checkSurface(result.surface));
+  assert.equal(result.originals.length,n);
+  const ordered = composeSculptureRound([...contributions].reverse(), [...expected].reverse());
+  assert.deepEqual(result.surface,ordered.surface);
+  assert.deepEqual(new Uint8Array(stlOf(result.surface,65)),new Uint8Array(stlOf(ordered.surface,65)));
+  assert.equal(JSON.stringify(contributions),original);
+});
+test('escultura online no omite aportes inválidos ni mezcla respuestas incompletas',()=>{
+  assert.throws(()=>composeSculptureRound([sources[0], sources[0]],['A','B']));
+  assert.throws(()=>composeSculptureRound([sources[0]],['A','B']));
+  const result = composeSculptureRound([sources[0],{...sources[1],project:'{}'}],['A','B']);
+  assert.equal(result.originals.length,1);
+  assert.equal(result.originals[0].project,sources[0].project);
+  assert.equal(result.surface,undefined);
+  assert.ok(result.error);
+});
+test('escultura online comprueba bytes y presupuesto de expansión antes de leer arcilla',()=>{
+  assert.throws(()=>decodeOnlineSculpture('é'.repeat(1_000_001)), /límite online/);
+  const pieces=Array.from({length:2},()=>({grid:{dimensions:[128,128,128]}}));
+  assert.throws(()=>decodeOnlineSculpture(JSON.stringify({version:1,pieces})),/presupuesto/);
+});
