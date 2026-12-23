@@ -1,4 +1,6 @@
-export const paintSize=512;
+import {logicalPaintSize} from './paint-resolution.ts';
+export const paintSize=logicalPaintSize;
+const maxRasterSize=1024;
 export type Rect={x:number;y:number;width:number;height:number};
 export type PaintPoint={x:number;y:number};
 export type WarpCorners=[PaintPoint,PaintPoint,PaintPoint,PaintPoint];
@@ -44,18 +46,19 @@ function base64(bytes:Uint8Array|Uint8ClampedArray) {
   let str='';for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(str);
 }
 export function encodeBlock(width:number,height:number,pixels:Uint8ClampedArray):PixelBlock {
-  const runs:number[]=[];
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>maxRasterSize||height>maxRasterSize||pixels.length!==width*height*4)throw Error('Bloque de pintura inválido.');
+  const runs=new Uint8Array(pixels.length);let offset=0;
   for(let i=0;i<pixels.length;) {
     let count=1;
     while(count<65535 && i+count*4<pixels.length && [0,1,2,3].every(c=>pixels[i+c]===pixels[i+count*4+c]))count++;
-    runs.push(count>>8,count&255,pixels[i],pixels[i+1],pixels[i+2],pixels[i+3]);i+=count*4;
-    if(runs.length>=pixels.length)return {width,height,encoding:'raw',data:base64(pixels)};
+    if(offset+6>=pixels.length)return {width,height,encoding:'raw',data:base64(pixels)};
+    runs.set([count>>8,count&255,pixels[i],pixels[i+1],pixels[i+2],pixels[i+3]],offset);offset+=6;i+=count*4;
   }
-  return {width,height,encoding:'runs',data:base64(Uint8Array.from(runs))};
+  return {width,height,encoding:'runs',data:base64(runs.subarray(0,offset))};
 }
 const integer=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isInteger(v)&&v>=min&&v<=max;
 export function decodeBlock(block:PixelBlock):Uint8ClampedArray {
-  if(!block||!integer(block.width,1,paintSize)||!integer(block.height,1,paintSize)||typeof block.data!=='string'||
+  if(!block||!integer(block.width,1,maxRasterSize)||!integer(block.height,1,maxRasterSize)||typeof block.data!=='string'||
     block.data.length>Math.ceil(block.width*block.height*4/3)*4)throw new Error('Bloque de pintura inválido.');
   const bytes=Uint8Array.from(atob(block.data),c=>c.charCodeAt(0)),result=new Uint8ClampedArray(block.width*block.height*4);
   if(block.encoding==='raw') {if(bytes.length!==result.length)throw new Error('Bloque de pintura inválido.');result.set(bytes);return result;}
@@ -83,7 +86,7 @@ export function validRegionEdit(value:unknown):value is RegionEdit {
   const fit=fitPlacement(r,p);
   if(Math.abs(fit.x-p.x)>.0001||Math.abs(fit.y-p.y)>.0001||Math.abs(fit.scale-p.scale)>.0001)return false;
   if(e.mode==='paste') {
-    if(!e.pixels||e.pixels.width!==r.width||e.pixels.height!==r.height)return false;
+    if(!e.pixels||![1,2].some(density=>e.pixels!.width===r.width*density&&e.pixels!.height===r.height*density))return false;
     try {decodeBlock(e.pixels);}catch{return false;}
   } else if(e.pixels!==undefined)return false;
   return true;
@@ -128,12 +131,13 @@ export function inverseWarp(q:WarpCorners,p:PaintPoint):{u:number;v:number}|unde
 /** Inverse-map a small bounded tile; interpolate premultiplied alpha to avoid
  * dark fringes or leaking RGB from transparent pixels. Transparent source
  * pixels never overwrite the layer behind the result. */
-export function rasterizeWarp(pixels:Uint8ClampedArray,width:number,height:number,q:WarpCorners):Rect&{pixels:Uint8ClampedArray} {
-  if(!validWarp(q)||!integer(width,1,paintSize)||!integer(height,1,paintSize)||pixels.length!==width*height*4)throw Error('Deformación de pintura inválida.');
-  const r=regionBetween({x:Math.min(...q.map(p=>p.x)),y:Math.min(...q.map(p=>p.y))},{x:Math.max(...q.map(p=>p.x)),y:Math.max(...q.map(p=>p.y))});
+export function rasterizeWarp(pixels:Uint8ClampedArray,width:number,height:number,q:WarpCorners,density=1):Rect&{pixels:Uint8ClampedArray} {
+  if(!validWarp(q)||![1,2].includes(density)||!integer(width,1,maxRasterSize)||!integer(height,1,maxRasterSize)||pixels.length!==width*height*4)throw Error('Deformación de pintura inválida.');
+  const x=Math.floor(Math.min(...q.map(p=>p.x))*density),y=Math.floor(Math.min(...q.map(p=>p.y))*density);
+  const r={x,y,width:Math.ceil(Math.max(...q.map(p=>p.x))*density)-x,height:Math.ceil(Math.max(...q.map(p=>p.y))*density)-y};
   const output=new Uint8ClampedArray(r.width*r.height*4);
   for(let y=0;y<r.height;y++)for(let x=0;x<r.width;x++){
-    const at=inverseWarp(q,{x:r.x+x+.5,y:r.y+y+.5});if(!at)continue;
+    const at=inverseWarp(q,{x:(r.x+x+.5)/density,y:(r.y+y+.5)/density});if(!at)continue;
     const sx=Math.max(0,Math.min(width-1,at.u*width-.5)),sy=Math.max(0,Math.min(height-1,at.v*height-.5));
     const x0=Math.floor(sx),y0=Math.floor(sy),x1=Math.min(width-1,x0+1),y1=Math.min(height-1,y0+1),tx=sx-x0,ty=sy-y0;
     const indexes=[(y0*width+x0)*4,(y0*width+x1)*4,(y1*width+x0)*4,(y1*width+x1)*4],weights=[(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty];

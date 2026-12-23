@@ -15,6 +15,8 @@ import { composePaint,type CompositionJob } from './paint-composition-job.ts';
 import { reframePaint, mixPaint, softenPaintEdges } from './composition.ts';
 import { paintProvenance } from './provenance.ts';
 import { decodeOnlinePaintingDraft, decodePaintingDraft } from './painting-draft.ts';
+import {validPaintResolution,type PaintResolution} from './paint-resolution.ts';
+import {readLargePaintDraft,writeLargePaintDraft} from './paint-draft-storage.ts';
 import { newLayer } from './paint-layers.ts';
 import type { OnlineStudio } from './rooms/online-lobby.ts';
 import { bindReveal } from './reveal.ts';
@@ -47,6 +49,8 @@ function renderLayers() {
   element<HTMLButtonElement>('undo').disabled=!painting.canUndo;
   element<HTMLButtonElement>('redo').disabled=!painting.canRedo;
   element<HTMLButtonElement>('paint-clear-all').disabled=!painting.hasPaint;
+  nativeSize.value=String(painting.nativeResolution);
+  nativeSize.disabled=Boolean(onlinePaint)||[...paintings,retouch].some(p=>p.hasPaint||p.canUndo||p.canRedo||p.drawing);
   const project = painting.exportLayers();
   const active = project.layers.find(layer=>layer.id===project.active)!;
   const list = element('paint-layer-list');
@@ -162,10 +166,14 @@ const relief = element('relief');
 const smoothPaint = element<HTMLInputElement>('smooth-paint');
 const paintFusionMode = element<HTMLSelectElement>('paint-fusion-mode');
 const paintDraftKey = 'shadowverse-painting-draft-v1';
+const largeDraftMarker='@indexeddb:local';
+let persistentLargeDraft=false;
+let saveSequence=0,largeWrites=Promise.resolve();
+const nativeSize=element<HTMLSelectElement>('paint-native-size');
 let onlinePaint: {
   editor: OnlineStudio;
   local: { layers: ReturnType<Painting['exportLayers']>; history: ReturnType<Painting['exportHistory']>;
-    active: number; zoom: number; focused: boolean };
+    active: number; zoom: number; focused: boolean;resolution:PaintResolution };
 } | undefined;
 const reliefToggle = element<HTMLButtonElement>('show-relief');
 let reliefViewer: ReturnType<typeof createRelief> | undefined;
@@ -278,7 +286,8 @@ function savePaintingDraft() {
   }
   try {
     const draft = {
-      version: 1,
+      version: paintings[0].nativeResolution===1024?2:1,
+      ...(paintings[0].nativeResolution===1024?{resolution:1024}:{}),
       canvases: paintings.map(painting => painting.exportLayers().layers.length===1 && painting.exportStrokes().every(s=>s.tool!=='region') ? painting.exportStrokes() : []),
       layerProjects: paintings.map(painting => painting.exportLayers()),retouch:retouch.exportLayers(),
       mixed: !composition.hidden,
@@ -289,11 +298,21 @@ function savePaintingDraft() {
         tolerance: tolerance.valueAsNumber, width: brushWidth.valueAsNumber, color: color.value, recent: recentColors, secondary:secondary.value, favorites, hardness:hardness.valueAsNumber/100,flow:flow.valueAsNumber/100,texture:texture.valueAsNumber/100,symmetry:symmetry.value,gradient:gradient.value },
     };
     const complete=JSON.stringify({...draft,histories:paintings.map(p=>p.exportHistory()),retouchHistory:retouch.exportHistory()});
-    try {localStorage.setItem(paintDraftKey,complete);}
-    catch {
-      localStorage.setItem(paintDraftKey,JSON.stringify(draft));
-      paintStatus.textContent='Se guardó la obra; el historial excede el espacio de almacenamiento local.';
+    if(!persistentLargeDraft){
+      try {localStorage.setItem(paintDraftKey,complete);return;}
+      catch { /* use the larger transactional store rather than discarding history */ }
     }
+    persistentLargeDraft=true;
+    const seq=++saveSequence;
+    largeWrites=largeWrites.catch(()=>{}).then(async()=>{
+      if(seq!==saveSequence)return;
+      await writeLargePaintDraft(complete);
+      localStorage.setItem(paintDraftKey,largeDraftMarker);
+    }).catch(()=>{
+      if(seq!==saveSequence)return;
+      try {localStorage.setItem(paintDraftKey,complete);persistentLargeDraft=false;}
+      catch {paintStatus.textContent='No se pudo guardar el borrador. Mantén abierta esta pestaña.';}
+    });
   } catch {
     paintStatus.textContent = 'No se pudo guardar el borrador. Los lienzos siguen editables en esta sesión.';
   }
@@ -712,7 +731,7 @@ element('paint-export').onclick=()=>{
     const size=Number(element<HTMLSelectElement>('paint-export-size').value),source=element<HTMLSelectElement>('paint-export-source').value;
     const out=document.createElement('canvas');out.width=out.height=size;const ctx=out.getContext('2d')!;
     if(source==='a'||source==='b')ctx.drawImage(paintings[source==='a'?0:1].renderForExport(size),0,0);
-    else if(size===512)ctx.drawImage(finalPaint,0,0);
+    else if(size===finalPaint.width)ctx.drawImage(finalPaint,0,0);
     else{
       const [a,b]=paintings.map(p=>p.renderForExport(size).getContext('2d')!.getImageData(0,0,size,size).data);
       const [aa,bb]=paintFusionMode.value==='creative'?[reframePaint(a,size,size),reframePaint(b,size,size)]:[a,b];
@@ -732,9 +751,13 @@ reliefProfile.onchange=reliefSmooth.onchange=blend.onchange=reliefDepth.onchange
   savePaintingDraft();
 };
 try {
-  const raw = localStorage.getItem(paintDraftKey);
+  const stored=localStorage.getItem(paintDraftKey);
+  persistentLargeDraft=stored===largeDraftMarker;
+  const raw = persistentLargeDraft?await readLargePaintDraft():stored;
+  if(persistentLargeDraft&&!raw)throw Error('Borrador de alta resolución no encontrado.');
   if (raw) {
     const draft = decodePaintingDraft(raw);
+    if(draft.resolution)for(const p of [...paintings,retouch])p.restoreResolution(draft.resolution);
     if (draft.preferences) {
       const p = draft.preferences;
       brushStyle.value=p.style; opacity.value=String(p.opacity*100); smoothing.value=String(p.smoothing*100);
@@ -760,6 +783,24 @@ try {
   paintStatus.textContent = 'No se pudo recuperar el borrador de pintura.';
 }
 
+element('paint-new-local').onclick=()=>{
+  if(onlinePaint||[...paintings,retouch].some(p=>p.drawing))return;
+  if([...paintings,retouch].some(p=>p.hasPaint||p.canUndo||p.canRedo)&&!confirm('¿Empezar una obra nueva? Se sustituirán ambos lienzos locales, los retoques y su historial.'))return;
+  region.clear();curve.clear();
+  for(const p of [...paintings,retouch]){const layer=newLayer('Capa 1');p.restoreLayers({active:layer.id,layers:[layer]});}
+  clearTimeout(compositionTimer);compositionPending=false;compositionVersion++;
+  composition.hidden=true;relief.hidden=true;setRetouch(false);
+  closeProject();onPaintingChange();savePaintingDraft();paintStatus.textContent='Obra nueva. Puedes elegir la resolución antes de dibujar.';
+};
+nativeSize.onchange=()=>{
+  const size=Number(nativeSize.value);
+  if(!validPaintResolution(size)||onlinePaint||[...paintings,retouch].some(p=>p.hasPaint||p.canUndo||p.canRedo||p.drawing)){renderLayers();return;}
+  region.clear();curve.clear();
+  for(const p of [...paintings,retouch])p.restoreResolution(size);
+  closeProject();onPaintingChange();
+  paintStatus.textContent='Resolución de edición: '+size+' × '+size+' px.';
+  savePaintingDraft();
+};
 element('paint-layer-duplicate').onclick=()=>withLayer(p=>p.duplicateLayer());
 element('paint-layer-merge').onclick=()=>{
   const plan=paintings[activePainting].mergePlan;
@@ -799,12 +840,12 @@ function openOnlinePaint(editor: OnlineStudio) {
   const painting = paintings[0];
   painting.cancelStroke();
   onlinePaint = { editor, local: { layers: painting.exportLayers(), history: painting.exportHistory(),
-    active: activePainting, zoom: zooms[0], focused: focusedPainting } };
+    active: activePainting, zoom: zooms[0], focused: focusedPainting,resolution:painting.nativeResolution } };
   clearTimeout(compositionTimer);
   compositionPending = false;
   compositionVersion++;
   const layer = newLayer('Capa 1');
-  painting.restoreLayers({ active: layer.id, layers: [layer] });
+  painting.restoreLayers({ active: layer.id, layers: [layer] },512);
   showMode(false);
   setPaintOwner(editor.slot);
   modeLabel.textContent = 'Pintura online';
@@ -835,7 +876,7 @@ function leaveStudio() {
   onlinePaint = undefined;
   const painting = paintings[0];
   painting.cancelStroke();
-  painting.restoreLayers(local.layers);
+  painting.restoreLayers(local.layers,local.resolution);
   painting.restoreHistory(local.history);
   paintWorkspace.inert = false;
   setPaintOwner();
