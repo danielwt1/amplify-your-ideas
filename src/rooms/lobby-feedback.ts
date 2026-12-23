@@ -23,3 +23,22 @@ export function lobbyConnectionMessage(state: LobbyConnection, hasLastRoom: bool
     case 'unavailable': return 'No se pudo recuperar tu plaza. Revisa tu sesión o vuelve al menú para unirte de nuevo.';
   }
 }
+
+/** Footer reports only the currently verified room, never a cached seat as connected. */
+export function lobbyFooterLabel(active: boolean, state: LobbyConnection) {
+  if (!active) return 'Taller local disponible';
+  switch (state) {
+    case 'connecting': return 'Conectando a la sala…';
+    case 'connected': return 'Sala online conectada';
+    case 'retrying': return 'Reconectando a la sala…';
+    case 'offline': return 'Sala sin conexión';
+    case 'unavailable': return 'Sala no disponible';
+  }
+}
+
+export const lobbyStartPolicy = 'La partida comienza automáticamente al llenar las plazas. El anfitrión puede iniciarla antes con al menos dos participantes.';
+
+export function lobbyWaitingMessage(players: number, isHost: boolean) {
+  return players < 2 ? 'Esperando a otro participante.'
+    : isHost ? 'Puedes iniciar con los jugadores presentes.' : 'El anfitrión ya puede iniciar la partida.';
+}

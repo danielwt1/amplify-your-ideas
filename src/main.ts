@@ -1,3 +1,4 @@
+import { mountRenderRecovery, rendererUnavailable } from './render-recovery.ts';
 import {readDraftData,writeDraftData} from './rooms/private-draft-sync.ts';
 import './gallery/gallery.css';
 import './style.css';
@@ -527,6 +528,9 @@ type SculptureWorkshop = ReturnType<typeof import('./workshop.ts').startWorkshop
 let workshop: Promise<SculptureWorkshop> | undefined;
 let sculptureWorkshop: SculptureWorkshop;
 let sculptureRoom: OnlineStudio | undefined;
+const sculptRecovery = mountRenderRecovery(sculpt, () => openSculpture(sculptureRoom), rendererUnavailable);
+const sculptProject = document.querySelector<HTMLElement>('.sculpt-project-bar')!;
+const sculptActions = element('online-sculpt-actions');
 
 function openSculpture(editor?: OnlineStudio) {
   sculptureRoom = editor;
@@ -541,14 +545,18 @@ function openSculpture(editor?: OnlineStudio) {
     return;
   }
   if (workshop) return;
+  sculptRecovery.setFailed(false);
+  sculptProject.inert = sculptActions.inert = true;
   sculpt.inert = true;
   sculpt.setAttribute('aria-busy','true');
   workshop = import('./workshop.ts').then(module => {
     sculptureWorkshop = module.startWorkshop();
-    sculptureWorkshop?.setOnlineRoom(sculptureRoom?.key);
+    if (!sculptureWorkshop) throw Error('Workshop unavailable');
+    sculptureWorkshop.setOnlineRoom(sculptureRoom?.key);
+    sculptProject.inert = sculptActions.inert = false;
     return sculptureWorkshop;
   }).catch(() => {
-    element('sculpt-status').textContent = 'No se pudo abrir el taller 3D. Comprueba que el navegador tenga WebGL.';
+    sculptRecovery.setFailed(true);
     workshop = undefined;
     return undefined;
   }).finally(() => { sculpt.inert = false; sculpt.removeAttribute('aria-busy'); });
@@ -608,21 +616,28 @@ element('relief-front').onclick = () => reliefViewer?.frame('front');
 element('relief-side').onclick = () => reliefViewer?.frame('side');
 
 let openingRelief = false;
-reliefToggle.onclick = async () => {
+const reliefRecovery = mountRenderRecovery(relief, () => void openRelief(), rendererUnavailable);
+reliefToggle.onclick = () => {
   relief.hidden = !relief.hidden;
   reliefToggle.setAttribute('aria-pressed', String(!relief.hidden));
+  if (!relief.hidden) void openRelief();
+};
+async function openRelief() {
   if (relief.hidden || openingRelief) return;
+  reliefRecovery.setFailed(false);
   openingRelief = true;
+  relief.inert = true;
   try {
     reliefViewer ??= (await import('./relief.ts')).createRelief(element('relief-viewer'));
     if(compositionPending)updateComposition();
     if (!relief.hidden) reliefViewer.update(finalPaint, true, reliefSmooth.checked,reliefDepth.valueAsNumber/100,reliefProfile.value as "dark"|"light"|"flat");
   } catch {
-    element('relief-status').textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.';
+    reliefRecovery.setFailed(true);
   } finally {
     openingRelief = false;
+    relief.inert = false;
   }
-};
+}
 
 let compositionTimer:ReturnType<typeof setTimeout>|undefined;
 let compositionVersion=0,compositionPending=false;

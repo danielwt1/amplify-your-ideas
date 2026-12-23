@@ -48,3 +48,7 @@ La aplicación es un taller artístico cooperativo, no un dashboard. El jugador 
 - **Preparación de sala** presenta capacidad prevista, modalidad y opciones. Antes de integrar el backend no hay jugadores conectados, plazas ocupadas, ID de sala ni enlace generado. Copiar e iniciar permanecen deshabilitados.
 - **Unirse** acepta código alfanumérico de 6–12 caracteres o una invitación de este origen con ruta `#unirse?codigo=ABC123`. La validación del formato es local y no afirma existencia, acceso o capacidad de la sala. El enlace directo abre el formulario, nunca un taller sin autorización.
 - Separar configuración de sala de su estado autoritativo: la futura integración de #18 (crear sala, invitar, entrar, capacidad, identidad y reconexión), #19 (aportes), #20 (fusión N) y #21 (rondas y revelación) deberá sustituir la vista de preparación por datos reales. Privacidad pública requerirá descubrimiento y autorización; a ciegas exigirá aislamiento del aporte hasta fijar la ronda. Los códigos de ejemplo no son invitaciones activas.
+
+### Inicio de ronda online
+
+La sala empieza automáticamente cuando se ocupan todas las plazas. Si hay al menos dos jugadores, el anfitrión puede elegir «Iniciar ahora» para cerrar las plazas vacías y comenzar antes. Esta regla se anuncia antes de crear o unirse a la sala y durante la espera. El enlace de invitación rellena el código; el jugador confirma la entrada antes de ocupar su plaza. El backend decide el cambio de fase; el cliente no simula el inicio.

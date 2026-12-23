@@ -2,7 +2,7 @@ import {decideDraft,digestDraft,readDraftMeta,writeDraftMeta,readDraftData,type 
 import { mountPaintingRound } from './online-paint.ts';
 import { mountSculptureRound } from './online-sculpt.ts';
 import { mountPublicationControls,type PublicationDraftArtifact } from '../gallery/publication-controls.ts';
-import { failedLobbyConnection, lobbyConnectionMessage, participantLabel, type LobbyConnection } from './lobby-feedback.ts';
+import { failedLobbyConnection, lobbyConnectionMessage, lobbyFooterLabel, lobbyStartPolicy, lobbyWaitingMessage, participantLabel, type LobbyConnection } from './lobby-feedback.ts';
 import type { MatchConfig } from '../match-config.ts';
 import { connectAmplifyLobby, isOnlineInvite, LobbyError, type LobbyRoom, type PublicRoom, type PrivateDraft } from './amplify-lobby.ts';
 
@@ -97,6 +97,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   function drawConnection() {
     const active = location.hash === '#sala' && Boolean(saved);
     const isStudio = Boolean(editor());
+    get('game-local').textContent = lobbyFooterLabel(active, linkState);
     if (current && active && isStudio) studioLabel.dataset.slot = current.room.me;
     else delete studioLabel.dataset.slot;
     for (const [ui, show] of [[lobbyConnection, active && !isStudio], [studioConnection, active && isStudio && linkState !== 'connected']] as const) {
@@ -603,8 +604,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     if (sculpting) { sculptureRound(presentedRoom()!,historyRound===undefined); drawConnection(); return; }
     get('game-lobby-title').textContent = 'Sala de partida';
     get('game-lobby-state').textContent = privacy === 'public' ? 'Sala pública' : 'Sala privada';
-    lobbyStatus.textContent = room.players.length < 2 ? 'Esperando a otro participante.'
-      : room.isHost ? 'Puedes iniciar con los jugadores presentes.' : 'El anfitrión ya puede iniciar la partida.';
+    lobbyStatus.textContent = lobbyWaitingMessage(room.players.length, room.isHost);
     get('game-lobby-mode').textContent = modeLabel(room.mode);
     get('game-lobby-privacy').textContent = privacy === 'public' ? 'Pública' : 'Privada';
     get('game-lobby-blind').textContent = 'A ciegas';
@@ -783,6 +783,13 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   }
   get('game-account-cancel').onclick = () => account.close();
   get('game-public-rooms').hidden = false;
+  for (const id of ['game-match-submit', 'game-lobby-start', 'game-join-form', 'game-guest-submit']) {
+    const notice = document.createElement('p');
+    notice.className = 'game-room-notice';
+    notice.textContent = lobbyStartPolicy;
+    get(id).before(notice);
+  }
+  start.textContent = 'Iniciar ahora';
   get('game-match-submit').textContent = 'Crear sala';
   get('game-match-status').textContent = '';
   get('game-lobby-message').textContent = 'Recuperando sala…';
