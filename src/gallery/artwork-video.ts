@@ -1,0 +1,71 @@
+import type {Artwork} from './publication-client.ts';
+import {decodeSurface,pngUrl} from './artifacts.ts';
+
+export const videoDuration=6000;
+export const frameProgress=(elapsed:number)=>Math.min(1,Math.max(0,elapsed/videoDuration));
+export function recordingType(supports:(type:string)=>boolean){
+  return ['video/webm;codecs=vp8','video/webm;codecs=vp9','video/webm','video/mp4'].find(supports);
+}
+const cancelled=()=>new DOMException('Video cancelado.','AbortError');
+type Scene={draw:(progress:number)=>void;dispose:()=>void};
+
+async function sceneFor(artwork:Artwork,ctx:CanvasRenderingContext2D):Promise<Scene>{
+  if(!artwork.artifact)throw Error('La obra no contiene un artefacto.');
+  if(artwork.mode==='painting'){
+    const img=new Image();img.src=pngUrl(artwork.artifact,512);await img.decode();
+    if(img.naturalWidth!==512||img.naturalHeight!==512)throw Error('Imagen inválida.');
+    return {draw(p){const size=508+32*Math.sin(Math.PI*p);ctx.fillStyle='#202a2a';ctx.fillRect(0,0,720,720);ctx.drawImage(img,(720-size)/2,(630-size)/2,size,size);},dispose(){}};
+  }
+  const surface=decodeSurface(artwork.artifact),THREE=await import('three');
+  // Draw the exact validated surface, not an approximation or the thumbnail.
+  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true});
+  const geo=new THREE.BufferGeometry();let material:InstanceType<typeof THREE.MeshStandardMaterial>|undefined;
+  try{
+    renderer.setSize(720,630,false);renderer.setPixelRatio(1);
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(surface.positions,3));geo.setIndex(surface.indices);geo.computeVertexNormals();geo.computeBoundingSphere();
+    material=new THREE.MeshStandardMaterial({color:0xd3b088,roughness:.65});
+    const mesh=new THREE.Mesh(geo,material),scene=new THREE.Scene();scene.background=new THREE.Color('#202a2a');scene.add(mesh);
+    const radius=geo.boundingSphere!.radius;mesh.position.copy(geo.boundingSphere!.center).multiplyScalar(-1);
+    scene.add(new THREE.HemisphereLight(0xffeee0,0x606978,2.5));const light=new THREE.DirectionalLight(0xffe9d4,3);light.position.set(2,3,4);scene.add(light);
+    const camera=new THREE.PerspectiveCamera(36,720/630,Math.max(radius*.001,.000001),radius*100);
+    return {draw(p){const angle=.65+2*Math.PI*p;camera.position.set(Math.sin(angle)*radius*3.8,radius*1.4,Math.cos(angle)*radius*3.8);camera.lookAt(0,0,0);renderer.render(scene,camera);ctx.drawImage(renderer.domElement,0,0);},
+      dispose(){geo.dispose();material?.dispose();renderer.dispose();renderer.forceContextLoss();}};
+  }catch(e){geo.dispose();material?.dispose();renderer.dispose();renderer.forceContextLoss();throw e;}
+}
+
+/** Local-only video recording. Real-time capture is cancelled when hidden; no
+ * frame rendering or upload continues after route change/cancel. */
+export async function recordArtworkVideo(artwork:Artwork,signal:AbortSignal,onProgress:(p:number)=>void){
+  if(signal.aborted)throw cancelled();
+  if(typeof MediaRecorder==='undefined'||typeof HTMLCanvasElement.prototype.captureStream!=='function')throw Error('Este navegador no permite grabar canvas.');
+  const mime=recordingType(t=>MediaRecorder.isTypeSupported(t));
+  if(!mime)throw Error('No hay un formato de video compatible.');
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=720;
+  const ctx=canvas.getContext('2d')!;let scene:Scene|undefined,stream:MediaStream|undefined;
+  let raf=0,timer:ReturnType<typeof setTimeout>|undefined,recorder:MediaRecorder|undefined;
+  try{
+    scene=await sceneFor(artwork,ctx);if(signal.aborted)throw cancelled();
+    const render=(p:number)=>{scene!.draw(p);ctx.fillStyle='#202a2a';ctx.fillRect(0,630,720,90);
+      ctx.fillStyle='#f4e7d4';ctx.font='25px system-ui';ctx.textAlign='center';ctx.fillText(artwork.title,360,665,680);
+      ctx.font='16px system-ui';ctx.fillStyle='#b9c4bf';ctx.fillText(artwork.authors.map(a=>a.name).join(' · ')+' · Shadowverse',360,695,680);};
+    render(0);stream=canvas.captureStream(24);
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:3_000_000});
+    const chunks:Blob[]=[];
+    return await new Promise<{blob:Blob;extension:string}>((resolve,reject)=>{
+      let done=false,failed:unknown;
+      const finish=(error?:unknown)=>{if(done)return;done=true;cancelAnimationFrame(raf);clearTimeout(timer);signal.removeEventListener('abort',abort);document.removeEventListener('visibilitychange',visibility);
+        if(error){reject(error);return;}const blob=new Blob(chunks,{type:recorder!.mimeType||mime});if(!blob.size){reject(Error('No se grabaron cuadros.'));return;}resolve({blob,extension:blob.type.includes('mp4')?'mp4':'webm'});};
+      const stop=(error?:unknown)=>{failed=error;if(recorder!.state!=='inactive')recorder!.stop();else finish(error);};
+      const abort=()=>stop(cancelled());
+      const visibility=()=>{if(document.hidden)stop(Error('Mantén esta pestaña visible para generar el video.'));};
+      signal.addEventListener('abort',abort,{once:true});document.addEventListener('visibilitychange',visibility);
+      recorder!.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+      recorder!.onerror=()=>stop(Error('Falló la grabación de video.'));
+      recorder!.onstop=()=>finish(failed);
+      try{recorder!.start(250);if(signal.aborted||document.hidden){stop(cancelled());return;}
+        const started=performance.now();let last=started-1000/24;const frame=(now:number)=>{if(done||recorder!.state==='inactive')return;try{const p=frameProgress(now-started);if(now-last>=1000/24-1||p>=1){render(p);onProgress(p);last=now;}if(p>=1)stop();else raf=requestAnimationFrame(frame);}catch(e){stop(e);}};
+        raf=requestAnimationFrame(frame);timer=setTimeout(()=>stop(Error('La grabación excedió el tiempo permitido.')),15000);
+      }catch(e){finish(e);}
+    });
+  }finally{cancelAnimationFrame(raf);clearTimeout(timer);if(recorder&&recorder.state!=='inactive')recorder.stop();stream?.getTracks().forEach(t=>t.stop());scene?.dispose();}
+}

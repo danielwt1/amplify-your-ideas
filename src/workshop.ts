@@ -1,6 +1,7 @@
 import {readDraftData,writeDraftData} from './rooms/private-draft-sync.ts';
 import type {HandMode} from './hand-deformation.ts';
 import {editedReferenceTags} from './surface-reference.ts';
+import type {PrintAnalysis} from './print-analysis.ts';
 import {inspectPrint,type PrintReport} from './print-check.ts';
 import {preservedClayData} from './preserved-clay.ts';
 import { clayVolume, decodePieces, encodePieces, joinedPiece, makeClayBase, pieceLimit, shapes, workshopFileLimit, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
@@ -1186,12 +1187,29 @@ export function startWorkshop() {
       ? `Malla cerrada · ${x} × ${y} × ${z} mm · ${report.triangles.toLocaleString('es-CO')} triángulos. ${report.warnings.join(' ')}`
       : report.errors.join(' ');
   }
+  let printWorker:Worker|undefined;
   printButton.onclick=()=>{
     const height=input('assembly-height');
     if(!fusedSurface||!height.reportValidity())return;
-    showPrintReport(inspectPrint(fusedSurface,height.valueAsNumber));
+    const surface=fusedSurface,mm=height.valueAsNumber,basic=inspectPrint(surface,mm);
+    printWorker?.terminate();printWorker=undefined;
+    showPrintReport(basic);if(!basic.ok)return;
+    const current=()=>fusedSurface===surface&&height.valueAsNumber===mm&&!printReport.hidden;
+    printReport.textContent+=' Estimando espesor y apoyo…';
+    try{
+      const worker=new Worker(new URL('./print-analysis-worker.ts',import.meta.url),{type:'module'});printWorker=worker;
+      const finish=()=>{worker.terminate();if(printWorker===worker)printWorker=undefined;};
+      worker.onerror=()=>{if(current()){showPrintReport(basic);printReport.textContent+=' No se pudo estimar el apoyo y el espesor.';}finish();};
+      worker.onmessage=(event:MessageEvent<{report?:PrintAnalysis;error?:string}>)=>{
+        if(current()){showPrintReport(basic);const r=event.data.report;
+          if(r)printReport.textContent+=` Apoyo convexo aproximado: ${r.supportAreaMm2.toFixed(1)} mm²; margen de masa: ${r.supportMarginMm===null?'indeterminado':r.supportMarginMm.toFixed(1)+' mm'}. Tramo mínimo muestreado: ${r.minSampleMm===null?'indeterminado':r.minSampleMm.toFixed(2)+' mm'} (${r.sampledSpans} tramos). ${r.warnings.join(' ')} Estimaciones orientativas, no certificación de impresión.`;
+          else printReport.textContent+=' '+(event.data.error??'No se pudo estimar la impresión.');
+        }finish();
+      };
+      worker.postMessage({surface,height:mm});
+    }catch{showPrintReport(basic);printReport.textContent+=' No se pudo iniciar el análisis avanzado.';}
   };
-  input('assembly-height').addEventListener('input',()=>{printReport.hidden=true;});
+  input('assembly-height').addEventListener('input',()=>{printWorker?.terminate();printWorker=undefined;printReport.hidden=true;});
   stlButton.onclick = () => {
     const height = input('assembly-height');
     if (!fusedSurface || !height.reportValidity()) return;

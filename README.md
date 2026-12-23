@@ -39,6 +39,12 @@ La entrada muestra el menú artístico. Elige **Taller libre A/B**, Pintura o Es
 - **Fusionar esculturas**. La fusión híbrida elige un contacto según la ocupación real de las formas, ajusta el énfasis A/B mediante escalas relativas acotadas y añade una transición local acotada. Las primitivas intactas se evalúan analíticamente, la arcilla editada mediante su campo de distancia interpolado, y la superficie conjunta se extrae de esos campos para conservar curvas lisas. Al entrar a Moldear unión se conserva la superficie continua y el mapa de aportes; solo el primer trazo que cambie material confirma la conversión a arcilla voxel editable. Finalizar sin cambios conserva el STL original, incluso tras recargar. La fusión orgánica mantiene la escala original, y el encaje manual permite ajustar separación. Pulsa **Moldear unión** para añadir arcilla o tallar la fusión. Al terminar puedes redondearla y exportar la malla visible a STL si pasa las comprobaciones.
 - **Intercambiar**. Los talleres guardan borradores 3D en el navegador. También puedes enviar a otro participante el archivo editable descargado e importarlo en su taller A o B. La colaboración de este prototipo es por turnos o archivos.
 
+### Museo y presentación
+
+Las obras de sala publicadas mediante consentimiento unánime aparecen en el museo. Una historia o dedicatoria opcional forma parte del contenido aprobado. Las cuentas autenticadas pueden votar una vez por obra y semana UTC (y retirar su voto); las exposiciones de la semana actual y anterior muestran hasta doce obras más votadas. En el detalle de una publicación se puede generar un video local de seis segundos con créditos, sin subirlo a internet. El botón **Comprobar STL** del conjunto incluye estimaciones de espesor y apoyo; son orientativas, no sustituyen un laminador. Véase [validación de los diferenciadores P1](docs/validation/museum-p1.md).
+
+Para desplegar estos cambios hay que aplicar también la migración `20261222060000_shadowverse_exhibitions.sql` al entorno Amplify. La grabación depende de Canvas captureStream/MediaRecorder y WebGL para la escultura.
+
 ### Revelar la obra entre dos personas
 
 En la prueba local, cada participante trabaja en A o B. Después de mezclar las pinturas o fusionar las esculturas, la galería reúne los dos aportes y la obra conjunta. En móvil, cambia entre las tres vistas con los botones de la galería. Usa **Editar A** o **Editar B** para regresar al aporte y volver a componer la obra.

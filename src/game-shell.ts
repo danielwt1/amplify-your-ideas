@@ -88,7 +88,7 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
   const online = mountOnlineLobby(go, () => {
     if (location.hash === '#sala' && studioKey !== online?.editor()?.key) render();
   }, capturePaint, captureSculpture, restoreOnlineDraft);
-  const museum=mountMuseum(online?.publicationRpc,()=>online?.publicationIdentity(),go);
+  const museum=mountMuseum(online?.publicationRpc,()=>online?.publicationIdentity(),go,()=>online?.publicationSignIn());
   function render(){
     const next=gameRoute(location.hash);
     const editor = next.page === 'lobby' ? online?.editor() : undefined;
