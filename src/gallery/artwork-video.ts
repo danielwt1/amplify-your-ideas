@@ -3,6 +3,16 @@ import type {Artwork} from './publication-client.ts';
 import {decodeSurface,pngUrl} from './artifacts.ts';
 
 export const videoDuration=6000;
+export const videoFps=24;
+const frameInterval=1000/videoFps;
+// A successful download must not silently pass a severely throttled capture.
+// This measures rendered frames; the browser acceptance test separately
+// inspects the actual encoded frames, since MediaRecorder may drop them.
+export function acceptableVideoCadence(frames:readonly number[]){
+  if(frames.length<Math.ceil(videoDuration*videoFps/1000*.8)||frames[0]!==0||
+     (frames.at(-1)??0)<videoDuration)return false;
+  return frames.every((t,i)=>Number.isFinite(t)&&(i===0||(t>frames[i-1]&&t-frames[i-1]<=250)));
+}
 export const frameProgress=(elapsed:number)=>Math.min(1,Math.max(0,elapsed/videoDuration));
 export function recordingType(supports:(type:string)=>boolean){
   return ['video/webm;codecs=vp8','video/webm;codecs=vp9','video/webm','video/mp4'].find(supports);
@@ -44,18 +54,25 @@ export async function recordArtworkVideo(artwork:Artwork,signal:AbortSignal,onPr
   if(!mime)throw Error('No hay un formato de video compatible.');
   const canvas=document.createElement('canvas');canvas.width=canvas.height=720;
   const ctx=canvas.getContext('2d')!;let scene:Scene|undefined,stream:MediaStream|undefined;
-  let raf=0,timer:ReturnType<typeof setTimeout>|undefined,recorder:MediaRecorder|undefined;
+  let frameTimer:ReturnType<typeof setTimeout>|undefined,timer:ReturnType<typeof setTimeout>|undefined,recorder:MediaRecorder|undefined;
   try{
     scene=await sceneFor(artwork,ctx);if(signal.aborted)throw cancelled();
     const render=(p:number)=>{scene!.draw(p);ctx.fillStyle='#202a2a';ctx.fillRect(0,630,720,90);
       ctx.fillStyle='#f4e7d4';ctx.font='25px system-ui';ctx.textAlign='center';ctx.fillText(artwork.title,360,665,680);
       ctx.font='16px system-ui';ctx.fillStyle='#b9c4bf';ctx.fillText(artwork.authors.map(a=>a.name).join(' · ')+' · Shadowverse',360,695,680);};
-    render(0);stream=canvas.captureStream(24);
+    render(0);
+    // Explicit capture avoids relying on a display refresh or compositing
+    // cadence: a canvas not attached to the DOM can be throttled by rAF.
+    const manual=typeof globalThis.CanvasCaptureMediaStreamTrack!=='undefined'&&
+      typeof CanvasCaptureMediaStreamTrack.prototype.requestFrame==='function';
+    stream=canvas.captureStream(manual?0:videoFps);
+    const track=stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack|undefined;
+    const requestFrame=()=>{if(manual)track?.requestFrame();};
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:3_000_000});
     const chunks:Blob[]=[];
     return await new Promise<{blob:Blob;extension:string}>((resolve,reject)=>{
       let done=false,failed:unknown;
-      const finish=(error?:unknown)=>{if(done)return;done=true;cancelAnimationFrame(raf);clearTimeout(timer);signal.removeEventListener('abort',abort);document.removeEventListener('visibilitychange',visibility);
+      const finish=(error?:unknown)=>{if(done)return;done=true;clearTimeout(frameTimer);clearTimeout(timer);signal.removeEventListener('abort',abort);document.removeEventListener('visibilitychange',visibility);
         if(error){reject(error);return;}const blob=new Blob(chunks,{type:recorder!.mimeType||mime});if(!blob.size){reject(Error('No se grabaron cuadros.'));return;}resolve({blob,extension:blob.type.includes('mp4')?'mp4':'webm'});};
       const stop=(error?:unknown)=>{failed=error;if(recorder!.state!=='inactive')recorder!.stop();else finish(error);};
       const abort=()=>stop(cancelled());
@@ -65,9 +82,25 @@ export async function recordArtworkVideo(artwork:Artwork,signal:AbortSignal,onPr
       recorder!.onerror=()=>stop(Error('Falló la grabación de video.'));
       recorder!.onstop=()=>finish(failed);
       try{recorder!.start(250);if(signal.aborted||document.hidden){stop(cancelled());return;}
-        const started=performance.now();let last=started-1000/24;const frame=(now:number)=>{if(done||recorder!.state==='inactive')return;try{const p=frameProgress(now-started);if(now-last>=1000/24-1||p>=1){render(p);onProgress(p);last=now;}if(p>=1)stop();else raf=requestAnimationFrame(frame);}catch(e){stop(e);}};
-        raf=requestAnimationFrame(frame);timer=setTimeout(()=>stop(Error('La grabación excedió el tiempo permitido.')),15000);
+        const started=performance.now(),frames=[0];let nextFrame=1;
+        requestFrame();onProgress(0);
+        const frame=()=>{if(done||recorder!.state==='inactive')return;try{
+          const elapsed=performance.now()-started,progress=frameProgress(elapsed);
+          render(progress);requestFrame();frames.push(elapsed);onProgress(progress);
+          if(progress>=1){
+            if(!acceptableVideoCadence(frames)){stop(Error('El navegador no pudo mantener una grabación fluida. Mantén la pestaña visible y vuelve a intentar.'));return;}
+            // Give the last requested frame one interval to reach the recorder.
+            frameTimer=setTimeout(()=>stop(),frameInterval);return;
+          }
+          // Schedule on a monotonic timeline, skipping missed deadlines rather
+          // than encoding a burst of near-identical catch-up frames.
+          nextFrame=Math.max(nextFrame+1,Math.floor(elapsed/frameInterval)+1);
+          const next=Math.min(videoDuration,nextFrame*frameInterval);
+          frameTimer=setTimeout(frame,Math.max(1,next-(performance.now()-started)));
+        }catch(e){stop(e);}};
+        frameTimer=setTimeout(frame,frameInterval);
+        timer=setTimeout(()=>stop(Error('La grabación excedió el tiempo permitido.')),15000);
       }catch(e){finish(e);}
     });
-  }finally{cancelAnimationFrame(raf);clearTimeout(timer);if(recorder&&recorder.state!=='inactive')recorder.stop();stream?.getTracks().forEach(t=>t.stop());scene?.dispose();}
+  }finally{clearTimeout(frameTimer);clearTimeout(timer);if(recorder&&recorder.state!=='inactive')recorder.stop();stream?.getTracks().forEach(t=>t.stop());scene?.dispose();}
 }

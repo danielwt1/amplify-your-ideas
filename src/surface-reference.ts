@@ -124,12 +124,12 @@ export function encodeEdgeRoots(roots:Map<number,number>){
   let i=0;for(const [key,fraction] of roots){view.setUint32(i,key,true);view.setUint16(i+4,fraction,true);i+=6;}
   return bytesToBase64(bytes);
 }
-const rootCache=new Map<string,Map<number,number>>();
+const rootCache=new Map<string,{roots:Map<number,number>;count:number}>();
 export function decodeEdgeRoots(encoded:string,count:number){
- if(typeof encoded!=='string'||encoded.length>6_000_000)throw Error('Raíces de unión inválidas.');
- const previous=rootCache.get(encoded);if(previous&&[...previous.keys()].every(k=>k<count*27))return previous;
+ if(!Number.isInteger(count)||count<1||count>128**3||typeof encoded!=='string'||encoded.length>6_000_000)throw Error('Raíces de unión inválidas.');
+ const previous=rootCache.get(encoded);if(previous?.count===count)return previous.roots;
  const raw=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),view=new DataView(raw.buffer),roots=new Map<number,number>();
  if(raw.length%6||raw.length/6>count*7)throw Error('Raíces de unión inválidas.');
  for(let i=0;i<raw.length;i+=6){const k=view.getUint32(i,true),v=view.getUint16(i+4,true);if(k>=count*27||!v||v===65535||roots.has(k))throw Error('Raíces de unión inválidas.');roots.set(k,v);}
- rootCache.set(encoded,roots);if(rootCache.size>2)rootCache.delete(rootCache.keys().next().value!);return roots;
+ rootCache.set(encoded,{roots,count});if(rootCache.size>2)rootCache.delete(rootCache.keys().next().value!);return roots;
 }

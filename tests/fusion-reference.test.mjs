@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {makeClayBase,applyClayBrush,clayVolume,joinedPiece,encodePieces,decodePieces} from '../src/sculpture.ts';
 import {preservedClayData} from '../src/preserved-clay.ts';
 import {claySurface} from '../src/clay-surface.ts';
-import {quantizeSurfaceField,unpackSurfaceField,encodeSurfaceField,decodeSurfaceField} from '../src/surface-reference.ts';
+import {quantizeSurfaceField,unpackSurfaceField,encodeSurfaceField,decodeSurfaceField,encodeEdgeRoots,decodeEdgeRoots} from '../src/surface-reference.ts';
 import {primitiveDistance} from '../src/primitive-field.ts';
 import {checkSurface,stlOf} from '../src/mesh.ts';
 function fixture(){
@@ -71,4 +71,24 @@ test('provenance survives a local edit and reload, new material is generated',as
   assert.ok(tags.every((n,i)=>Boolean(n)===Boolean(p.clay[i])));
   assert.deepEqual(editedReferenceTags(decodePieces(encodePieces([p]))[0]),tags);
   assert.throws(()=>decodeReferenceTags(encodedTags,1),/inválido/);
+});
+
+test('edge-root cache revalidates the count and does not accept an out-of-grid key',()=>{
+  const encoded=encodeEdgeRoots(new Map([[54,32000]]));
+  assert.equal(decodeEdgeRoots(encoded,3).get(54),32000);
+  assert.throws(()=>decodeEdgeRoots(encoded,2),/inválidas/);
+  assert.equal(decodeEdgeRoots(encoded,3).get(54),32000);
+});
+
+test('cached aligned union reference is isolated across edits, copies and returns',()=>{
+  const {pitch,volume,origin,ref}=fixture();
+  const a=joinedPiece(volume,origin,pitch,ref);
+  const b=decodePieces(encodePieces([a]))[0];
+  const expected=preservedClayData(b).signed.slice();
+  const exposed=preservedClayData(a).signed;
+  exposed.fill(0); // the working field must not alias the immutable template
+  assert.deepEqual(preservedClayData(b).signed,expected);
+  assert.ok(applyClayBrush(a,[.8,-.25,0],{tool:'carve',radius:.2,strength:1,falloff:0,normal:[1,0,0]}));
+  assert.notDeepEqual(preservedClayData(a).signed,expected);
+  assert.deepEqual(preservedClayData(b).signed,expected);
 });
