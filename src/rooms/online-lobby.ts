@@ -827,6 +827,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     join,
     editor,
     publicationRpc:(name:string,args:Record<string,unknown>)=>client().then(connected=>connected.rpc(name,args)),
+    publicationSignIn:()=>getName(),
     publicationIdentity:()=>({roomId:current?.room.id??saved?.id,secret:current?.guestSecret??saved?.guestSecret}),
     showRoom() {
       if (current) draw();

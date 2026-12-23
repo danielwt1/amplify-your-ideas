@@ -78,3 +78,59 @@ test('anonymous pagination and sculpture sanitization; no direct tables or unaut
   await assert.rejects(call('publication_list',[null,13]),/invalid_publication_page/);
   for(const role of ['anon','authenticated'])await assert.rejects(db.transaction(async tx=>{await tx.exec('set local role '+role);await tx.query('select * from shadowverse_private.publications');}),/permission denied/);
 });
+
+test('story binds consent to exact immutable text; old RPC cannot bypass new digest',async()=>{
+  const r=await room();await seal(r);
+  const send=(story,secret=secrets[0])=>call('publication_propose_story',[r.id,secret,1,'Recuerdo',painting,thumbnail,story]);
+  await assert.rejects(send('x'.repeat(501)),/invalid_publication_story/);
+  await assert.rejects(send('Texto\ncontrol'),/invalid_publication_story/);
+  await assert.rejects(send('No autorizado',secrets[1]),/publication_inaccessible/);
+  const p=await send(' Una dedicatoria conjunta ');
+  assert.equal(p.story,'Una dedicatoria conjunta');
+  assert.deepEqual(await send('Una dedicatoria conjunta'),p);
+  await assert.rejects(send('Texto modificado'),/publication_locked/);
+  await assert.rejects(propose(r,undefined,'Recuerdo'),/publication_locked/);
+  assert.equal(await call('publication_get',[p.id]),null);
+  assert.equal((await call('publication_status',[r.id,secrets[1],1])).story,p.story);
+  await approve(r.id,secrets[0],p);
+  assert.equal((await approve(r.id,secrets[1],p)).state,'published');
+  assert.equal((await call('publication_get',[p.id])).story,p.story);
+  await call('publication_withdraw',[r.id,secrets[1],p.id]);
+  assert.equal(await call('publication_get',[p.id]),null);
+});
+
+test('weekly exhibitions count idempotent authenticated votes, forbid own votes and exclude withdrawn work',async()=>{
+  const {room:r,inviteCode}=await call('create_room',['Host','painting',2],'host');
+  await call('paint_enable',[r.id,null],'host');
+  await call('guest_join',[null,inviteCode,secrets[1],'Otro artista']);
+  await call('paint_submit',[r.id,null,1,painting],'host');
+  await call('paint_submit',[r.id,secrets[1],1,painting]);
+  const p=await call('publication_propose_story',[r.id,null,1,'Exposición',painting,thumbnail,''],'host');
+  assert.equal(await call('publication_vote_status',[p.id]),null);
+  await assert.rejects(call('publication_vote',[p.id,true],'stranger'),/publication_inaccessible/);
+  await call('publication_consent',[r.id,null,p.id,p.digest],'host');
+  await approve(r.id,secrets[1],p);
+  const anon=await call('publication_vote_status',[p.id]);
+  assert.deepEqual(anon,{week:anon.week,votes:0,voted:false,canVote:false,signedIn:false});
+  await assert.rejects(call('publication_vote',[p.id,true]),/permission denied/);
+  await assert.rejects(call('publication_vote',[p.id,true],'host'),/vote_own_artwork/);
+  assert.equal((await call('publication_vote_status',[p.id],'host')).canVote,false);
+  const repeated=await Promise.all(Array.from({length:3},()=>call('publication_vote',[p.id,true],'stranger')));
+  assert.ok(repeated.every(x=>x.votes===1&&x.voted&&x.canVote));
+  assert.equal((await call('publication_vote',[p.id,true],'guest')).votes,2);
+  assert.equal((await call('publication_vote_status',[p.id])).voted,false);
+  const list=await call('publication_exhibition',[false]);assert.equal(list.items[0].id,p.id);assert.equal(list.items[0].votes,2);assert.equal('artifact' in list.items[0],false);
+  assert.equal((await call('publication_exhibition',[true])).items.length,0);
+  // An older week's vote remains immutable; current unvote does not remove it.
+  await db.query("insert into shadowverse_private.publication_votes values($1,'stranger',(select shadowverse_private.exhibition_week())-7)",[p.id]);
+  assert.equal((await call('publication_exhibition',[true])).items[0].votes,1);
+  assert.equal((await call('publication_vote',[p.id,false],'stranger')).votes,1);
+  assert.equal((await call('publication_vote',[p.id,false],'stranger')).votes,1);
+  assert.equal((await call('publication_exhibition',[true])).items[0].votes,1);
+  for(const role of ['anon','authenticated'])await assert.rejects(db.transaction(async tx=>{await tx.exec('set local role '+role);await tx.query('select * from shadowverse_private.publication_votes');}),/permission denied/);
+  await call('publication_withdraw',[r.id,secrets[1],p.id]);
+  assert.equal(await call('publication_vote_status',[p.id]),null);
+  assert.equal((await call('publication_exhibition',[false])).items.some(a=>a.id===p.id),false);
+  assert.equal((await call('publication_exhibition',[true])).items.some(a=>a.id===p.id),false);
+  await assert.rejects(call('publication_vote',[p.id,true],'stranger'),/publication_inaccessible/);
+});
