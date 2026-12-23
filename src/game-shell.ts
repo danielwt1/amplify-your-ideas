@@ -118,7 +118,8 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
     if(next.page==='join'){
       joinInput.value=next.code??'';
       showJoinStatus(next.invalidInvite?'La invitación no tiene un código válido. Puedes pegar otra.':online?'':next.code?'Invitación reconocida. La sala no se puede verificar hasta conectar el servicio online.':'El servicio de salas todavía no está conectado.',Boolean(next.invalidInvite));
-      if (next.code && online) void online.join(next.code, joinStatus);
+      // Prefill invitations, but let the player confirm before joining a room that may start immediately.
+      if (next.code && online) showJoinStatus('Invitación lista. Confirma para ocupar tu plaza.', false);
     }
     // Focus follows screen changes without causing page scroll.
     const current=shell.querySelector<HTMLElement>('.game-page:not([hidden])');

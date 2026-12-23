@@ -20,3 +20,14 @@ test('connection failure distinguishes offline, inaccessible and transient failu
   assert.match(lobbyConnectionMessage('offline', true), /Sin conexión/);
   assert.match(lobbyConnectionMessage('connecting', false), /Recuperando plaza/);
 });
+
+test('footer never claims a room connection outside a verified active room', async () => {
+  const {lobbyFooterLabel, lobbyStartPolicy} = await import('../src/rooms/lobby-feedback.ts');
+  for (const state of ['connecting','connected','retrying','offline','unavailable']) {
+    assert.equal(lobbyFooterLabel(false,state),'Taller local disponible');
+    if (state !== 'connected') assert.notEqual(lobbyFooterLabel(true,state),'Sala online conectada');
+  }
+  assert.equal(lobbyFooterLabel(true,'connected'),'Sala online conectada');
+  assert.match(lobbyStartPolicy,/automáticamente/);
+  assert.match(lobbyStartPolicy,/al menos dos/);
+});

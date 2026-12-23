@@ -736,3 +736,8 @@ summary:hover { color: var(--text); }
 @media(max-width:420px){
   .paint-history :is(#paint-clear-all,#undo,#redo){white-space:normal;font-size:12px;padding-inline:2px;min-width:0}
 }
+
+/* Keep the menu and saved art accessible even when a 3D context is unavailable. */
+[data-render-failed="true"] > :not(.render-recovery) { display: none !important; }
+.render-recovery { display: grid; gap: 12px; justify-items: start; max-width: 560px; margin: 24px auto; padding: 16px; color: var(--text, #f3f4f5); background: var(--surface, #2c2f33); border-left: 3px solid var(--player-d, #f6d775); }
+.render-recovery p { margin: 0; }

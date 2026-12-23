@@ -1,3 +1,4 @@
+import { mountRenderRecovery, rendererUnavailable } from '../render-recovery.ts';
 import type { createRelief } from '../relief.ts';
 import type { LobbyRoom, PaintContribution } from './amplify-lobby.ts';
 
@@ -84,19 +85,25 @@ export function mountPaintingRound(resultForRoom: () => Promise<PaintContributio
     } catch { reliefStatus.textContent = 'No se pudo generar este relieve.'; }
   }
 
-  reliefToggle.onclick = async () => {
+  const recovery = mountRenderRecovery(relief, () => void openRelief(), rendererUnavailable);
+  reliefToggle.onclick = () => {
     relief.hidden = !relief.hidden;
     reliefToggle.setAttribute('aria-expanded', String(!relief.hidden));
     reliefToggle.textContent = relief.hidden ? 'Ver relieve 3D' : 'Ocultar relieve 3D';
-    if (relief.hidden) return;
+    if (!relief.hidden) void openRelief();
+  };
+  async function openRelief() {
+    if (relief.hidden || reliefToggle.disabled) return;
+    recovery.setFailed(false);
     reliefToggle.disabled = true;
+    relief.inert = true;
     try {
       reliefViewer ??= (await import('../relief.ts')).createRelief(get('relief-viewer'));
       updateRelief(true);
       if (!relief.hidden) relief.scrollIntoView({block: 'nearest'});
-    } catch { reliefStatus.textContent = 'No se pudo abrir el relieve 3D. Comprueba que el navegador tenga WebGL.'; }
-    finally { reliefToggle.disabled = false; }
-  };
+    } catch { recovery.setFailed(true); }
+    finally { reliefToggle.disabled = false; relief.inert = false; }
+  }
   reliefProfile.onchange = reliefDepth.onchange = reliefSmooth.onchange = () => updateRelief();
   get('relief-frame').onclick = () => reliefViewer?.frame();
   get('relief-front').onclick = () => reliefViewer?.frame('front');
