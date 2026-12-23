@@ -1,3 +1,4 @@
+import {presentations,presentationLabels,type Presentation} from './presentation.ts';
 import type { LobbyRoom,Rpc } from '../rooms/amplify-lobby.ts';
 import { type PublicationDraftArtifact,encodeArtifact,pngUrl } from './artifacts.ts';
 import { publicationClient,type Publication } from './publication-client.ts';
@@ -13,14 +14,16 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
   const input=document.createElement('input');input.maxLength=80;input.placeholder='Nombre de la obra';title.append(input);
   const storyLabel=document.createElement('label');storyLabel.textContent='Historia o dedicatoria (opcional)';
   const story=document.createElement('input');story.maxLength=500;story.placeholder='¿Qué significa esta obra para ustedes?';storyLabel.append(story);
+  const presentationLabel=document.createElement('label');presentationLabel.textContent='Presentación pública';
+  const presentation=document.createElement('select');for(const value of presentations){const option=document.createElement('option');option.value=value;option.textContent=presentationLabels[value];presentation.append(option);}presentationLabel.append(presentation);
   const button=(label:string)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.className='game-room-secondary';return b;};
   const propose=button('Proponer obra'),refresh=button('Actualizar estado'),consent=button('Dar mi consentimiento'),withdraw=button('Retirar propuesta u obra');
   const link=document.createElement('a');link.textContent='Ver obra pública';link.hidden=true;
-  panel.append(heading,message,preview,title,storyLabel,propose,refresh,consent,withdraw,link);
+  panel.append(heading,message,preview,title,storyLabel,presentationLabel,propose,refresh,consent,withdraw,link);
   let current:LobbyRoom|undefined,draft:PublicationDraftArtifact|undefined,proposal:Publication|null|undefined,scope='',generation=0,busy=false,seen='',dispose=()=>{};
   const identity=()=>({roomId:current?.id,secret:secret()});
   function draw(){
-    const p=proposal;title.hidden=storyLabel.hidden=propose.hidden=Boolean(p)||!current?.isHost||!draft||p===undefined;
+    const p=proposal;title.hidden=storyLabel.hidden=presentationLabel.hidden=propose.hidden=Boolean(p)||!current?.isHost||!draft||p===undefined;
     consent.hidden=!p||p.state!=='pending'||p.myApproval;consent.disabled=busy||!p||seen!==p.digest;
     withdraw.hidden=!p||p.state==='withdrawn';withdraw.disabled=busy;
     link.hidden=p?.state!=='published';if(p)link.href='#obra/'+p.id;
@@ -38,7 +41,8 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
     const thumbLabel=document.createElement('p');thumbLabel.textContent='Miniatura pública';
     const credits=document.createElement('p');credits.textContent='Autores públicos: '+p.authors.map(a=>a.name).join(' · ');
     const dedication=document.createElement('p');dedication.className='museum-story';dedication.textContent=p.story??'';dedication.hidden=!p.story;
-    preview.replaceChildren(holder,thumbLabel,thumb,credits,dedication);
+    const layout=document.createElement('p');layout.textContent='Presentación: '+presentationLabels[p.presentation??'studio'];
+    preview.replaceChildren(holder,thumbLabel,thumb,credits,dedication,layout);
     try{thumb.src=pngUrl(p.thumbnail,128);await thumb.decode();if(thumb.naturalWidth!==128||thumb.naturalHeight!==128)throw Error('Miniatura inválida');const cleanup=await previewArtwork(holder,p);if(t!==generation||proposal?.digest!==p.digest){cleanup();return;}dispose=cleanup;seen=p.digest;draw();}
     catch{if(t===generation){seen='';message.textContent='No se pudo verificar la obra; no puedes aprobarla.';}}
   }
@@ -49,7 +53,7 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
     finally{if(t===generation){busy=false;const last=message.textContent;draw();message.textContent=last;}}
   }
   refresh.onclick=()=>void action(()=>api.status(identity(),current!.round));
-  propose.onclick=()=>{if(!draft||!input.value.trim())return;void action(()=>api.propose(identity(),current!.round,input.value.trim(),encodeArtifact(draft!),story.value.trim()));};
+  propose.onclick=()=>{if(!draft||!input.value.trim())return;void action(()=>api.propose(identity(),current!.round,input.value.trim(),encodeArtifact(draft!,presentation.value as Presentation),story.value.trim(),presentation.value as Presentation));};
   consent.onclick=()=>{if(proposal&&seen===proposal.digest&&confirm('¿Aceptas publicar esta obra, su historia y los nombres de sus autores?'))void action(()=>api.consent(identity(),proposal!));};
   withdraw.onclick=()=>{if(proposal&&confirm('Retirar oculta definitivamente esta propuesta u obra del museo. ¿Continuar?'))void action(()=>api.withdraw(identity(),proposal!));};
   window.addEventListener('hashchange',()=>{if(location.hash!=='#sala'){generation++;scope='';busy=false;dispose();panel.hidden=true;preview.replaceChildren();seen='';proposal=undefined;current=undefined;draft=undefined;}});
@@ -58,7 +62,7 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
     const key=room.id+':'+room.round+':'+room.phase;
     current=room;draft=artifact;
     if(key!==scope){
-      generation++;scope=key;busy=false;seen='';proposal=undefined;dispose();preview.hidden=true;input.value='';story.value='';
+      generation++;scope=key;busy=false;seen='';proposal=undefined;dispose();preview.hidden=true;input.value='';story.value='';presentation.value='studio';
       panel.hidden=room.phase!=='revealed';if(panel.hidden)return;
       document.getElementById(room.mode==='painting'?'game-online-paint':'game-online-sculpt')?.append(panel);
       message.textContent='Consultando propuesta…';draw();void action(()=>api.status(identity(),room.round));

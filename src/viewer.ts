@@ -443,7 +443,11 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     return intersection && Math.abs(intersection.x) <= 15 && Math.abs(intersection.z) <= 15 ? intersection : undefined;
   }
 
+  // Opt-in browser benchmark; no telemetry or performance entries in normal use.
+  const benchmark=new URLSearchParams(location.search).get('benchmark')==='1';
+  let firstBrushInput:number|undefined;
   function replaceBrushGeometry(piece: Piece, restorePreview = false) {
+    const started=benchmark?performance.now():0;
     const mesh = meshes.get(piece.id);
     if (!mesh) return;
     const preview = restorePreview ? view.editPreview : undefined;
@@ -460,6 +464,11 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       mesh.material.needsUpdate = true;
     }
     render();
+    if(benchmark){
+      const end=performance.now();
+      performance.measure('shadowverse.remesh',{start:started,end});
+      if(firstBrushInput!==undefined){performance.measure('shadowverse.brush-to-render',{start:firstBrushInput,end});firstBrushInput=undefined;}
+    }
   }
   function scheduleGeometry(piece: Piece, restorePreview = false) {
     if (restorePreview && updateFrame) { cancelAnimationFrame(updateFrame); updateFrame = 0; }
@@ -654,6 +663,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       const normal = localNormal(intersection).toArray();
       samples=active.trail.push({point,normal,pressure:active.pressure},settle);
     }
+    const inputStarted=benchmark?performance.now():0;
     let changed=false;
     try {
       for (const sample of samples) {
@@ -675,6 +685,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       view.onError?.(error instanceof Error ? error.message : 'No se pudo moldear la pieza.');
     }
     if (changed) {
+      if(benchmark)firstBrushInput??=inputStarted;
       active.changed = true;
       scheduleGeometry(active.piece);
     }

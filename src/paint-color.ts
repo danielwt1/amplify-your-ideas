@@ -8,8 +8,9 @@ return [h,d?d/(1-Math.abs(2*l-1))*100:0,l*100];}
 export function hexFromHsl([h,s,l]:number[]){if(![h,s,l].every(Number.isFinite)||h<0||h>360||s<0||s>100||l<0||l>100)throw Error('HSL inválido');
 const a=s/100*Math.min(l/100,1-l/100);return hexOf([0,8,4].map(n=>{const k=(n+h/30)%12;return 255*(l/100-a*Math.max(-1,Math.min(k-3,9-k,1)));}));}
 export type Symmetry='none'|'horizontal'|'vertical'|'both'|'radial';
-export function mirrored<T extends {x:number;y:number}>(p:T,mode:Symmetry,size=512):T[]{
+export function mirrored<T extends {x:number;y:number;tiltX?:number;tiltY?:number}>(p:T,mode:Symmetry,size=512):T[]{
  const x=p.x-size/2,y=p.y-size/2;
- const offsets=mode==='horizontal'?[[x,y],[-x,y]]:mode==='vertical'?[[x,y],[x,-y]]:mode==='both'?[[x,y],[-x,y],[x,-y],[-x,-y]]:mode==='radial'?[[x,y],[-y,x],[-x,-y],[y,-x]]:[[x,y]];
- return offsets.filter(([x,y],i)=>offsets.findIndex(([a,b])=>Math.abs(a-x)<1e-6&&Math.abs(b-y)<1e-6)===i).map(([x,y])=>({...p,x:x+size/2,y:y+size/2}));
+ const transforms=mode==='horizontal'?[[1,0,0,1],[-1,0,0,1]]:mode==='vertical'?[[1,0,0,1],[1,0,0,-1]]:mode==='both'?[[1,0,0,1],[-1,0,0,1],[1,0,0,-1],[-1,0,0,-1]]:mode==='radial'?[[1,0,0,1],[0,-1,1,0],[-1,0,0,-1],[0,1,-1,0]]:[[1,0,0,1]];
+ const offsets=transforms.map(([a,b,c,d])=>({x:a*x+b*y,y:c*x+d*y,...(p.tiltX!==undefined&&p.tiltY!==undefined?{tiltX:a*p.tiltX+b*p.tiltY,tiltY:c*p.tiltX+d*p.tiltY}:{})}));
+ return offsets.filter((q,i)=>offsets.findIndex(r=>Math.abs(r.x-q.x)<1e-6&&Math.abs(r.y-q.y)<1e-6)===i).map(q=>({...p,...q,x:q.x+size/2,y:q.y+size/2}));
 }

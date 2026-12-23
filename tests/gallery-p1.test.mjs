@@ -7,9 +7,9 @@ const art={id,title:'Obra',mode:'painting',thumbnail:'x',publishedAt:'2026-12-22
 const status={week:'2026-12-21',votes:2,voted:true,canVote:true,signedIn:true};
 test('client sends story, vote intent and weekly selection and validates projections',async()=>{
   const calls=[];
-  const api=publicationClient(async(name,args)=>{calls.push({name,args});return {error:null,data:name.endsWith('propose_story')?{...art,round:1,digest:'a'.repeat(64),state:'pending',approved:0,required:2,myApproval:false}:name.endsWith('exhibition')?{week:status.week,items:[{...art,votes:2}]}:status};});
-  assert.equal((await api.propose({roomId:id},1,'Obra',{artifact:'abc',thumbnail:'x'},'Recuerdo')).story,'Recuerdo');
-  assert.equal(calls[0].args.p_story,'Recuerdo');
+  const api=publicationClient(async(name,args)=>{calls.push({name,args});return {error:null,data:name.endsWith('propose_presentation')?{...art,presentation:args.p_presentation,round:1,digest:'a'.repeat(64),state:'pending',approved:0,required:2,myApproval:false}:name.endsWith('exhibition')?{week:status.week,items:[{...art,votes:2}]}:status};});
+  assert.equal((await api.propose({roomId:id},1,'Obra',{artifact:'abc',thumbnail:'x'},'Recuerdo','dramatic')).story,'Recuerdo');
+  assert.equal(calls[0].args.p_story,'Recuerdo');assert.equal(calls[0].args.p_presentation,'dramatic');
   assert.deepEqual(await api.vote(id,false),status);assert.equal(calls[1].args.p_vote,false);
   assert.equal((await api.exhibition(true)).items[0].votes,2);assert.equal(calls[2].args.p_previous,true);
   for(const bad of [{...status,votes:-1},{...status,week:'mal'},{...status,signedIn:'yes'}]){

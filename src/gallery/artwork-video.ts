@@ -1,3 +1,4 @@
+import {presentationStyle} from './presentation.ts';
 import type {Artwork} from './publication-client.ts';
 import {decodeSurface,pngUrl} from './artifacts.ts';
 
@@ -10,11 +11,12 @@ const cancelled=()=>new DOMException('Video cancelado.','AbortError');
 type Scene={draw:(progress:number)=>void;dispose:()=>void};
 
 async function sceneFor(artwork:Artwork,ctx:CanvasRenderingContext2D):Promise<Scene>{
+  const style=presentationStyle(artwork.presentation);
   if(!artwork.artifact)throw Error('La obra no contiene un artefacto.');
   if(artwork.mode==='painting'){
     const img=new Image();img.src=pngUrl(artwork.artifact,512);await img.decode();
     if(img.naturalWidth!==512||img.naturalHeight!==512)throw Error('Imagen inválida.');
-    return {draw(p){const size=508+32*Math.sin(Math.PI*p);ctx.fillStyle='#202a2a';ctx.fillRect(0,0,720,720);ctx.drawImage(img,(720-size)/2,(630-size)/2,size,size);},dispose(){}};
+    return {draw(p){const size=508+32*Math.sin(Math.PI*p);ctx.fillStyle=style.background;ctx.fillRect(0,0,720,720);ctx.drawImage(img,(720-size)/2,(630-size)/2,size,size);},dispose(){}};
   }
   const surface=decodeSurface(artwork.artifact),THREE=await import('three');
   // Draw the exact validated surface, not an approximation or the thumbnail.
@@ -23,10 +25,10 @@ async function sceneFor(artwork:Artwork,ctx:CanvasRenderingContext2D):Promise<Sc
   try{
     renderer.setSize(720,630,false);renderer.setPixelRatio(1);
     geo.setAttribute('position',new THREE.Float32BufferAttribute(surface.positions,3));geo.setIndex(surface.indices);geo.computeVertexNormals();geo.computeBoundingSphere();
-    material=new THREE.MeshStandardMaterial({color:0xd3b088,roughness:.65});
-    const mesh=new THREE.Mesh(geo,material),scene=new THREE.Scene();scene.background=new THREE.Color('#202a2a');scene.add(mesh);
+    material=new THREE.MeshStandardMaterial({color:style.material,roughness:.65});
+    const mesh=new THREE.Mesh(geo,material),scene=new THREE.Scene();scene.background=new THREE.Color(style.background);scene.add(mesh);
     const radius=geo.boundingSphere!.radius;mesh.position.copy(geo.boundingSphere!.center).multiplyScalar(-1);
-    scene.add(new THREE.HemisphereLight(0xffeee0,0x606978,2.5));const light=new THREE.DirectionalLight(0xffe9d4,3);light.position.set(2,3,4);scene.add(light);
+    scene.add(new THREE.HemisphereLight(0xffeee0,0x606978,style.ambient));const light=new THREE.DirectionalLight(0xffe9d4,style.key);light.position.set(style.direction[0],style.direction[1],style.direction[2]);scene.add(light);
     const camera=new THREE.PerspectiveCamera(36,720/630,Math.max(radius*.001,.000001),radius*100);
     return {draw(p){const angle=.65+2*Math.PI*p;camera.position.set(Math.sin(angle)*radius*3.8,radius*1.4,Math.cos(angle)*radius*3.8);camera.lookAt(0,0,0);renderer.render(scene,camera);ctx.drawImage(renderer.domElement,0,0);},
       dispose(){geo.dispose();material?.dispose();renderer.dispose();renderer.forceContextLoss();}};

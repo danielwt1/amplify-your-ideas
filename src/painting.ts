@@ -1,3 +1,4 @@
+import {penTilt,interpolateTilt,tiltFootprint,type PenTilt} from './paint-tilt.ts';
 import { blendPigment, diffusePaint } from './paint-pigment.ts';
 import { mirrored,type Symmetry } from './paint-color.ts';
 import { MASK_SIZE, type Mask } from './geometry.ts';
@@ -5,7 +6,7 @@ import { colorAt, fillRegion } from './paint-fill.ts';
 import { decodeBlock, encodeBlock, placementMatrix, rasterizeWarp, validRegionEdit, type Rect, type RegionEdit } from './paint-region.ts';
 import { LayerHistory, layerLimit, moveLayer, newLayer, replaceCurveNodes, mergeLayerPlan, sameVisiblePixels, type LayerHistoryArchive, type PaintLayer, type PaintLayers } from './paint-layers.ts';
 
-type Point = Readonly<{ x: number; y: number; pressure?: number }>;
+type Point = Readonly<{ x: number; y: number; pressure?: number }> & PenTilt;
 export type BrushStyle = "round" | "soft" | "pencil" | "marker" | "watercolor" | "oil" | "charcoal" | "airbrush" | "pastel" | "ink";
 const shapeTools = ['line', 'rectangle', 'ellipse', 'triangle', 'gradient'] as const;
 export type PaintTool = 'brush' | 'eraser' | 'pen' | 'clone' | 'smudge' | 'blend' | 'fill' | 'sample' | 'pan' | 'select' | (typeof shapeTools)[number];
@@ -118,7 +119,7 @@ export class Painting {
         this.diffuseSegment(stroke,stroke.points.at(-1)!,this.toCanvas(event),true);
       } else if (ink && stroke.points.length > 1) {
         const last = stroke.points[stroke.points.length - 1];
-        const end = { ...this.toCanvas(event), pressure: last.pressure };
+        const end = { ...this.toCanvas(event), pressure: last.pressure,tiltX:last.tiltX,tiltY:last.tiltY };
         if (Math.hypot(end.x-last.x,end.y-last.y) > .5) {
           this.inkSegment(ink,stroke,last,end);
           stroke.points.push(end);
@@ -542,7 +543,7 @@ export class Painting {
   private toCanvas(event: PointerEvent, from?: Point, tool?: Brush['tool']): Point {
     const box = this.canvas.getBoundingClientRect();
     const point = { x: (event.clientX - box.left) * CANVAS_SIZE / box.width,
-      y: (event.clientY - box.top) * CANVAS_SIZE / box.height, ...(event.pointerType === 'pen' && event.pressure > 0 ? { pressure: event.pressure } : {}) };
+      y: (event.clientY - box.top) * CANVAS_SIZE / box.height, ...(event.pointerType === 'pen' && event.pressure > 0 ? { pressure: event.pressure } : {}), ...penTilt(event) };
     if (!from) return point;
     const dx = point.x - from.x, dy = point.y - from.y;
     if (tool === 'line') {
@@ -570,6 +571,11 @@ export class Painting {
     const radius = Math.max(.5, brush.width * pressure / 2 * (style === 'pencil' ? .3 : 1));
     ctx.save();
     ctx.translate(point.x, point.y);
+    const tilt=tiltFootprint(point);
+    if(tilt.amount&&['pencil','charcoal','pastel','ink','marker'].includes(style)){
+      ctx.rotate(tilt.angle);ctx.scale(tilt.stretch,tilt.compression);
+      if(style==='pencil')ctx.scale(1.25,1.25);
+    }
     ctx.globalAlpha=brush.flow??1;
     const texture=brush.texture??.5;
     if(style==='charcoal'||style==='pastel'||style==='oil'){
@@ -613,7 +619,7 @@ export class Painting {
     for (let i = 1; i <= count; i++) {
       const t = i / count;
       this.stamp(ctx, brush, { x: from.x + (to.x-from.x)*t, y: from.y + (to.y-from.y)*t,
-        pressure: (from.pressure ?? 1) * (1-t) + (to.pressure ?? 1) * t });
+        pressure: (from.pressure ?? 1) * (1-t) + (to.pressure ?? 1) * t,...interpolateTilt(from,to,t) });
     }
   }
 
