@@ -1,3 +1,4 @@
+import {validPaintResolution,type PaintResolution} from './paint-resolution.ts';
 import type { Symmetry } from './paint-color.ts';
 import type { BrushStyle, PaintOperation, Stroke } from './painting.ts';
 
@@ -18,7 +19,8 @@ function validPreferences(value: unknown): value is PaintPreferences {
     inRange(p.width,1,100) && isColor(p.color) && Array.isArray(p.recent) && p.recent.length <= 8 && p.recent.every(isColor);
 }
 export type PaintingDraft = {
-  version: 1;
+  version: 1 | 2;
+  resolution?:PaintResolution;
   canvases: [PaintOperation[], PaintOperation[]];
   mixed: boolean;
   smooth: boolean;
@@ -49,6 +51,8 @@ function validStroke(value: unknown): value is Stroke {
 }
 
 function validOperation(value: unknown): value is PaintOperation { return validStroke(value)||validRegionEdit(value); }
+const nativeBlock=(op:PaintOperation)=>op.tool==='region'&&op.pixels!==undefined&&op.pixels.width!==op.source.width;
+const nativeLayer=(project:PaintLayers)=>project.layers.some(layer=>layer.strokes.some(nativeBlock));
 
 function validLayerProject(value: unknown): value is PaintLayers {
   if (!value || typeof value !== 'object') return false;
@@ -80,8 +84,8 @@ function validHistory(value:unknown): value is LayerHistoryArchive {
 export function decodePaintingDraft(raw: string): PaintingDraft {
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== 'object') throw new Error('Borrador de pintura inválido.');
-  const { version, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects, histories,balance,blend,reliefDepth,reliefProfile,reliefSmooth,retouch,retouchHistory } = value as Record<string, unknown>;
-  if ((reliefProfile!==undefined&&!["dark","light","flat"].includes(String(reliefProfile)))||(reliefSmooth!==undefined&&typeof reliefSmooth!=="boolean")||(balance!==undefined&&!inRange(balance,.1,.9))||(blend!==undefined&&!['average','multiply','screen'].includes(String(blend)))||(reliefDepth!==undefined&&!inRange(reliefDepth,.25,2))||version !== 1 || typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
+  const { version, resolution, canvases, mixed, smooth, fusionMode, provenance, preferences, layerProjects, histories,balance,blend,reliefDepth,reliefProfile,reliefSmooth,retouch,retouchHistory } = value as Record<string, unknown>;
+  if ((reliefProfile!==undefined&&!["dark","light","flat"].includes(String(reliefProfile)))||(reliefSmooth!==undefined&&typeof reliefSmooth!=="boolean")||(balance!==undefined&&!inRange(balance,.1,.9))||(blend!==undefined&&!['average','multiply','screen'].includes(String(blend)))||(reliefDepth!==undefined&&!inRange(reliefDepth,.25,2))||(version!==1&&version!==2)||(version===2&&!validPaintResolution(resolution))||(version===1&&resolution!==undefined)|| typeof mixed !== 'boolean' || typeof smooth !== 'boolean' ||
     (provenance !== undefined && typeof provenance !== 'boolean') ||
     (fusionMode !== undefined && fusionMode !== 'creative' && fusionMode !== 'original') ||
     (preferences !== undefined && !validPreferences(preferences)) ||
@@ -92,14 +96,16 @@ export function decodePaintingDraft(raw: string): PaintingDraft {
     !canvases.every(canvas => Array.isArray(canvas) && canvas.every(validOperation))) {
     throw new Error('Borrador de pintura inválido.');
   }
-  return { version,...(reliefProfile?{reliefProfile:reliefProfile as PaintingDraft["reliefProfile"]}:{}),...(typeof reliefSmooth==="boolean"?{reliefSmooth}:{}),...(retouch?{retouch:retouch as PaintLayers}:{}),...(retouchHistory?{retouchHistory:retouchHistory as LayerHistoryArchive}:{}), ...(typeof balance==="number"?{balance}:{}), ...(blend?{blend:blend as PaintingDraft["blend"]}:{}), ...(typeof reliefDepth==="number"?{reliefDepth}:{}), canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
+  return { version,...(validPaintResolution(resolution)?{resolution}:{}),...(reliefProfile?{reliefProfile:reliefProfile as PaintingDraft["reliefProfile"]}:{}),...(typeof reliefSmooth==="boolean"?{reliefSmooth}:{}),...(retouch?{retouch:retouch as PaintLayers}:{}),...(retouchHistory?{retouchHistory:retouchHistory as LayerHistoryArchive}:{}), ...(typeof balance==="number"?{balance}:{}), ...(blend?{blend:blend as PaintingDraft["blend"]}:{}), ...(typeof reliefDepth==="number"?{reliefDepth}:{}), canvases: canvases as PaintingDraft['canvases'], mixed, smooth, ...(histories ? {histories: histories as PaintingDraft['histories']} : {}), ...(layerProjects ? {layerProjects: layerProjects as PaintingDraft['layerProjects']} : {}), ...(preferences ? {preferences: preferences as PaintPreferences} : {}), ...(fusionMode ? {fusionMode} : {}), ...(typeof provenance === "boolean" ? {provenance} : {}) };
 }
 
 /** A round has a single editable project. Older round drafts stored only strokes. */
 export function decodeOnlinePaintingDraft(raw: string): { layers?: PaintLayers; history?: LayerHistoryArchive; strokes?: PaintOperation[] } {
   const value: unknown = JSON.parse(raw);
   if (value && typeof value === 'object' && 'layers' in value && validLayerProject(value.layers)) {
+    if(nativeLayer(value.layers)||('history' in value&&validHistory(value.history)&&value.history.operations.some(nativeBlock)))throw Error('Resolución online no admitida.');
     return { layers: value.layers, ...('history' in value && validHistory(value.history) ? { history: value.history } : {}) };
   }
-  return { strokes: decodePaintingDraft(raw).canvases[0] };
+  const draft=decodePaintingDraft(raw);if(draft.version!==1||draft.canvases[0].some(nativeBlock))throw Error('Resolución online no admitida.');
+  return { strokes: draft.canvases[0] };
 }

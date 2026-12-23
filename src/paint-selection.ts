@@ -19,7 +19,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
     try{return decodeStamps(localStorage.getItem(stampKey(index))??'[]');}catch{return [];}
   });
   const chosen:string[]=palettes.map(p=>p[0]?.id??'');
-  let warpMode=false,stampMode=false,drawFrame=0;
+  let warpMode=false,stampMode=false,drawFrame=0,previousLocal=true;
   let stampHover:{author:number;x:number;y:number}|undefined;
   let stampPreview:{id:string;canvas:HTMLCanvasElement}|undefined;
   const selectedStamp=()=>palettes[active()].find(v=>v.id===chosen[active()]);
@@ -82,6 +82,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
   function sync() {
     panel.hidden=!isSelecting();
     const editable=paintings[active()].editable;
+    if(previousLocal!==local()){clipboard[0]=clipboard[1]=undefined;previousLocal=local();}
     if(!local()){warpMode=stampMode=false;}
     const palette=local()?palettes[active()]:[];
     // Avoid rebuilding a native dropdown when dragging a selection handle.
@@ -226,7 +227,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
     if(source.width<1||source.height<1)return;
     const painting=paintings[author];
     let image=painting.readRegion(source);
-    if(mask){const c=document.createElement('canvas');c.width=source.width;c.height=source.height;const ctx=c.getContext('2d')!;ctx.putImageData(image,0,0);ctx.globalCompositeOperation='destination-in';ctx.beginPath();ctx.moveTo(mask[0].x,mask[0].y);for(const p of mask.slice(1))ctx.lineTo(p.x,p.y);ctx.closePath();ctx.fill();image=ctx.getImageData(0,0,c.width,c.height);}
+    if(mask){const c=document.createElement('canvas');c.width=image.width;c.height=image.height;const ctx=c.getContext('2d')!;ctx.putImageData(image,0,0);ctx.globalCompositeOperation='destination-in';ctx.scale(image.width/source.width,image.height/source.height);ctx.beginPath();ctx.moveTo(mask[0].x,mask[0].y);for(const p of mask.slice(1))ctx.lineTo(p.x,p.y);ctx.closePath();ctx.fill();image=ctx.getImageData(0,0,c.width,c.height);}
     if(image.data.some((v,i)=>i%4===3&&v!==0))return {author,layer:painting.exportLayers().active,source,placement:originalPlacement(source),image,...(mask?{mask}:{})};
   }
   function apply() {
@@ -267,7 +268,7 @@ export function mountPaintSelection(paintings:Painting[],active:()=>number,isSel
     if(!p.editable||!clip)return;
     const source=clip.source,original=originalPlacement(source);
     selection={author,layer:p.exportLayers().active,source,placement:fitPlacement(source,{...original,x:original.x+16,y:original.y+16}),
-      image:new ImageData(new Uint8ClampedArray(decodeBlock(clip.block)),source.width,source.height),paste:clip.block};
+      image:new ImageData(new Uint8ClampedArray(decodeBlock(clip.block)),clip.block.width,clip.block.height),paste:clip.block};
     sync();
   }
   button('paint-region-copy').onclick=copy;button('paint-region-paste').onclick=paste;

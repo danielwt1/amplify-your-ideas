@@ -14,11 +14,17 @@ type PaintControls = Omit<Brush, 'tool'> & { tool: PaintTool };
 export type Stroke = Brush & { points: Point[] };
 export type PaintOperation = Stroke | RegionEdit;
 
-const CANVAS_SIZE = 512;
+import {logicalPaintSize as CANVAS_SIZE,rasterScale,rasterCacheLimit,type PaintResolution} from './paint-resolution.ts';
 
 export class Painting {
   readonly canvas: HTMLCanvasElement;
   private context: CanvasRenderingContext2D;
+  private resolution:PaintResolution=512;
+  get nativeResolution(){return this.resolution;}
+  private get density(){return rasterScale(this.resolution);}
+  private scaledContext(canvas:HTMLCanvasElement){const ctx=canvas.getContext('2d',{willReadFrequently:true})!;ctx.setTransform(this.density,0,0,this.density,0,0);return ctx;}
+  private rasterImage(ctx=this.context){return ctx.getImageData(0,0,this.resolution,this.resolution);}
+  private drawFull(ctx:CanvasRenderingContext2D,canvas:HTMLCanvasElement){ctx.drawImage(canvas,0,0,CANVAS_SIZE,CANVAS_SIZE);}
   private readonly display: CanvasRenderingContext2D;
   private readonly frames = new Map<string, HTMLCanvasElement>();
   private history: LayerHistory;
@@ -37,7 +43,7 @@ export class Painting {
     this.display = context;
     const layer = newLayer('Capa 1');
     this.history = new LayerHistory({active:layer.id,layers:[layer]});
-    this.context = this.frame(layer.id).getContext('2d', {willReadFrequently:true})!;
+    this.context = this.scaledContext(this.frame(layer.id));
     this.compositeLayers();
     this.inkCanvas.width = this.inkCanvas.height = CANVAS_SIZE;
 
@@ -64,7 +70,7 @@ export class Painting {
         return;
       }
       canvas.setPointerCapture(event.pointerId);
-      const before = this.context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      const before = this.rasterImage();
       const ink = !this.isShape(stroke) && !this.isPigment(stroke) && stroke.tool!=='clone' && stroke.style ? this.prepareInk() : undefined;
       this.active = { pointer: event.pointerId, stroke, before, ink };
       if(stroke.tool==='clone'){this.prepareClone(before);this.cloneMark(stroke,point,point);}
@@ -174,10 +180,10 @@ export class Painting {
     const cache=checkpoint?this.checkpoints:this.recent;
     if(cache.has(strokes))return;
     const copy=document.createElement('canvas');
-    copy.width=copy.height=CANVAS_SIZE;
+    copy.width=copy.height=this.resolution;
     copy.getContext('2d')!.drawImage(frame,0,0);
     cache.set(strokes,copy);
-    if(cache.size>(checkpoint?5:10))cache.delete(cache.keys().next().value!);
+    if(cache.size>rasterCacheLimit(this.resolution,checkpoint))cache.delete(cache.keys().next().value!);
   }
 
   private commit(stroke: PaintOperation): void {
@@ -195,12 +201,21 @@ export class Painting {
     this.restoreLayers({active:layer.id,layers:[layer]});
   }
 
-  restoreLayers(state: PaintLayers): void { this.recent.clear();this.checkpoints.clear();this.history=new LayerHistory(state); this.rebuild(); }
+  /** Changing density is explicit and resets raster caches, never the supplied editable model. */
+  restoreResolution(resolution:PaintResolution,rebuild=true){
+    if(this.resolution===resolution)return;
+    this.cancelStroke();this.resolution=resolution;
+    this.canvas.width=this.canvas.height=this.resolution;
+    this.inkCanvas.width=this.inkCanvas.height=this.resolution;
+    this.scaledContext(this.canvas);this.scaledContext(this.inkCanvas);
+    this.recent.clear();this.checkpoints.clear();if(rebuild)this.rebuild();
+  }
+  restoreLayers(state: PaintLayers,resolution=this.resolution): void { this.restoreResolution(resolution,false);this.recent.clear();this.checkpoints.clear();this.history=new LayerHistory(state); this.rebuild(); }
 
   selectLayer(id: string) {
     if (this.active || !this.state.layers.some(l=>l.id===id)) return;
     this.resetClone();this.history.replace({...this.state,active:id});
-    this.context=this.frame(id).getContext('2d',{willReadFrequently:true})!;
+    this.context=this.scaledContext(this.frame(id));
   }
 
   addLayer() {
@@ -221,23 +236,23 @@ export class Painting {
   mergeLayer(){ 
     const plan=this.mergePlan;if(!plan)return false;
     const layers=[...this.state.layers],group=layers.slice(plan.start,plan.end+1);
-    const c=document.createElement('canvas');c.width=c.height=CANVAS_SIZE;const ctx=c.getContext('2d')!;
+    const c=document.createElement('canvas');c.width=c.height=this.resolution;const ctx=c.getContext('2d')!;
     for(const l of group){ctx.globalAlpha=l.opacity;ctx.globalCompositeOperation=l.blend??'source-over';ctx.drawImage(this.frame(l.id),0,0);}
     const source={x:0,y:0,width:CANVAS_SIZE,height:CANVAS_SIZE};
-    const pixels=encodeBlock(CANVAS_SIZE,CANVAS_SIZE,ctx.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE).data);
+    const pixels=encodeBlock(this.resolution,this.resolution,this.rasterImage(ctx).data);
     const edit:RegionEdit={tool:'region',source,placement:{x:CANVAS_SIZE/2,y:CANVAS_SIZE/2,scale:1,angle:0},mode:'paste',pixels};
     // Replay the exact stored operation (including 8-bit alpha conversion)
     // before committing; preserve current appearance or reject atomically.
-    const tile=document.createElement('canvas');tile.width=tile.height=CANVAS_SIZE;
-    this.drawRegion(edit,tile.getContext('2d')!);
-    const candidate=document.createElement('canvas');candidate.width=candidate.height=CANVAS_SIZE;
+    const tile=document.createElement('canvas');tile.width=tile.height=this.resolution;
+    this.drawRegion(edit,this.scaledContext(tile));
+    const candidate=document.createElement('canvas');candidate.width=candidate.height=this.resolution;
     const next=candidate.getContext('2d')!;
     for(let i=0;i<layers.length;i++){
       if(i===plan.start){next.globalCompositeOperation='source-over';next.globalAlpha=1;next.drawImage(tile,0,0);i=plan.end;continue;}
       const l=layers[i];if(!l.visible)continue;
       next.globalAlpha=l.opacity;next.globalCompositeOperation=l.blend??'source-over';next.drawImage(this.frame(l.id),0,0);
     }
-    if(!sameVisiblePixels(this.display.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE).data,next.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE).data))
+    if(!sameVisiblePixels(this.rasterImage(this.display).data,this.rasterImage(next).data))
       throw Error('No se pueden combinar estas capas sin cambiar su apariencia.');
     const layer={...newLayer(group[0].name),strokes:[edit]};
     layers.splice(plan.start,group.length,layer);this.history.record({active:layer.id,layers});this.rebuild();return true;
@@ -267,7 +282,7 @@ export class Painting {
 
   private frame(id: string): HTMLCanvasElement {
     let canvas=this.frames.get(id);
-    if (!canvas) { canvas=document.createElement('canvas'); canvas.width=canvas.height=CANVAS_SIZE; this.frames.set(id,canvas); }
+    if (!canvas) { canvas=document.createElement('canvas'); canvas.width=canvas.height=this.resolution; this.frames.set(id,canvas); }
     return canvas;
   }
 
@@ -275,20 +290,20 @@ export class Painting {
     this.resetClone();
     this.frames.clear();
     for (const layer of this.state.layers) {
-      this.context=this.frame(layer.id).getContext('2d',{willReadFrequently:true})!;
+      this.context=this.scaledContext(this.frame(layer.id));
       const strokes=layer.strokes;
       const cached=this.recent.get(strokes)??this.checkpoints.get(strokes);
-      if(cached){this.context.drawImage(cached,0,0);continue;}
+      if(cached){this.drawFull(this.context,cached);continue;}
       let start=0;
       for(const [prefix,frame] of this.checkpoints){
         if(prefix.length<=start||prefix.length>strokes.length||!prefix.every((op,i)=>op===strokes[i]))continue;
         this.context.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
-        this.context.drawImage(frame,0,0);start=prefix.length;
+        this.drawFull(this.context,frame);start=prefix.length;
       }
       for(let i=start;i<strokes.length;i++)this.drawStroke(strokes[i]);
       this.remember(strokes,this.frame(layer.id));
     }
-    this.context=this.frame(this.state.active).getContext('2d',{willReadFrequently:true})!;
+    this.context=this.scaledContext(this.frame(this.state.active));
     this.compositeLayers();
   }
 
@@ -299,13 +314,13 @@ export class Painting {
     for (const layer of this.state.layers) {
       if (!layer.visible) continue;
       ctx.globalAlpha=layer.opacity;ctx.globalCompositeOperation=layer.blend??"source-over";
-      ctx.drawImage(this.frame(layer.id),0,0);
+      this.drawFull(ctx,this.frame(layer.id));
     }
     ctx.restore();
   }
 
   readRegion(rect: Rect): ImageData {
-    return this.context.getImageData(rect.x,rect.y,rect.width,rect.height);
+    const d=this.density;return this.context.getImageData(rect.x*d,rect.y*d,rect.width*d,rect.height*d);
   }
 
   get editable(): boolean { return !this.active && !this.layer.locked && this.layer.visible; }
@@ -320,16 +335,17 @@ export class Painting {
 
   /** Render an edit on a scratch layer, leaving the document and exported canvas untouched. */
   previewRegion(edit: RegionEdit, target: CanvasRenderingContext2D, scratch: HTMLCanvasElement) {
-    const ctx=scratch.getContext('2d')!;
+    if(scratch.width!==this.resolution)scratch.width=scratch.height=this.resolution;
+    const ctx=this.scaledContext(scratch);
     ctx.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
-    ctx.drawImage(this.frame(this.state.active),0,0);
+    this.drawFull(ctx,this.frame(this.state.active));
     this.drawRegion(edit,ctx);
     target.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
     target.save();
     for(const layer of this.state.layers) {
       if(!layer.visible)continue;
       target.globalAlpha=layer.opacity;target.globalCompositeOperation=layer.blend??'source-over';
-      target.drawImage(layer.id===this.state.active?scratch:this.frame(layer.id),0,0);
+      this.drawFull(target,layer.id===this.state.active?scratch:this.frame(layer.id));
     }
     target.restore();
   }
@@ -337,15 +353,15 @@ export class Painting {
   private drawRegion(edit: RegionEdit, ctx=this.context) {
     const {source,placement,mode,mask}=edit;
     const image=mode==='paste' && edit.pixels
-      ? new ImageData(new Uint8ClampedArray(decodeBlock(edit.pixels)),source.width,source.height)
-      : ctx.getImageData(source.x,source.y,source.width,source.height);
+      ? new ImageData(new Uint8ClampedArray(decodeBlock(edit.pixels)),edit.pixels.width,edit.pixels.height)
+      : ctx.getImageData(source.x*this.density,source.y*this.density,source.width*this.density,source.height*this.density);
     const block=document.createElement('canvas');
-    block.width=source.width;block.height=source.height;
+    block.width=image.width;block.height=image.height;
     const bc=block.getContext('2d')!;bc.putImageData(image,0,0);
     const path=(ctx:CanvasRenderingContext2D,dx=0,dy=0)=>{ctx.beginPath();ctx.moveTo(mask![0].x+dx,mask![0].y+dy);for(const point of mask!.slice(1))ctx.lineTo(point.x+dx,point.y+dy);ctx.closePath();};
-    if(mask&&mode!=='paste'){bc.globalCompositeOperation='destination-in';path(bc);bc.fill();bc.globalCompositeOperation='source-over';}
+    if(mask&&mode!=='paste'){bc.globalCompositeOperation='destination-in';bc.scale(block.width/source.width,block.height/source.height);path(bc);bc.fill();bc.globalCompositeOperation='source-over';}
     // Prepare the new raster before removing any material from the original.
-    const warped=placement.warp?rasterizeWarp(bc.getImageData(0,0,source.width,source.height).data,source.width,source.height,placement.warp):undefined;
+    const warped=placement.warp?rasterizeWarp(bc.getImageData(0,0,block.width,block.height).data,block.width,block.height,placement.warp,this.density):undefined;
     let tile:HTMLCanvasElement|undefined;
     if(warped){
       tile=document.createElement('canvas');tile.width=warped.width;tile.height=warped.height;
@@ -355,18 +371,18 @@ export class Painting {
     ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
     if(mode==='move'){if(mask){ctx.save();path(ctx,source.x,source.y);ctx.clip();ctx.clearRect(source.x,source.y,source.width,source.height);ctx.restore();}else ctx.clearRect(source.x,source.y,source.width,source.height);}
     if(warped&&tile){
-      ctx.drawImage(tile,warped.x,warped.y);
+      ctx.drawImage(tile,warped.x/this.density,warped.y/this.density,warped.width/this.density,warped.height/this.density);
     }else{
       ctx.transform(...placementMatrix(placement));
       ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-      ctx.drawImage(block,-source.width/2,-source.height/2);
+      ctx.drawImage(block,-source.width/2,-source.height/2,source.width,source.height);
     }
     ctx.restore();
   }
 
   resetClone(){this.cloneAnchor=undefined;}
   private prepareClone(before:ImageData){
-    this.cloneCanvas.width=this.cloneCanvas.height=CANVAS_SIZE;
+    this.cloneCanvas.width=this.cloneCanvas.height=this.resolution;
     this.cloneCanvas.getContext('2d')!.putImageData(before,0,0);
   }
   private cloneMark(stroke:Stroke,from:Point,to:Point){
@@ -378,7 +394,7 @@ export class Painting {
       const x=from.x+(to.x-from.x)*i/n,y=from.y+(to.y-from.y)*i/n;
       ctx.save();ctx.globalAlpha=stroke.opacity??1;ctx.globalCompositeOperation='source-over';
       ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.clip();
-      ctx.drawImage(this.cloneCanvas,-dx,-dy);ctx.restore();
+      ctx.drawImage(this.cloneCanvas,-dx,-dy,CANVAS_SIZE,CANVAS_SIZE);ctx.restore();
     }
   }
   applyCurve(points:Point[],brush:Omit<Brush,'tool'>){
@@ -409,16 +425,16 @@ export class Painting {
     if(finish && distance%spacing>spacing*.25){this.pigment(stroke,to);stroke.points.push(to);}
   }
   private pigment(stroke:Stroke,p:Point){
-    const radius=Math.max(1,stroke.width/2),pad=Math.ceil(radius*1.6),x=Math.max(0,Math.floor(p.x-pad)),y=Math.max(0,Math.floor(p.y-pad)),r=Math.min(CANVAS_SIZE,Math.ceil(p.x+pad)),b=Math.min(CANVAS_SIZE,Math.ceil(p.y+pad));
+    const d=this.density,px=p.x*d,py=p.y*d,radius=Math.max(1,stroke.width/2)*d,pad=Math.ceil(radius*1.6),x=Math.max(0,Math.floor(px-pad)),y=Math.max(0,Math.floor(py-pad)),r=Math.min(this.resolution,Math.ceil(px+pad)),b=Math.min(this.resolution,Math.ceil(py+pad));
     if(r<=x||b<=y)return;const image=this.context.getImageData(x,y,r-x,b-y);
-    if(stroke.diffuse)diffusePaint(image.data,image.width,image.height,p.x-x,p.y-y,radius,stroke.opacity??1);
-    else blendPigment(image.data,image.width,image.height,p.x-x,p.y-y,radius,stroke.opacity??1,stroke.tool==='blend'?'blend':'smudge');
+    if(stroke.diffuse)diffusePaint(image.data,image.width,image.height,px-x,py-y,radius,stroke.opacity??1);
+    else blendPigment(image.data,image.width,image.height,px-x,py-y,radius,stroke.opacity??1,stroke.tool==='blend'?'blend':'smudge');
     this.context.putImageData(image,x,y);
   }
   private drawStroke(stroke: PaintOperation): void {
     if (stroke.tool==='region') { this.drawRegion(stroke); return; }
     if(stroke.tool==='pen'){this.curve(stroke);return;}
-    if(stroke.tool==='clone'){this.prepareClone(this.context.getImageData(0,0,CANVAS_SIZE,CANVAS_SIZE));this.cloneMark(stroke,stroke.points[0],stroke.points[0]);for(let i=1;i<stroke.points.length;i++)this.cloneMark(stroke,stroke.points[i-1],stroke.points[i]);return;}
+    if(stroke.tool==='clone'){this.prepareClone(this.rasterImage());this.cloneMark(stroke,stroke.points[0],stroke.points[0]);for(let i=1;i<stroke.points.length;i++)this.cloneMark(stroke,stroke.points[i-1],stroke.points[i]);return;}
     if(this.isPigment(stroke)){for(const p of stroke.points)this.pigment(stroke,p);return;}
     if (stroke.tool === 'fill') { this.fill(stroke); return; }
     if (this.isShape(stroke)) { this.drawShape(stroke); return; }
@@ -437,7 +453,7 @@ export class Painting {
    * operations are replayed at their original resolution, then sampled. */
   renderForExport(size:number):HTMLCanvasElement {
     if(![512,1024,2048].includes(size))throw Error('Resolución inválida.');
-    if(size===CANVAS_SIZE)return this.canvas;
+    if(size===this.resolution)return this.canvas;
     const out=document.createElement('canvas');out.width=out.height=size;const composite=out.getContext('2d')!;
     const savedContext=this.context,savedInk=this.inkCanvas;
     const frame=document.createElement('canvas');frame.width=frame.height=size;
@@ -470,13 +486,13 @@ export class Painting {
   }
 
   private pixel(value: number): number {
-    return Math.min(CANVAS_SIZE - 1, Math.max(0, Math.floor(value)));
+    return Math.min(this.resolution - 1, Math.max(0, Math.floor(value*this.density)));
   }
 
   private fill(stroke: Stroke): boolean {
-    const image = this.context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const image = this.rasterImage();
     const { x, y } = stroke.points[0];
-    const changed = fillRegion(image.data, CANVAS_SIZE, CANVAS_SIZE, this.pixel(x), this.pixel(y), stroke.color, stroke.tolerance, stroke.opacity);
+    const changed = fillRegion(image.data, this.resolution, this.resolution, this.pixel(x), this.pixel(y), stroke.color, stroke.tolerance, stroke.opacity);
     if (changed) this.context.putImageData(image, 0, 0);
     return changed;
   }
