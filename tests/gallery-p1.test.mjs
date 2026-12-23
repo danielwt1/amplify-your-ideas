@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {publicationClient} from '../src/gallery/publication-client.ts';
-import {frameProgress,recordingType,videoDuration,recordArtworkVideo} from '../src/gallery/artwork-video.ts';
+import {frameProgress,recordingType,videoDuration,videoFps,acceptableVideoCadence,recordArtworkVideo} from '../src/gallery/artwork-video.ts';
 const id='11111111-1111-1111-1111-111111111111';
 const art={id,title:'Obra',mode:'painting',thumbnail:'x',publishedAt:'2026-12-22T00:00:00Z',authors:[{slot:'A',name:'A'},{slot:'B',name:'B'}],story:'Recuerdo'};
 const status={week:'2026-12-21',votes:2,voted:true,canVote:true,signedIn:true};
@@ -25,4 +25,14 @@ test('video format selected by actual capability, bounded duration and abort bef
   assert.equal(frameProgress(-1),0);assert.equal(frameProgress(videoDuration/2),.5);assert.equal(frameProgress(videoDuration+500),1);
   const controller=new AbortController();controller.abort();
   await assert.rejects(recordArtworkVideo(art,controller.signal,()=>{}),{name:'AbortError'});
+});
+
+test('rejects throttled video capture instead of declaring a ten-frame clip successful',()=>{
+  const regular=Array.from({length:videoFps*6+1},(_,i)=>i*1000/videoFps);
+  assert.ok(acceptableVideoCadence(regular));
+  assert.ok(!acceptableVideoCadence([0,63,112,161,212,1228,2245,3261,4278,5294,6000]));
+  assert.ok(!acceptableVideoCadence(regular.filter(t=>t<2000||t>2400)));
+  assert.ok(!acceptableVideoCadence(regular.slice(0,-1)));
+  assert.ok(!acceptableVideoCadence([0,...regular]));
+  assert.ok(!acceptableVideoCadence([]));
 });

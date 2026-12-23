@@ -1,11 +1,16 @@
-"""Live Amplify acceptance: independent browser contexts, two/four artists per mode.
+"""Live Amplify acceptance: independent browser contexts, two/three/four artists per mode.
 Run the local Amplify stack with all migrations and Vite before this script."""
-import os
+import os, hashlib
 from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
 
 url = os.environ.get('SCULPT_URL', 'http://localhost:5173/')
-assert urlparse(url).hostname in ('localhost', '127.0.0.1', '::1')
+host_name=urlparse(url).hostname
+# Explicit opt-in to create disposable QA rooms on a deployed Amplify preview.
+assert host_name in ('localhost', '127.0.0.1', '::1') or (
+    os.getenv('SHADOWVERSE_QA_ALLOW_REMOTE')=='1' and
+    urlparse(url).scheme=='https' and host_name=='preview-brky--shadowverse.amplify.app')
+url=url.rstrip('/')+'/'
 def key(page, mode):
     return page.evaluate("""mode => {
         const s = JSON.parse(sessionStorage.getItem('shadowverse-online-room-v1'));
@@ -29,12 +34,26 @@ def add(page, mode, i, extra=False):
 
 def confirmed(page, mode):
     expect(page.locator(f'#online-{mode}-draft-sync')).to_contain_text('Borrador sincronizado', timeout=30000)
+    expect(page.locator('#game-local')).to_have_text('Sala online conectada', timeout=30000)
+
+def reveal_digest(page, mode, capacity):
+    page.locator(f'#game-online-{mode}-mix').click(timeout=60000)
+    expect(page.locator(f'#game-online-{mode}-gallery')).to_be_visible(timeout=90000)
+    expect(page.locator(f'#game-online-{mode}-views button')).to_have_count(capacity+1, timeout=90000)
+    if mode=='paint':
+        return hashlib.sha256(page.locator('#game-online-paint-result').evaluate('c => c.toDataURL()').encode()).hexdigest()
+    expect(page.locator('#game-online-sculpt-viewer canvas')).to_be_visible(timeout=30000)
+    export=page.locator('#game-online-sculpt-export')
+    expect(export).to_be_visible(timeout=90000)
+    with page.expect_download() as event:
+        export.click()
+    return hashlib.sha256(event.value.path().read_bytes()).hexdigest()
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.environ.get('SCULPT_BROWSER'),
         args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     for mode in ('paint','sculpt'):
-        for capacity in (2,4):
+        for capacity in (2,3,4):
             contexts = [browser.new_context(viewport={'width':1440,'height':900}) for _ in range(capacity)]
             pages = [context.new_page() for context in contexts]
             host = pages[0]
@@ -58,6 +77,8 @@ with sync_playwright() as pw:
             assert len(set(distinct))==capacity
             # Disconnected edit must remain local and be uploaded after reconnection.
             contexts[0].set_offline(True)
+            expect(host.locator('#studio-lobby-connectivity')).to_have_attribute('data-state','offline',timeout=20000)
+            expect(host.locator(f'#online-{mode}-submit')).to_be_disabled()
             add(host,mode,0,True)
             expect(host.locator(f'#online-{mode}-draft-sync')).to_contain_text('pendiente',timeout=20000)
             pending=local(host,mode)
@@ -83,6 +104,18 @@ with sync_playwright() as pw:
                 page.locator(f'#online-{mode}-submit').click()
             for page in pages:
                 expect(page.locator(f'#game-online-{mode}-mix')).to_be_visible(timeout=30000)
+            hashes=[reveal_digest(page,mode,capacity) for page in pages]
+            assert len(set(hashes))==1, hashes
+            host.locator('#game-next-round').click()
+            for page in pages:
+                expect(page.locator(f'#online-{mode}-submit')).to_be_visible(timeout=45000)
+                expect(page.locator('#studio-mode-label')).to_contain_text('Ronda 2')
+                expect(page.locator(f'#online-{mode}-actions')).to_contain_text(f'0/{capacity}')
+                page.locator(f'#online-{mode}-history').click()
+                expect(page.locator('#game-round-history')).to_have_value('1')
+                assert reveal_digest(page,mode,capacity)==hashes[0]
+                page.locator('#game-round-history').select_option('2')
+                expect(page.locator(f'#online-{mode}-submit')).to_be_visible(timeout=30000)
             for context in contexts: context.close()
-            print(f'{mode} {capacity}: private confirmation, pending offline edit, remote recovery and seal',flush=True)
+            print(f'{mode} {capacity}: private drafts, offline recovery, sealed identical result, fresh round and immutable history',flush=True)
     browser.close()

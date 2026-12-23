@@ -7,6 +7,9 @@ import {decodeSurfaceField,referenceOffset,edgeRootKey,decodeEdgeRoots} from './
 
 type Template={values:Float32Array; occupancy:Uint8Array; roots:Map<number,number>};
 const templates=new Map<string,Template>();
+// One aligned template per decoded immutable reference. The weak key keeps
+// lifetime bounded by the existing two-entry decoder cache (and live users).
+const unionTemplates=new WeakMap<Int16Array,{key:string;values:Float32Array;occupancy:Uint8Array}>();
 const radius=3;
 const eps=1e-5;
 
@@ -99,12 +102,19 @@ export function preservedClayData(piece:Piece):{signed:Float32Array;refinement?:
     if(!offset)return undefined;
     const [width,height,depth]=grid.dimensions,[w,h,d]=ref.grid.dimensions;
     const cells=piece.clay,base=decodeSurfaceField(ref.encoded,w*h*d);
-    const signed=new Float32Array(cells.length).fill(2),occupancy=new Uint8Array(cells.length);
-    for(let y=0;y<h;y++)for(let z=0;z<d;z++){
-      const i=(y*d+z)*w,j=((y+offset[1])*depth+z+offset[2])*width+offset[0];
-      for(let x=0;x<w;x++){signed[j+x]=base[i+x]/4096;occupancy[j+x]=Number(base[i+x]<0);}
+    const [ox,oy,oz]=offset;
+    const key=[w,h,d,width,height,depth,ox,oy,oz].join(',');
+    let template=unionTemplates.get(base);
+    if(template?.key!==key){
+      const values=new Float32Array(cells.length).fill(2),occupancy=new Uint8Array(cells.length);
+      for(let y=0;y<h;y++)for(let z=0;z<d;z++){
+        const i=(y*d+z)*w,j=((y+oy)*depth+z+oz)*width+ox;
+        for(let x=0;x<w;x++){values[j+x]=base[i+x]/4096;occupancy[j+x]=Number(base[i+x]<0);}
+      }
+      template={key,values,occupancy};unionTemplates.set(base,template);
     }
-    const v={width,height,depth,cells},dist=editDistances(v,occupancy);
+    const signed=template.values.slice();
+    const v={width,height,depth,cells},dist=editDistances(v,template.occupancy);
     for(let i=0;i<signed.length;i++){
       if(dist[i]>=radius)continue;
       const mix=1-dist[i]/radius,value=signed[i]*(1-mix)+localDistance(v,i)*mix;
@@ -112,10 +122,10 @@ export function preservedClayData(piece:Piece):{signed:Float32Array;refinement?:
     }
     const roots=ref.roots?decodeEdgeRoots(ref.roots,w*h*d):undefined;
     const refinement:EdgeRefinement|undefined=roots?{key:ref.roots!,root(ax,ay,az,bx,by,bz,t){
-      const inside=(x:number,y:number,z:number)=>x>=0&&y>=0&&z>=0&&x<width&&y<height&&z<depth;
-      if(!inside(ax,ay,az)||!inside(bx,by,bz)||dist[(ay*depth+az)*width+ax]<radius||dist[(by*depth+bz)*width+bx]<radius)return t;
-      const [x,y,z]=[ax,ay,az].map((n,i)=>n-offset[i]),[xx,yy,zz]=[bx,by,bz].map((n,i)=>n-offset[i]);
-      if([x,xx].some(n=>n<0||n>=w)||[y,yy].some(n=>n<0||n>=h)||[z,zz].some(n=>n<0||n>=d))return t;
+      if(ax<0||ay<0||az<0||bx<0||by<0||bz<0||ax>=width||ay>=height||az>=depth||bx>=width||by>=height||bz>=depth||
+         dist[(ay*depth+az)*width+ax]<radius||dist[(by*depth+bz)*width+bx]<radius)return t;
+      const x=ax-ox,y=ay-oy,z=az-oz,xx=bx-ox,yy=by-oy,zz=bz-oz;
+      if(x<0||xx<0||x>=w||xx>=w||y<0||yy<0||y>=h||yy>=h||z<0||zz<0||z>=d||zz>=d)return t;
       const q=roots.get(edgeRootKey(w,d,x,y,z,xx,yy,zz));return q===undefined?t:q/65535;
     }}:undefined;
     return {signed,refinement};
