@@ -1,3 +1,4 @@
+import {presentationStyle,type Presentation} from './presentation.ts';
 import { checkSurface, type Surface } from '../mesh.ts';
 
 const invalid=()=>new Error('La obra contiene datos inválidos o supera el tamaño permitido.');
@@ -72,7 +73,8 @@ const canvas=(side:number)=>{const c=document.createElement('canvas');c.width=c.
 const png=(c:HTMLCanvasElement)=>sanitizePng(c.toDataURL('image/png').split(',')[1],c.width,c.width===128?100000:1500000,true);
 export type PublicationDraftArtifact={kind:'painting';pixels:ImageData}|{kind:'sculpture';surface:Surface};
 /** Deterministic raster preview of the exact mesh, with independent floating depth ordering. */
-export function drawSurface(c:HTMLCanvasElement,s:Surface,yaw=.65,pitch=.28) {
+export function drawSurface(c:HTMLCanvasElement,s:Surface,yaw=.65,pitch=.28,preset:Presentation='studio') {
+  const style=presentationStyle(preset);const rgb=[style.material>>16,(style.material>>8)&255,style.material&255];
   const ctx=c.getContext('2d')!;const projected:number[][]=[];
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
   const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
@@ -85,24 +87,27 @@ export function drawSurface(c:HTMLCanvasElement,s:Surface,yaw=.65,pitch=.28) {
   for(const p of projected){p[0]=(p[0]-(minX+maxX)/2)*scale+c.width/2;p[1]=(p[1]-(minY+maxY)/2)*scale+c.height/2;}
   const order=Array.from({length:s.indices.length/3},(_,i)=>i*3);
   const depth=(i:number)=>projected[s.indices[i]][2]+projected[s.indices[i+1]][2]+projected[s.indices[i+2]][2];
-  order.sort((a,b)=>depth(a)-depth(b));ctx.fillStyle='#202a2a';ctx.fillRect(0,0,c.width,c.height);
+  order.sort((a,b)=>depth(a)-depth(b));ctx.fillStyle=style.background;ctx.fillRect(0,0,c.width,c.height);
   for(const i of order){
     const [a,b,d]=s.indices.slice(i,i+3).map(j=>projected[j]);
     const ux=b[0]-a[0],uy=b[1]-a[1],uz=(b[2]-a[2])*scale,vx=d[0]-a[0],vy=d[1]-a[1],vz=(d[2]-a[2])*scale;
     const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-    const shade=.55+.45*Math.abs((nx*.25-ny*.45+nz*.86)/Math.hypot(nx,ny,nz));
-    ctx.fillStyle=`rgb(${Math.round(211*shade)},${Math.round(176*shade)},${Math.round(136*shade)})`;
+    const [lx,ly,lz]=preset==='studio'?[.25,.45,.86]:style.direction;
+    const shade=style.shade+(1-style.shade)*Math.abs((nx*lx-ny*ly+nz*lz)/(Math.hypot(nx,ny,nz)*(preset==='studio'?1:Math.hypot(lx,ly,lz))));
+    ctx.fillStyle=`rgb(${rgb.map(n=>Math.round(n*shade)).join(',')})`;
     ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(d[0],d[1]);ctx.closePath();ctx.fill();
   }
 }
-export function encodeArtifact(d:PublicationDraftArtifact) {
+export function encodeArtifact(d:PublicationDraftArtifact,preset:Presentation='studio') {
   const small=canvas(128);
   if(d.kind==='painting'){
     if(d.pixels.width!==512||d.pixels.height!==512)throw invalid();
     const full=canvas(512);full.getContext('2d')!.putImageData(d.pixels,0,0);
-    small.getContext('2d')!.drawImage(full,0,0,128,128);
+    const ctx=small.getContext('2d')!;
+    if(preset==='studio')ctx.drawImage(full,0,0,128,128);
+    else {ctx.fillStyle=presentationStyle(preset).background;ctx.fillRect(0,0,128,128);ctx.drawImage(full,8,8,112,112);}
     return {artifact:png(full),thumbnail:png(small)};
   }
-  const artifact=encodeSurface(d.surface);drawSurface(small,decodeSurface(artifact));
+  const artifact=encodeSurface(d.surface);drawSurface(small,decodeSurface(artifact),.65,.28,preset);
   return {artifact,thumbnail:png(small)};
 }

@@ -134,3 +134,16 @@ test('weekly exhibitions count idempotent authenticated votes, forbid own votes 
   assert.equal((await call('publication_exhibition',[true])).items.some(a=>a.id===p.id),false);
   await assert.rejects(call('publication_vote',[p.id,true],'stranger'),/publication_inaccessible/);
 });
+
+test('presentation is sealed in the consent digest, legacy callers cannot alter it',async()=>{
+  const r=await room();await seal(r);
+  const send=(preset)=>call('publication_propose_presentation',[r.id,secrets[0],1,'Presentación',painting,thumbnail,'Historia',preset]);
+  await assert.rejects(send('arbitrary'),/invalid_publication_presentation/);
+  const p=await send('dramatic');assert.equal(p.presentation,'dramatic');assert.deepEqual(await send('dramatic'),p);
+  await assert.rejects(send('gallery'),/publication_locked/);
+  await assert.rejects(call('publication_propose_story',[r.id,secrets[0],1,'Presentación',painting,thumbnail,'Historia']),/publication_locked/);
+  assert.equal((await call('publication_status',[r.id,secrets[1],1])).presentation,'dramatic');
+  await approve(r.id,secrets[0],p);assert.equal(await call('publication_get',[p.id]),null);
+  await approve(r.id,secrets[1],p);const a=await call('publication_get',[p.id]);assert.equal(a.presentation,'dramatic');assert.equal(a.artifact,painting);
+  await call('publication_withdraw',[r.id,secrets[0],p.id]);assert.equal(await call('publication_get',[p.id]),null);
+});

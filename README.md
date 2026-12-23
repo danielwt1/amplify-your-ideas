@@ -41,9 +41,11 @@ La entrada muestra el menú artístico. Elige **Taller libre A/B**, Pintura o Es
 
 ### Museo y presentación
 
-Las obras de sala publicadas mediante consentimiento unánime aparecen en el museo. Una historia o dedicatoria opcional forma parte del contenido aprobado. Las cuentas autenticadas pueden votar una vez por obra y semana UTC (y retirar su voto); las exposiciones de la semana actual y anterior muestran hasta doce obras más votadas. En el detalle de una publicación se puede generar un video local de seis segundos con créditos, sin subirlo a internet. El botón **Comprobar STL** del conjunto incluye estimaciones de espesor y apoyo; son orientativas, no sustituyen un laminador. Véase [validación de los diferenciadores P1](docs/validation/museum-p1.md).
+Las obras de sala publicadas mediante consentimiento unánime aparecen en el museo. Una historia o dedicatoria opcional y la presentación pública (Estudio, Contraste o Galería) forman parte del contenido aprobado. Las cuentas autenticadas pueden votar una vez por obra y semana UTC (y retirar su voto); las exposiciones de la semana actual y anterior muestran hasta doce obras más votadas. En el detalle de una publicación se puede generar un video local de seis segundos con créditos, sin subirlo a internet. El botón **Comprobar STL** del conjunto incluye estimaciones de espesor y apoyo; son orientativas, no sustituyen un laminador. Véase [validación de los diferenciadores P1](docs/validation/museum-p1.md).
 
-Para desplegar estos cambios hay que aplicar también la migración `20261222060000_shadowverse_exhibitions.sql` al entorno Amplify. La grabación depende de Canvas captureStream/MediaRecorder y WebGL para la escultura.
+Para desplegar estos cambios hay que aplicar también las migraciones `20261222060000_shadowverse_exhibitions.sql` y `20261222070000_shadowverse_presentation.sql` al entorno Amplify. La grabación depende de Canvas captureStream/MediaRecorder y WebGL para la escultura.
+
+Los pinceles lápiz, carbón, pastel, tinta y marcador responden a la inclinación del lápiz compatible. Consulta la [revisión de implementación y validación pendiente](docs/validation/final-implementation.md) para ejecutar las pruebas de navegador y el benchmark 3D.
 
 ### Revelar la obra entre dos personas
 

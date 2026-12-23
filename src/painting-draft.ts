@@ -1,3 +1,4 @@
+import {validTilt} from './paint-tilt.ts';
 import {validPaintResolution,type PaintResolution} from './paint-resolution.ts';
 import type { Symmetry } from './paint-color.ts';
 import type { BrushStyle, PaintOperation, Stroke } from './painting.ts';
@@ -46,7 +47,7 @@ function validStroke(value: unknown): value is Stroke {
     points.every((point: unknown) => {
       if (!point || typeof point !== 'object') return false;
       const { x, y, pressure } = point as Record<string, unknown>;
-      return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y) && (pressure === undefined || inRange(pressure,0,1));
+      return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y) && (pressure === undefined || inRange(pressure,0,1)) && validTilt(point as Record<string,unknown>);
     });
 }
 
