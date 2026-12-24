@@ -89,7 +89,7 @@ def measure(page, union, software, tool):
       return {elapsedMs:elapsed,fps:svBench.frames.length*1000/elapsed,
         frameIntervalMs:stats(svBench.frames.slice(1).map((t,i)=>t-svBench.frames[i])),
         remeshMs:samples('shadowverse.remesh'),brushToRenderMs:samples('shadowverse.brush-to-render'),
-        previewMainThreadMs:samples('shadowverse.preview-main-thread'),stampMainThreadMs:samples('shadowverse.brush-stamp-main-thread'),inputMainThreadMs:samples('shadowverse.brush-input-main-thread'),
+        previewMainThreadMs:samples('shadowverse.preview-main-thread'),stampMainThreadMs:samples('shadowverse.brush-stamp-main-thread'),inputMainThreadMs:samples('shadowverse.brush-input-main-thread'),renderSubmitMs:samples('shadowverse.brush-render-submit'),
         heapBefore:svBench.memoryStart,heapAfter:performance.memory?.usedJSHeapSize??null,
         userAgent:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency};
     }""")

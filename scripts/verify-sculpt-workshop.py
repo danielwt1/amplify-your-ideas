@@ -97,7 +97,7 @@ def assert_clay_visible(page):
     return count
 
 
-def draw_brush(page, variant=0):
+def draw_brush(page, variant=0, steps=6):
     # Derive gesture coordinates from projected clay (not a hard-coded viewport
     # location), allowing for responsive controls and different camera framing.
     canvas = page.locator(CANVAS)
@@ -119,7 +119,7 @@ def draw_brush(page, variant=0):
     ex, ey = min(points, key=lambda p: (p[0] - sx - width * .18) ** 2 + (p[1] - sy - height * .09) ** 2)
     page.mouse.move(box["x"] + sx * fx, box["y"] + sy * fy)
     page.mouse.down()
-    page.mouse.move(box["x"] + ex * fx, box["y"] + ey * fy, steps=6)
+    page.mouse.move(box["x"] + ex * fx, box["y"] + ey * fy, steps=steps)
     page.mouse.up()
     page.wait_for_timeout(150)
 

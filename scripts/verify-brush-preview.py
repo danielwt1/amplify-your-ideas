@@ -43,6 +43,18 @@ def run(page):
         page.wait_for_timeout(700)
         qa.assert_clay_visible(page)
         before=edited
+    # Dense motion with the left button held. The queued samples must end
+    # up as a single undo entry, even if intermediate mesh updates are delayed.
+    qa.click(page,"#sculpt-carve")
+    qa.draw_brush(page,2,steps=96)
+    stretched=qa.pieces(page)
+    assert stretched!=before
+    qa.click(page,"#sculpt-undo")
+    assert qa.pieces(page)==before
+    qa.click(page,"#sculpt-redo")
+    assert qa.pieces(page)==stretched
+    before=stretched
+    qa.click(page,"#sculpt-add")
     # Start a fresh visible stroke, then cancel before releasing the mouse.
     canvas=page.locator(qa.CANVAS)
     img=qa.canvas_image(page)
