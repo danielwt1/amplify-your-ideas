@@ -154,9 +154,10 @@
       <div id="game-museum" class="game-page" hidden>
         <button class="game-back" data-game-back>← Menú</button>
         <h1>Museo</h1>
+        <div class="museum-actions museum-view-switch" role="group" aria-label="Vista del museo"><button id="museum-room-button" class="game-room-secondary" aria-pressed="true">Recorrer museo 3D</button><button id="museum-list-button" class="game-room-secondary" aria-pressed="false">Galería</button></div>
         <div class="museum-actions"><label for="museum-exhibition">Exposición</label><select id="museum-exhibition"><option value="recent">Obras recientes</option><option value="current">Más votadas · esta semana</option><option value="previous">Más votadas · semana anterior</option></select><button id="museum-refresh" class="game-room-secondary">Actualizar</button><button id="museum-mine-button" class="game-room-secondary">Mis publicaciones</button></div>
         <div id="museum-mine" aria-live="polite"></div>
-        <p id="museum-status" role="status"></p><div id="museum-grid" class="museum-grid"></div>
+        <p id="museum-status" role="status"></p><div id="museum-room" class="museum-room" hidden></div><div id="museum-room-pagination" class="museum-actions" hidden><button id="museum-room-prev" class="game-room-secondary">Sala anterior</button><span id="museum-room-count" aria-live="polite"></span><button id="museum-room-next" class="game-room-secondary">Sala siguiente</button></div><div id="museum-grid" class="museum-grid"></div>
         <button id="museum-more" class="game-room-secondary" hidden>Cargar más</button>
       </div>
       <div id="game-artwork" class="game-page" hidden>

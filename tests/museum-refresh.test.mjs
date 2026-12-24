@@ -20,14 +20,14 @@ function fixture(t){
   globalThis.confirm=()=>true;
   t.after(()=>{globalThis.document=previous;globalThis.confirm=confirm;});
   const rpc=(name,args)=>new Promise(resolve=>requests.push({name,args,resolve}));
-  const museum=mountMuseum(rpc,()=>({roomId:id(90)}),()=>{});
+  const routes=[];const museum=mountMuseum(rpc,()=>({roomId:id(90)}),hash=>routes.push(hash));
   const respond=async(name,data,error=null)=>{
     const index=requests.findIndex(r=>r.name==='shadowverse_publication_'+name);
     assert.notEqual(index,-1,'pending '+name);
     const [r]=requests.splice(index,1);r.resolve({data,error});await tick();return r;
   };
   const titles=()=>get('museum-grid').children.map(c=>c.children[1].textContent);
-  return {get,requests,museum,respond,titles};
+  return {get,requests,museum,respond,titles,routes};
 }
 test('refresh supersedes pending pagination, rejects stale pages and allows retry',async t=>{
   const f=fixture(t);f.museum.render('museum');
@@ -69,4 +69,31 @@ test('withdrawal refreshes even with an outstanding list; filter changes do not 
   f.get('museum-refresh').onclick();f.museum.leave();
   await f.respond('exhibition',{week:'2026-12-21',items:[{...artwork(2),votes:1}]});
   assert.deepEqual(f.titles(),[]);
+});
+
+test('my publications tells pending authors what is missing and links directly to published works',async t=>{
+  const f=fixture(t);f.museum.render('museum');
+  const pub={...artwork(1),round:1,digest:'a'.repeat(64),state:'published',approved:2,required:2,myApproval:true};
+  f.get('museum-mine-button').onclick();
+  await f.respond('mine',[{...pub,id:id(2),state:'pending',approved:1,myApproval:false},pub]);
+  const [pending,published]=f.get('museum-mine').children;
+  assert.match(pending.children[0].textContent,/1\/2 aprobaciones/);
+  assert.match(pending.children[0].textContent,/Falta tu aprobación/);
+  pending.children.at(-1).onclick();published.children.at(-1).onclick();
+  assert.deepEqual(f.routes,['#sala','#obra/'+id(1)]);
+  await f.respond('list',{items:[artwork(1)],next:null});
+  assert.deepEqual(f.titles(),['Obra 1']);
+});
+test('room pagination loads the next public page and returning to museum resets recent filter',async t=>{
+  const f=fixture(t);f.museum.render('museum');
+  await f.respond('list',{items:Array.from({length:12},(_,i)=>artwork(i+1)),next:id(12)});
+  f.get('museum-room-next').onclick();
+  assert.equal(f.requests[0].args.p_after,id(12));
+  await f.respond('list',{items:[artwork(13)],next:null});
+  assert.equal(f.get('museum-room-count').textContent,'Sala 2 de 2');
+  f.get('museum-room-prev').onclick();
+  assert.equal(f.get('museum-room-count').textContent,'Sala 1 de 2');
+  f.get('museum-exhibition').value='current';f.museum.render('museum');
+  assert.equal(f.get('museum-exhibition').value,'recent');
+  await f.respond('list',{items:[],next:null});
 });
