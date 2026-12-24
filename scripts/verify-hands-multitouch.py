@@ -8,6 +8,8 @@ with sync_playwright() as w:
  errors=[];m.on('pageerror',lambda e:errors.append(str(e)))
  m.goto(URL + "#taller/pintura");m.evaluate("location.hash='#taller/escultura'");m.locator("#viewer canvas").wait_for();m.locator('[data-shape=cube]').tap();m.locator('#front-view').tap();m.locator('#viewer canvas').scroll_into_view_if_needed();m.wait_for_timeout(400)
  assert m.locator('#hand-multi-hint').is_visible()
+ m.locator('#hand-two-finger').check()
+ m.locator('#viewer canvas').scroll_into_view_if_needed()
  m.locator('#hand-radius').evaluate("el=>{el.value='1.15';el.dispatchEvent(new Event('input',{bubbles:true}))}")
  r=m.locator('#viewer canvas').bounding_box(); print('mobile viewport',r,flush=True)
  cdp=m.context.new_cdp_session(m)
