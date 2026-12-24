@@ -1,6 +1,7 @@
 import {handPressure,mouseHandGesture,twoHandGesture,type HandMode,type HandGesture} from './hand-deformation.ts';
 import type {HandPreview} from './hand-preview.ts';
 import type {HandJob} from './hand-worker.ts';
+import type {BrushPreviewJob,BrushPreviewResult} from './brush-preview.ts';
 import {sculptGeometryStamp,sameSculptGeometry} from './sculpt-geometry-stamp.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -213,6 +214,18 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   window.addEventListener('blur', () => { activeTouches.clear(); cancelStroke(); hideCursors(); });
   let updateFrame = 0;
   let dirtyPiece: Piece | undefined;
+  // At most one extraction in flight and one latest dirty state. The clay
+  // remains authoritative on the main thread; only derived geometry is sent.
+  let brushWorker:Worker|undefined,brushWorkerUnavailable=false;
+  let previewRevision=0,previewFrame=0;
+  let previewPending:Piece|undefined;
+  let previewFlight:{revision:number;piece:Piece;clay:Uint8Array|undefined;started:number}|undefined;
+  function discardBrushPreview(){
+    if(previewFrame)cancelAnimationFrame(previewFrame);
+    previewFrame=0;previewPending=undefined;
+    if(previewFlight){brushWorker?.terminate();brushWorker=undefined;}
+    previewFlight=undefined;
+  }
   // One bounded cache for the active sculpture only; small pieces are faster
   // with the canonical extractor. The final surface, thumbnails and export
   // continue to use the canonical path.
@@ -477,7 +490,82 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       if(firstBrushInput!==undefined){performance.measure('shadowverse.brush-to-render',{start:firstBrushInput,end});firstBrushInput=undefined;}
     }
   }
+  function installBrushPreview(piece:Piece,preview:HandPreview){
+    const mesh=meshes.get(piece.id);if(!mesh)return;
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(preview.positions,3));
+    geometry.setAttribute('normal',new THREE.BufferAttribute(preview.normals,3));
+    geometry.setIndex(new THREE.BufferAttribute(preview.indices,1));
+    mesh.geometry.dispose();mesh.geometry=geometry;delete mesh.userData.geometryStamp;
+    if(view.editPreview){
+      mesh.material.vertexColors=false;mesh.material.color.set('#cf9776');
+      mesh.material.flatShading=false;mesh.material.needsUpdate=true;
+    }
+    render();
+  }
+  function flushBrushPreview(){
+    const pending=previewPending??previewFlight?.piece;
+    discardBrushPreview();
+    if(pending)replaceBrushGeometry(pending);
+  }
+  function getBrushWorker(){
+    if(brushWorkerUnavailable)return undefined;
+    if(brushWorker)return brushWorker;
+    try{
+      const worker=new Worker(new URL('./brush-preview-worker.ts',import.meta.url),{type:'module'});
+      brushWorker=worker;
+      const fallback=()=>{
+        if(brushWorker!==worker)return;
+        brushWorkerUnavailable=true;
+        // Recompute the latest authoritative state, not the failed snapshot.
+        const pending=previewPending??previewFlight?.piece;
+        discardBrushPreview();worker.terminate();brushWorker=undefined;
+        if(pending)replaceBrushGeometry(pending);
+      };
+      worker.onerror=fallback;
+      worker.onmessage=(event:MessageEvent<BrushPreviewResult>)=>{
+        const flight=previewFlight,result=event.data;
+        if(brushWorker!==worker||!flight||flight.revision!==result.revision)return;
+        if(result.error){fallback();return;}
+        previewFlight=undefined;
+        const started=benchmark?performance.now():0;
+        if(result.preview)installBrushPreview(flight.piece,result.preview);
+        // An exact reversal may restore the analytic primitive. Never replace
+        // a newer state with a stale primitive fallback.
+        else if(flight.clay===flight.piece.clay)replaceBrushGeometry(flight.piece);
+        if(benchmark&&result.preview){
+          const end=performance.now();
+          performance.measure('shadowverse.remesh',{start:flight.started,end});
+          performance.measure('shadowverse.preview-main-thread',{start:started,end});
+          if(firstBrushInput!==undefined){performance.measure('shadowverse.brush-to-render',{start:firstBrushInput,end});firstBrushInput=undefined;}
+        }
+        if(previewPending)queueBrushPreview(previewPending);
+      };
+      return worker;
+    }catch{brushWorkerUnavailable=true;return undefined;}
+  }
+  function queueBrushPreview(piece:Piece){
+    const mesh=meshes.get(piece.id);if(mesh)delete mesh.userData.geometryStamp;
+    previewPending=piece;
+    if(previewFrame||previewFlight)return;
+    previewFrame=requestAnimationFrame(()=>{
+      previewFrame=0;
+      const latest=previewPending;previewPending=undefined;
+      if(!latest)return;
+      const worker=getBrushWorker();
+      if(!worker){replaceBrushGeometry(latest);return;}
+      const revision=++previewRevision,started=benchmark?performance.now():0;
+      previewFlight={revision,piece:latest,clay:latest.clay,started};
+      const job:BrushPreviewJob={revision,piece:latest};
+      try{worker.postMessage(job);}
+      catch{brushWorkerUnavailable=true;flushBrushPreview();}
+    });
+  }
   function scheduleGeometry(piece: Piece, restorePreview = false) {
+    if(restorePreview)discardBrushPreview();
+    if(!restorePreview&&(stroke?.tool==='add'||stroke?.tool==='carve')&&!brushWorkerUnavailable){
+      queueBrushPreview(piece);return;
+    }
     if (restorePreview && updateFrame) { cancelAnimationFrame(updateFrame); updateFrame = 0; }
     dirtyPiece = piece;
     if (updateFrame) return;
@@ -697,6 +785,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       }
       view.onError?.(error instanceof Error ? error.message : 'No se pudo moldear la pieza.');
     }
+    if(benchmark)performance.measure('shadowverse.brush-stamp-main-thread',{start:inputStarted,end:performance.now()});
     if (changed) {
       if(benchmark)firstBrushInput??=inputStarted;
       active.changed = true;
@@ -704,7 +793,12 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     }
   }
 
-  function cancelStroke() {
+  function cancelStroke(settleCompleted=true) {
+    // A cancelled gesture must never receive an obsolete worker mesh.
+    // A completed gesture may still have a final preview waiting; settle it
+    // before framing, navigation or another operation reads its geometry.
+    if(stroke||!settleCompleted)discardBrushPreview();else flushBrushPreview();
+    if(stroke)firstBrushInput=undefined;
     if(stroke?.hand){handWorker?.terminate();handWorker=undefined;}
     if(handFrame)cancelAnimationFrame(handFrame);handFrame=0;handEvent=undefined;
     const active = stroke;
@@ -753,6 +847,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (event.button !== 0 || view.combined || navigating || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
     if (!brushActive()) return;
+    flushBrushPreview();
     const id = hit(event, [...meshes.values()])?.object.userData.pieceId;
     if (typeof id !== 'string') return;
     if (id !== view.selected) onSelect(id);
@@ -779,7 +874,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       stroke.hand={gesture:{mode:view.handMode??'grab',anchor:local.toArray(),normal:localNormal(intersection).toArray(),tangent:localRight.toArray(),delta:[0,0,0],
         horizontal:0,vertical:0,radius:view.handRadius??.65,strength:stroke.strength,falloff:stroke.falloff},plane:new THREE.Plane().setFromNormalAndCoplanarPoint(direction,a),worldAnchor:a,right:localRight,up:localUp,startX:event.clientX,startY:event.clientY,pressure:handPressure(event.pointerType,event.pressure),sensitivity:view.handSensitivity??1.5,id:++handId,sent:false,busy:false,base:stroke.before,priorChanged:false,segmentChanged:false,lastPointer:event};
       canvas.style.cursor='grabbing';showBrush(event);
-    }else sculpt(event);
+    }else {if(view.tool==='add'||view.tool==='carve')getBrushWorker();sculpt(event);}
   });
   canvas.addEventListener('pointermove', event => {
     const hand=stroke?.hand;
@@ -792,9 +887,11 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (down?.pointer === event.pointerId && stroke) {
       // Hardware sampling can provide a curved path rather than just the
       // pointermove endpoint. Preserve those contacts in chronological order.
+      const inputStart=benchmark?performance.now():0;
       const coalesced=event.getCoalescedEvents?.()??[];
       for(const sample of coalesced)sculpt(sample);
       sculpt(event);
+      if(benchmark)performance.measure('shadowverse.brush-input-main-thread',{start:inputStart,end:performance.now()});
     }
     queueBrushCursor(event);
   });
@@ -889,7 +986,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
 
   function clearArea(retained=new Set<THREE.BufferGeometry>()) {
-    cancelStroke();
+    cancelStroke(false);
     if (updateFrame) cancelAnimationFrame(updateFrame);
     updateFrame = 0;
     dirtyPiece = undefined;
@@ -1018,7 +1115,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function update(next: WorkshopView) {
     // A pose/control/selection change or adding another piece must not
     // re-extract and tessellate every unchanged, settled mesh.
-    cancelStroke();
+    cancelStroke(false);
     const reused=new Map<string,THREE.BufferGeometry>();
     if(!next.editPreview)for(const {participant,piece} of next.entries){
       const key=next.combined?`${participant}:${piece.id}`:piece.id;

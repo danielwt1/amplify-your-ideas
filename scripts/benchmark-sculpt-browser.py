@@ -30,7 +30,7 @@ def renderer_info(page):
     }""")
 
 
-def measure(page, union, software):
+def measure(page, union, software, tool):
     page.goto(qa.ORIGIN.rstrip("/") + "/?benchmark=1#taller/escultura")
     page.locator(qa.CANVAS).wait_for()
     page.bring_to_front()
@@ -46,7 +46,7 @@ def measure(page, union, software):
         qa.click(page, "#combine")
         qa.click(page, "#edit-fusion")
     qa.click(page, "#front-view")
-    qa.click(page, "#sculpt-add")
+    qa.click(page, "#sculpt-"+tool)
     canvas = page.locator(qa.CANVAS)
     canvas.scroll_into_view_if_needed()
     image = qa.canvas_image(page)
@@ -78,20 +78,25 @@ def measure(page, union, software):
             page.wait_for_timeout(16)
     finally:
         page.mouse.up()
+    page.evaluate("() => {svBench.active=false;svBench.end=performance.now();}")
+    # The final surface may be in flight after pointerup. Allow the latest
+    # preview to settle before reading the worker timings.
+    page.wait_for_timeout(500)
     result=page.evaluate("""() => {
-      svBench.active=false;const elapsed=performance.now()-svBench.start;
+      const elapsed=svBench.end-svBench.start;
       function stats(a){a.sort((x,y)=>x-y);return {n:a.length,p50:a.length?a[Math.floor((a.length-1)*.5)]:null,p95:a.length?a[Math.floor((a.length-1)*.95)]:null};}
       const samples=name=>stats(performance.getEntriesByName(name,'measure').map(e=>e.duration));
       return {elapsedMs:elapsed,fps:svBench.frames.length*1000/elapsed,
         frameIntervalMs:stats(svBench.frames.slice(1).map((t,i)=>t-svBench.frames[i])),
         remeshMs:samples('shadowverse.remesh'),brushToRenderMs:samples('shadowverse.brush-to-render'),
+        previewMainThreadMs:samples('shadowverse.preview-main-thread'),stampMainThreadMs:samples('shadowverse.brush-stamp-main-thread'),inputMainThreadMs:samples('shadowverse.brush-input-main-thread'),
         heapBefore:svBench.memoryStart,heapAfter:performance.memory?.usedJSHeapSize??null,
         userAgent:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency};
     }""")
     after=qa.fusion(page) if union else qa.pieces(page)
     assert before!=after, "Brush did not change geometry"
     assert result["remeshMs"]["n"]>0 and result["brushToRenderMs"]["n"]>0, "No updates recorded"
-    return {"case":"union" if union else "cylinder","pointerMoves":i,
+    return {"case":"union" if union else "cylinder","tool":tool,"pointerMoves":i,
             "softwareRequested":software,"rendererLooksSoftware":fallback,
             "gpu":gpu,"remeshUpdatesPerSecond":result["remeshMs"]["n"]*1000/result["elapsedMs"],
             **result}
@@ -99,6 +104,7 @@ def measure(page, union, software):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--software",action="store_true",help="Software WebGL smoke test; not hardware acceptance")
+    parser.add_argument("--tool",choices=["add","carve","both"],default="both")
     args=parser.parse_args()
     # Headed by default, using the system GPU. Only request software explicitly.
     opts={"headless":args.software}
@@ -108,9 +114,10 @@ if __name__=="__main__":
     with sync_playwright() as p:
         browser=p.chromium.launch(**opts)
         try:
-            for union in [False,True]:
-                context=browser.new_context(viewport={"width":1440,"height":900})
-                try:
-                    print(json.dumps({"machine":platform.platform(),"processor":platform.processor(),"browser":browser.version,**measure(context.new_page(),union,args.software)}),flush=True)
-                finally:context.close()
+            for tool in (["add","carve"] if args.tool=="both" else [args.tool]):
+                for union in [False,True]:
+                    context=browser.new_context(viewport={"width":1440,"height":900})
+                    try:
+                        print(json.dumps({"machine":platform.platform(),"processor":platform.processor(),"browser":browser.version,**measure(context.new_page(),union,args.software,tool)}),flush=True)
+                    finally:context.close()
         finally:browser.close()

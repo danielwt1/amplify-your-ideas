@@ -31,6 +31,7 @@ python scripts/verify-sculpt-precision.py
 python scripts/verify-hands.py
 python scripts/verify-sculpt-interaction.py
 python scripts/verify-sculpt-delete.py
+python scripts/verify-brush-preview.py
 python scripts/verify-hands-multitouch.py
 python scripts/benchmark-sculpt-browser.py | Tee-Object -FilePath qa-artifacts/benchmark.jsonl
 ```
@@ -43,7 +44,7 @@ la ventana. Se puede seleccionar Chrome instalado mediante
 (si esa ruta existe). Activar aceleración gráfica y revisar `chrome://gpu`.
 `--software` es solo diagnóstico. FPS mide callbacks de animación, no frames
 presentados por GPU; comparar también actualizaciones de malla/s, p50/p95,
-latencia de pincel y memoria JS aproximada. Meta: feedback de 30 FPS en
+latencia de pincel, tiempo de estampado e instalación de malla en el hilo principal y memoria JS aproximada. El benchmark ejecuta Añadir y Tallar sobre cilindro y unión; `--tool add` o `--tool carve` permite aislarlos. Meta: feedback de 30 FPS en
 edición ligera; registrar desviaciones y no extrapolar al resto de equipos.
 
 ## 2. Recorrido manual en la preview con WebGL activo
@@ -52,6 +53,7 @@ edición ligera; registrar desviaciones y no extrapolar al resto de equipos.
 |---|---|---|
 | Cámara | Escultura local, añadir cilindro; orbitar, zoom, pan, vistas frontal/lateral/superior, centrar | Cámara suave; ningún cambio de geometría ni entrada de historial |
 | Manos | Agarrar, aplastar, estirar, doblar, comprimir, retorcer | Deformación localizada continua; clic inmóvil no edita; undo/redo exactos |
+| Fluidez Añadir/Tallar | Arrastrar 10 s a ritmo continuo en cilindro y unión, soltar, deshacer y repetir | Cursor/cámara responsivos, superficie actualizada al terminar, sin saltos de historial ni mallas obsoletas |
 | Jarrón | Cilindro, ensanchar cuerpo, estrechar cuello, vaciar interior, alisar; asa independiente, colocar y unir | Cavidad visible y superficie lisa, asa acoplada, no geometría accidental |
 | Montaje | Selección múltiple, grupo, mover, duplicar, desagrupar, modificar copia, cortar y guardar | Transformación coherente; copia independiente; fragmentos reutilizables |
 | Eliminar | Seleccionar una de dos piezas, Eliminar o Supr, deshacer/rehacer y repetir en B | Solo desaparece la selección, la otra pieza y el otro escultor no cambian; el historial restaura el original |
@@ -102,3 +104,7 @@ Por cada caso: PASS/FAIL/BLOCKED, versión, equipo, tiempo de prueba, pasos,
 observado vs esperado, enlace a captura/archivo/benchmark. Marcar solamente
 criterios realmente comprobados. La suite automatizada de esta guía no acredita
 por sí misma FPS, GPU, teléfono físico, autenticación real ni impresión.
+
+### Medición CPU del worker de pinceles (24 diciembre 2026)
+
+`node scripts/benchmark-brush-preview.mjs` — AMD EPYC 9V74, Node 24.24.0, 25 muestras por tamaño. p95 en ms: normal (77.616 celdas), extracción síncrona 46,32; envío al worker 1,26; ida y vuelta 45,51; estampado 1,22. Grande (554.496 celdas), extracción 97,55; envío 0,49; ida y vuelta 82,50; estampado 0,30. El worker mantiene la misma resolución y raíces de superficie; el hilo de UI aún calcula contactos y aplica estampas, hace upload/render y registra el historial. No equivale a FPS ni latencia visual de navegador. Repetir benchmark WebGL en GPU real; regresión de cancelación/undo con worker demorado todavía pendiente de ejecución visual.
