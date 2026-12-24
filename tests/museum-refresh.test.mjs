@@ -97,3 +97,22 @@ test('room pagination loads the next public page and returning to museum resets 
   assert.equal(f.get('museum-exhibition').value,'recent');
   await f.respond('list',{items:[],next:null});
 });
+
+test('guest collection displays only published room works, not pending or withdrawn',async t=>{
+  const f=fixture(t);f.museum.render('museum');await f.respond('list',{items:[],next:null});
+  f.get('museum-exhibition').value='mine';f.get('museum-exhibition').onchange();
+  await f.respond('collection',{signedIn:false,items:[],next:null});
+  const pub={...artwork(1),round:1,digest:'a'.repeat(64),state:'published',approved:2,required:2,myApproval:true};
+  await f.respond('mine',[pub,{...pub,id:id(2),title:'Oculta',state:'pending'},{...pub,id:id(3),title:'Retirada',state:'withdrawn'}]);
+  assert.deepEqual(f.titles(),['Obra 1']);
+});
+test('account collection paginates without querying private room proposals',async t=>{
+  const f=fixture(t);f.museum.render('museum');await f.respond('list',{items:[],next:null});
+  f.get('museum-exhibition').value='mine';f.get('museum-exhibition').onchange();
+  await f.respond('collection',{signedIn:true,items:Array.from({length:12},(_,i)=>artwork(i+1)),next:id(12)});
+  f.get('museum-room-next').onclick();
+  assert.equal(f.requests[0].args.p_after,id(12));
+  await f.respond('collection',{signedIn:true,items:[artwork(13)],next:null});
+  assert.equal(f.get('museum-room-count').textContent,'Sala 2 de 2');
+  assert.equal(f.titles().length,13);
+});

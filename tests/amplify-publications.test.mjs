@@ -174,3 +174,51 @@ test('museum default page size traverses more than twelve works without duplicat
     for(const {r,p} of created)await call('publication_withdraw',[r.id,secrets[1],p.id]);
   }
 });
+
+test('artist collection spans account rooms, never includes pending or withdrawn works or another artist',async()=>{
+  const works=[];
+  for(let i=0;i<2;i++){
+    const {room:r,inviteCode}=await call('create_room',['Host','painting',2],'host');
+    await call('paint_enable',[r.id,null],'host');
+    await call('guest_join',[null,inviteCode,secrets[1],'Otro artista']);
+    await call('paint_submit',[r.id,null,1,painting],'host');
+    await call('paint_submit',[r.id,secrets[1],1,painting]);
+    const p=await call('publication_propose',[r.id,null,1,'Colección '+i,painting,thumbnail],'host');
+    assert.equal((await call('publication_collection',[null,12],'host')).items.some(a=>a.id===p.id),false);
+    await call('publication_consent',[r.id,null,p.id,p.digest],'host');
+    await approve(r.id,secrets[1],p);works.push({r,p});
+  }
+  const first=await call('publication_collection',[null,1],'host');
+  assert.equal(first.signedIn,true);assert.equal(first.items[0].id,works[1].p.id);assert.equal(first.next,works[1].p.id);assert.equal('artifact' in first.items[0],false);
+  const second=await call('publication_collection',[first.next,1],'host');
+  assert.equal(second.items[0].id,works[0].p.id);
+  assert.deepEqual(await call('publication_collection',[null,12],'stranger'),{signedIn:true,items:[],next:null});
+  assert.deepEqual(await call('publication_collection',[null,12]),{signedIn:false,items:[],next:null});
+  await assert.rejects(call('publication_collection',[first.next,1],'stranger'),/invalid_publication_page/);
+  await call('publication_withdraw',[works[1].r.id,secrets[1],works[1].p.id]);
+  assert.equal((await call('publication_collection',[null,12],'host')).items.some(a=>a.id===works[1].p.id),false);
+});
+
+test('museum visit is opt-in, scoped to actual room members and matching public layouts; exit and expiry remove peers',async()=>{
+  const r=await room(),other=await room();
+  const scope='recent:'+randomUUID(),different='current:'+randomUUID();
+  const visit=(id,secret,s=scope,x=0,z=0,yaw=0)=>call('museum_visit',[id,secret,s,x,z,yaw]);
+  assert.deepEqual(await visit(r.id,secrets[0]),[]);
+  assert.deepEqual(await visit(r.id,secrets[1],scope,1,-2,1),[{slot:'A',x:0,z:0,yaw:0}]);
+  assert.deepEqual(await visit(r.id,secrets[0]),[{slot:'B',x:1,z:-2,yaw:1}]);
+  assert.deepEqual(await visit(other.id,secrets[0]),[]);
+  assert.deepEqual(await visit(r.id,secrets[1],different),[]);
+  assert.deepEqual(await visit(r.id,secrets[0]),[]);
+  await assert.rejects(visit(r.id,secrets[2]),/museum_visit_inaccessible|invalid_guest/);
+  await assert.rejects(visit(r.id,secrets[0],'mine:'+randomUUID()),/invalid_museum_visit/);
+  await assert.rejects(visit(r.id,secrets[0],scope,999),/invalid_museum_visit/);
+  await visit(r.id,secrets[1]);
+  await call('museum_visit',[r.id,secrets[1],different,null,null,null]); // stale exit
+  assert.equal((await visit(r.id,secrets[0])).length,1);
+  await db.query("update shadowverse_private.museum_presence set seen_at=clock_timestamp()-interval '9 seconds' where room_id=$1",[r.id]);
+  assert.deepEqual(await visit(r.id,secrets[0]),[]);
+  await visit(r.id,secrets[1]);
+  await call('museum_visit',[r.id,secrets[1],scope,null,null,null]);
+  assert.deepEqual(await visit(r.id,secrets[0]),[]);
+  for(const role of ['anon','authenticated'])await assert.rejects(db.transaction(async tx=>{await tx.exec('set local role '+role);await tx.query('select * from shadowverse_private.museum_presence');}),/permission denied/);
+});
