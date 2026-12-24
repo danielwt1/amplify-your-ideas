@@ -14,6 +14,8 @@ import { deformClayByHand, prepareHandSource,type HandSource, applyClayBrush, br
 import { source, sourceColors } from './provenance.ts';
 import { cutPlane, type CutAxis } from './sculpt-operations.ts';
 import { BrushTrail, brushCursorMatrix, strokePressure } from './brush-trail.ts';
+import {BrushInputBuffer} from './brush-input.ts';
+import {clayContact} from './clay-contact.ts';
 
 export type BrushTool = ClayBrush | 'hands';
 export type CameraProjection = 'perspective' | 'orthographic';
@@ -235,6 +237,8 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   type HandDrag={source?:HandSource;gesture:HandGesture;plane:THREE.Plane;worldAnchor:THREE.Vector3;right:THREE.Vector3;up:THREE.Vector3;startX:number;startY:number;pressure:number;sensitivity:number;id:number;sent:boolean;busy:boolean;base:ClayState;priorChanged:boolean;segmentChanged:boolean;lastPointer:PointerEvent;lastRequested?:string;lastApplied?:string;pair?:{ids:[number,number];start:[XYZ,XYZ];current:[XYZ,XYZ];normal:XYZ}};
   let handFrame=0,handEvent:PointerEvent|undefined,handId=0;
   let cursorFrame=0,cursorEvent:PointerEvent|undefined;
+  const brushInputs=new BrushInputBuffer<PointerEvent>();
+  let brushInputFrame=0;
   let handWorker:Worker|undefined,handWorkerUnavailable=false;
   let stroke: {
     piece: Piece;
@@ -455,6 +459,24 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function hit(event: {clientX: number; clientY: number}, targets: THREE.Object3D[]) {
     return setRay(event) ? ray.intersectObjects(targets, false)[0] : undefined;
   }
+  // Pick against the current field, not an obsolete render mesh, while the
+  // worker is catching up. Other pieces still participate in occlusion.
+  function brushHit(event:{clientX:number;clientY:number}):THREE.Intersection|undefined{
+    const targets=[...meshes.values()];
+    const pending=previewPending??previewFlight?.piece;
+    const mesh=pending&&meshes.get(pending.id);
+    if(!pending?.clay||!pending.grid||!mesh)return hit(event,targets);
+    if(!setRay(event))return;
+    const other=ray.intersectObjects(targets.filter(target=>target!==mesh),false)[0];
+    const inverse=mesh.matrixWorld.clone().invert();
+    const local=ray.ray.clone().applyMatrix4(inverse);
+    const contact=clayContact(pending.clay,pending.grid,local.origin.toArray(),local.direction.toArray());
+    if(!contact)return other;
+    const point=mesh.localToWorld(new THREE.Vector3(...contact.point));
+    const distance=point.distanceTo(ray.ray.origin);
+    if(other&&other.distance<distance)return other;
+    return {point,normal:new THREE.Vector3(...contact.normal),distance,object:mesh};
+  }
   function floorPoint(event: PointerEvent) {
     if (!setRay(event)) return undefined;
     const intersection = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
@@ -464,6 +486,22 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   // Opt-in browser benchmark; no telemetry or performance entries in normal use.
   const benchmark=new URLSearchParams(location.search).get('benchmark')==='1';
   let firstBrushInput:number|undefined;
+  let brushRenderFrame=0,brushMeshReady=false;
+  function requestBrushRender(meshReady=false){
+    brushMeshReady ||= meshReady;
+    if(brushRenderFrame)return;
+    brushRenderFrame=requestAnimationFrame(()=>{
+      brushRenderFrame=0;
+      const started=benchmark?performance.now():0;
+      render();
+      if(benchmark){
+        const end=performance.now();
+        performance.measure('shadowverse.brush-render-submit',{start:started,end});
+        if(brushMeshReady&&firstBrushInput!==undefined){performance.measure('shadowverse.brush-to-render',{start:firstBrushInput,end});firstBrushInput=undefined;}
+      }
+      brushMeshReady=false;
+    });
+  }
   function replaceBrushGeometry(piece: Piece, restorePreview = false) {
     const started=benchmark?performance.now():0;
     const mesh = meshes.get(piece.id);
@@ -501,7 +539,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       mesh.material.vertexColors=false;mesh.material.color.set('#cf9776');
       mesh.material.flatShading=false;mesh.material.needsUpdate=true;
     }
-    render();
+    requestBrushRender(true);
   }
   function flushBrushPreview(){
     const pending=previewPending??previewFlight?.piece;
@@ -537,33 +575,34 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
           const end=performance.now();
           performance.measure('shadowverse.remesh',{start:flight.started,end});
           performance.measure('shadowverse.preview-main-thread',{start:started,end});
-          if(firstBrushInput!==undefined){performance.measure('shadowverse.brush-to-render',{start:firstBrushInput,end});firstBrushInput=undefined;}
         }
-        if(previewPending)queueBrushPreview(previewPending);
+        if(previewPending)dispatchBrushPreview();
       };
       return worker;
     }catch{brushWorkerUnavailable=true;return undefined;}
   }
+  function dispatchBrushPreview(){
+    if(previewFrame)cancelAnimationFrame(previewFrame);
+    previewFrame=0;
+    if(previewFlight)return;
+    const latest=previewPending;previewPending=undefined;
+    if(!latest)return;
+    const worker=getBrushWorker();
+    if(!worker){replaceBrushGeometry(latest);return;}
+    const revision=++previewRevision,started=benchmark?performance.now():0;
+    previewFlight={revision,piece:latest,clay:latest.clay,started};
+    const job:BrushPreviewJob={revision,piece:latest};
+    try{worker.postMessage(job);}
+    catch{brushWorkerUnavailable=true;flushBrushPreview();}
+  }
   function queueBrushPreview(piece:Piece){
     const mesh=meshes.get(piece.id);if(mesh)delete mesh.userData.geometryStamp;
     previewPending=piece;
-    if(previewFrame||previewFlight)return;
-    previewFrame=requestAnimationFrame(()=>{
-      previewFrame=0;
-      const latest=previewPending;previewPending=undefined;
-      if(!latest)return;
-      const worker=getBrushWorker();
-      if(!worker){replaceBrushGeometry(latest);return;}
-      const revision=++previewRevision,started=benchmark?performance.now():0;
-      previewFlight={revision,piece:latest,clay:latest.clay,started};
-      const job:BrushPreviewJob={revision,piece:latest};
-      try{worker.postMessage(job);}
-      catch{brushWorkerUnavailable=true;flushBrushPreview();}
-    });
+    if(!previewFrame&&!previewFlight)previewFrame=requestAnimationFrame(dispatchBrushPreview);
   }
   function scheduleGeometry(piece: Piece, restorePreview = false) {
     if(restorePreview)discardBrushPreview();
-    if(!restorePreview&&(stroke?.tool==='add'||stroke?.tool==='carve')&&!brushWorkerUnavailable){
+    if(!restorePreview&&(stroke&&stroke.tool!=='hands')&&!brushWorkerUnavailable){
       queueBrushPreview(piece);return;
     }
     if (restorePreview && updateFrame) { cancelAnimationFrame(updateFrame); updateFrame = 0; }
@@ -604,7 +643,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       hideCursors();
       return;
     }
-    const intersection = hit(event, [...meshes.values()]);
+    const intersection = view.tool==='hands'?hit(event,[...meshes.values()]):brushHit(event);
     if (!intersection || (stroke && intersection.object.userData.pieceId !== stroke.piece.id)) { hideCursors(); return; }
     const object = intersection.object;
     const point = object.worldToLocal(intersection.point.clone());
@@ -631,7 +670,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       if (mirroredPoint.distanceTo(point) > .01) placeCursor(mirroredCursor, object, mirroredPoint, mirroredNormal, radius);
       else mirroredCursor.visible = false;
     } else mirroredCursor.visible = false;
-    render();
+    if(tool==='hands')render();else requestBrushRender();
   }
 
   function queueBrushCursor(event:PointerEvent){
@@ -757,7 +796,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       active.lastClient=[event.clientX,event.clientY];
       const mesh = meshes.get(active.piece.id);
       if (!mesh) return;
-      const intersection = hit(event, [...meshes.values()]);
+      const intersection = brushHit(event);
       // Never paint through another piece or onto the far side of a selected object via a ray hit on an occluder.
       if (!intersection || intersection.object !== mesh) { active.trail.break(); return; }
       const point = mesh.worldToLocal(intersection.point.clone()).toArray();
@@ -793,12 +832,26 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     }
   }
 
+  function drainBrushInput(){
+    if(brushInputFrame)cancelAnimationFrame(brushInputFrame);
+    brushInputFrame=0;
+    const inputStart=benchmark?performance.now():0;
+    const batch=brushInputs.drain();
+    for(const sample of batch)sculpt(sample);
+    if(previewPending&&!previewFlight)dispatchBrushPreview();
+    if(benchmark&&batch.length)performance.measure('shadowverse.brush-input-main-thread',{start:inputStart,end:performance.now()});
+  }
   function cancelStroke(settleCompleted=true) {
+    if(brushInputFrame)cancelAnimationFrame(brushInputFrame);
+    brushInputFrame=0;brushInputs.clear();
+    if(brushRenderFrame)cancelAnimationFrame(brushRenderFrame);
+    brushRenderFrame=0;brushMeshReady=false;
+    const lostPreview=previewPending??previewFlight?.piece;
     // A cancelled gesture must never receive an obsolete worker mesh.
     // A completed gesture may still have a final preview waiting; settle it
     // before framing, navigation or another operation reads its geometry.
     if(stroke||!settleCompleted)discardBrushPreview();else flushBrushPreview();
-    if(stroke)firstBrushInput=undefined;
+    if(stroke){firstBrushInput=undefined;brushMeshReady=false;}
     if(stroke?.hand){handWorker?.terminate();handWorker=undefined;}
     if(handFrame)cancelAnimationFrame(handFrame);handFrame=0;handEvent=undefined;
     const active = stroke;
@@ -811,6 +864,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       if (updateFrame) cancelAnimationFrame(updateFrame);
       updateFrame = 0; dirtyPiece = undefined;
       replaceBrushGeometry(active.piece, true);
+    }else if(active&&lostPreview){
+      // A new, unchanged click may have started while the previous committed
+      // gesture was still remeshing. Keep that committed material visible.
+      replaceBrushGeometry(lostPreview);
     }
     for(const pointer of pointers)if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
   }
@@ -847,8 +904,8 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (event.button !== 0 || view.combined || navigating || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
     if (!brushActive()) return;
-    flushBrushPreview();
-    const id = hit(event, [...meshes.values()])?.object.userData.pieceId;
+    if(view.tool==='hands')flushBrushPreview();
+    const id = (view.tool==='hands'?hit(event,[...meshes.values()]):brushHit(event))?.object.userData.pieceId;
     if (typeof id !== 'string') return;
     if (id !== view.selected) onSelect(id);
     const piece = selected();
@@ -874,7 +931,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       stroke.hand={gesture:{mode:view.handMode??'grab',anchor:local.toArray(),normal:localNormal(intersection).toArray(),tangent:localRight.toArray(),delta:[0,0,0],
         horizontal:0,vertical:0,radius:view.handRadius??.65,strength:stroke.strength,falloff:stroke.falloff},plane:new THREE.Plane().setFromNormalAndCoplanarPoint(direction,a),worldAnchor:a,right:localRight,up:localUp,startX:event.clientX,startY:event.clientY,pressure:handPressure(event.pointerType,event.pressure),sensitivity:view.handSensitivity??1.5,id:++handId,sent:false,busy:false,base:stroke.before,priorChanged:false,segmentChanged:false,lastPointer:event};
       canvas.style.cursor='grabbing';showBrush(event);
-    }else {if(view.tool==='add'||view.tool==='carve')getBrushWorker();sculpt(event);}
+    }else {getBrushWorker();sculpt(event);if(previewPending&&!previewFlight)dispatchBrushPreview();showBrush(event);}
   });
   canvas.addEventListener('pointermove', event => {
     const hand=stroke?.hand;
@@ -887,11 +944,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (down?.pointer === event.pointerId && stroke) {
       // Hardware sampling can provide a curved path rather than just the
       // pointermove endpoint. Preserve those contacts in chronological order.
-      const inputStart=benchmark?performance.now():0;
       const coalesced=event.getCoalescedEvents?.()??[];
-      for(const sample of coalesced)sculpt(sample);
-      sculpt(event);
-      if(benchmark)performance.measure('shadowverse.brush-input-main-thread',{start:inputStart,end:performance.now()});
+      for(const sample of coalesced)brushInputs.push(sample);
+      brushInputs.push(event);
+      if(!brushInputFrame)brushInputFrame=requestAnimationFrame(drainBrushInput);
     }
     queueBrushCursor(event);
   });
@@ -907,7 +963,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       handWorker?.terminate();handWorker=undefined;
       // Always sample the final pointer, including an exact reversal to start.
       deformHand(event,true);hideCursors();
-    }else if (stroke) sculpt(event,true);
+    }else if (stroke) {drainBrushInput();sculpt(event,true);}
     down = undefined;
     if (stroke) {
       const finished = stroke;
@@ -1155,6 +1211,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     showCutPreview();
     showSymmetryPlane();
     setOrbit();
+    if(isBrushTool(view.tool)&&view.tool!=='hands'&&!view.combined)getBrushWorker();
     if (view.placementPreview && placementActive()) {
       const {shape,dimensions}=view.placementPreview;
       placementGhost=new THREE.Mesh(primitiveGeometry(shape,dimensions), new THREE.MeshBasicMaterial({
