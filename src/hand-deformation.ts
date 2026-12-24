@@ -112,3 +112,11 @@ export function twoHandGesture(base:HandGesture,start:[XYZ,XYZ],current:[XYZ,XYZ
     radius:clamp(Math.max(base.radius,length*.65+base.radius*.5),.05,4),
     horizontal:0,vertical:0,pair:{logScale:length>1e-6?Math.log(Math.max(next,length*.1)/length):0,angle}};
 }
+
+
+/** Mouse travel can be amplified without altering the touch/pen gesture or
+ * changing the origin. Returning to the anchor always produces a zero delta. */
+export function mouseHandGesture(base:HandGesture,delta:XYZ,horizontal:number,vertical:number,pointerType:string,sensitivity:number,strength:number):HandGesture{
+  const gain=pointerType==='mouse'?clamp(Number.isFinite(sensitivity)?sensitivity:1,0.5,2.5):1;
+  return {...base,delta:scale(delta,gain),horizontal:horizontal*gain,vertical:vertical*gain,strength};
+}

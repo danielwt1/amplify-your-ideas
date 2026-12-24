@@ -29,6 +29,7 @@ python scripts/verify-sculpt-workshop.py --suite all
 python scripts/verify-sculpt-journey.py
 python scripts/verify-sculpt-precision.py
 python scripts/verify-hands.py
+python scripts/verify-sculpt-interaction.py
 python scripts/verify-hands-multitouch.py
 python scripts/benchmark-sculpt-browser.py | Tee-Object -FilePath qa-artifacts/benchmark.jsonl
 ```

@@ -741,3 +741,11 @@ summary:hover { color: var(--text); }
 [data-render-failed="true"] > :not(.render-recovery) { display: none !important; }
 .render-recovery { display: grid; gap: 12px; justify-items: start; max-width: 560px; margin: 24px auto; padding: 16px; color: var(--text, #f3f4f5); background: var(--surface, #2c2f33); border-left: 3px solid var(--player-d, #f6d775); }
 .render-recovery p { margin: 0; }
+
+
+.hand-mouse-hint{display:none}
+@media (any-pointer:fine){
+  .hand-mouse-hint:not([hidden]){display:block;color:var(--secondary);font-size:.8rem;line-height:1.4}
+}
+@media (any-pointer:coarse) and (not (any-pointer:fine)){#hand-sensitivity-field{display:none}}
+#hand-sensitivity-value{min-width:4ch;font-variant-numeric:tabular-nums}

@@ -15,7 +15,7 @@ self.addEventListener('message',(event:MessageEvent<HandJob>)=>{
     if(!changed){self.postMessage({id,changed});return;}
     const data=preservedClayData(piece);
     const surface=claySurface(clayVolume(piece.clay!,piece.grid!),data?.signed,data?.refinement);
-    const preview=handPreview(surface);
+    const preview=handPreview(surface,piece.grid!.pitch,piece.grid!.origin);
     self.postMessage({id,changed,piece,preview},{transfer:[preview.positions.buffer,preview.indices.buffer,preview.normals.buffer,piece.clay!.buffer as ArrayBuffer]});
   }catch(error){self.postMessage({id:job.id,error:error instanceof Error?error.message:'No se pudo deformar la pieza.'});}
 });
