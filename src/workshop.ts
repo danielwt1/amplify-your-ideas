@@ -677,9 +677,11 @@ export function startWorkshop() {
     button('ungroup-pieces').disabled = !selected.some(piece => piece.group) || disabled;
     button('export-selection').disabled = button('export-selection-stl').disabled = !selected.length || disabled;
     input('keep-cutters').disabled = select('boolean-mode').value !== 'difference';
-    isolateToggle.disabled = removeButton.disabled = !id || disabled;
+    isolateToggle.disabled = !id || disabled;
+    removeButton.disabled = !selected.length || disabled || Boolean(pendingBase);
     isolateToggle.textContent = isolated ? 'Mostrar todas' : selected.length > 1 ? 'Aislar selección' : 'Aislar pieza';
-    removeButton.textContent = selected.length > 1 ? 'Quitar selección' : 'Quitar pieza';
+    get('remove-piece-label').textContent = selected.length > 1 ? `Eliminar ${selected.length}` : 'Eliminar';
+    removeButton.setAttribute('aria-label',selected.length>1?`Eliminar ${selected.length} piezas seleccionadas`:'Eliminar pieza seleccionada');
     isolateToggle.setAttribute('aria-pressed', String(isolated));
     saveButton.disabled = !pieces[participant].length;
     joinWorkshop.disabled = pieces[participant].length < 2 || disabled;
@@ -1094,13 +1096,20 @@ export function startWorkshop() {
     register();refresh();
   };
   removeButton.onclick = () => {
+    if (!guardComponents()) return;
     const ids = new Set(selections[participant]);
     if (!ids.size) return;
     const project = pieces[participant];
-    project.splice(0, project.length, ...project.filter(piece => !ids.has(piece.id)));
+    const remaining=project.filter(piece => !ids.has(piece.id));
+    const removed=project.length-remaining.length;
+    if(!removed)return;
+    project.splice(0, project.length, ...remaining);
     setSelected([]);
-    isolated = false; tool = 'orbit';
-    register(); refresh();
+    isolated = false; tool = remaining.length?'select':'orbit'; multiSelect=false;
+    useNavigation(false);
+    if(!register())return;
+    refresh();
+    status.textContent=removed===1?'Pieza eliminada. Puedes deshacer.':`${removed} piezas eliminadas. Puedes deshacer.`;
   };
 
   function stepHistory(redo: boolean) {
