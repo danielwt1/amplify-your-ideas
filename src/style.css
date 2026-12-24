@@ -749,3 +749,6 @@ summary:hover { color: var(--text); }
 }
 @media (any-pointer:coarse) and (not (any-pointer:fine)){#hand-sensitivity-field{display:none}}
 #hand-sensitivity-value{min-width:4ch;font-variant-numeric:tabular-nums}
+
+/* Deletion is local to the visible selection and remains a reversible action. */
+#remove-piece:not(:disabled):is(:hover,:focus-visible){color:#ffb4a5;border-color:#e39b89}

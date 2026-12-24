@@ -30,6 +30,7 @@ python scripts/verify-sculpt-journey.py
 python scripts/verify-sculpt-precision.py
 python scripts/verify-hands.py
 python scripts/verify-sculpt-interaction.py
+python scripts/verify-sculpt-delete.py
 python scripts/verify-hands-multitouch.py
 python scripts/benchmark-sculpt-browser.py | Tee-Object -FilePath qa-artifacts/benchmark.jsonl
 ```
@@ -53,6 +54,7 @@ edición ligera; registrar desviaciones y no extrapolar al resto de equipos.
 | Manos | Agarrar, aplastar, estirar, doblar, comprimir, retorcer | Deformación localizada continua; clic inmóvil no edita; undo/redo exactos |
 | Jarrón | Cilindro, ensanchar cuerpo, estrechar cuello, vaciar interior, alisar; asa independiente, colocar y unir | Cavidad visible y superficie lisa, asa acoplada, no geometría accidental |
 | Montaje | Selección múltiple, grupo, mover, duplicar, desagrupar, modificar copia, cortar y guardar | Transformación coherente; copia independiente; fragmentos reutilizables |
+| Eliminar | Seleccionar una de dos piezas, Eliminar o Supr, deshacer/rehacer y repetir en B | Solo desaparece la selección, la otra pieza y el otro escultor no cambian; el historial restaura el original |
 | Unión A/B | A: cilindro bajo. B: dos conos. Fusionar, verificar frontal/lateral, cambiar material y Ver aportes | Conos reconocibles, cilindro preservado, sin escalones ni montaña artificial; aportes identificables |
 | Edición de unión | Exportar STL; entrar Moldear unión y Finalizar sin trazo; exportar nuevamente. Después editar, deshacer y Restablecer unión | Sin edición, STL idéntico byte por byte y mapa A/B presente; reset recupera el original |
 | Recuperación | Recargar, abrir esculturas y volver a la unión; comprobar tamaños y exportar | No pérdida ni modificación accidental, no visor vacío |
