@@ -57,3 +57,32 @@ actual/anterior y video. La votación no requiere modelo de IA ni un scheduler;
 el video se calcula en el cliente. El almacenamiento de votos añade una
 fila por cuenta, obra y semana. Moderación y límites de uso a gran escala
 siguen pendientes de revisión antes de una apertura pública masiva.
+
+## Museo 3D recorrible
+
+- Vista 3D por defecto: hasta doce obras por sala en orden del filtro público
+  (recientes o exposición semanal), pinturas enmarcadas y esculturas sobre bases.
+  La miniatura ocupa temporalmente el lugar hasta cargar el artefacto original
+  cercano. La geometría se valida en un worker y se muestra a escala uniforme,
+  sin recomponer la obra ni modificar sus proporciones.
+- Navegación: WASD/flechas para caminar, arrastrar para mirar, clic/tap en una
+  obra, botones de obra anterior/siguiente para aproximación y Entrada para
+  regresar al inicio. Controles táctiles en pantalla y vista Galería sin WebGL.
+- La lista y el museo comparten el mismo listado público y paginación; no se
+  solicitan artefactos privados. Se libera el renderer, texturas y worker al salir.
+- Publicar: la propuesta no se muestra hasta que todos los autores (incluido el
+  anfitrión) consientan. El panel de la sala consulta estado cada cuatro segundos
+  mientras esté pendiente; el enlace directo aparece al publicarse. Mis
+  publicaciones muestra aprobación pendiente o enlace a la obra pública de la
+  sala activa/guardada. Se mantiene la política actual de retiro y consentimiento.
+
+Pruebas de navegador (requiere Vite dev):
+```sh
+npm run dev -- --port 4196
+python scripts/verify-museum-room.py
+```
+Valida pintura y escultura original con fixtures locales públicos, movimiento,
+detalle, vista de lista y dimensiones escritorio/móvil. Prueba complementaria en
+Amplify: dos participantes proponen, aprueban desde dos perfiles, el anfitrión
+observa el estado sin recargar, abre la obra pública y después Obras recientes.
+Comprobar que una propuesta pendiente nunca aparece en el recorrido 3D.

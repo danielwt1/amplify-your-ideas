@@ -18,17 +18,18 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
   const presentation=document.createElement('select');for(const value of presentations){const option=document.createElement('option');option.value=value;option.textContent=presentationLabels[value];presentation.append(option);}presentationLabel.append(presentation);
   const button=(label:string)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.className='game-room-secondary';return b;};
   const propose=button('Proponer obra'),refresh=button('Actualizar estado'),consent=button('Dar mi consentimiento'),withdraw=button('Retirar propuesta u obra');
-  const link=document.createElement('a');link.textContent='Ver obra pública';link.hidden=true;
-  panel.append(heading,message,preview,title,storyLabel,presentationLabel,propose,refresh,consent,withdraw,link);
+  const link=document.createElement('a');link.textContent='Ver mi obra pública';link.hidden=true;
+  const museumLink=document.createElement('a');museumLink.textContent='Abrir museo';museumLink.href='#museo';museumLink.hidden=true;
+  panel.append(heading,message,preview,title,storyLabel,presentationLabel,propose,refresh,consent,withdraw,link,museumLink);
   let current:LobbyRoom|undefined,draft:PublicationDraftArtifact|undefined,proposal:Publication|null|undefined,scope='',generation=0,busy=false,seen='',dispose=()=>{};
   const identity=()=>({roomId:current?.id,secret:secret()});
   function draw(){
     const p=proposal;title.hidden=storyLabel.hidden=presentationLabel.hidden=propose.hidden=Boolean(p)||!current?.isHost||!draft||p===undefined;
     consent.hidden=!p||p.state!=='pending'||p.myApproval;consent.disabled=busy||!p||seen!==p.digest;
     withdraw.hidden=!p||p.state==='withdrawn';withdraw.disabled=busy;
-    link.hidden=p?.state!=='published';if(p)link.href='#obra/'+p.id;
+    link.hidden=museumLink.hidden=p?.state!=='published';if(p)link.href='#obra/'+p.id;
     propose.disabled=busy;refresh.disabled=busy;
-    if(p)message.textContent=p.state==='withdrawn'?'Esta propuesta fue retirada.':p.state==='published'?'Publicada con consentimiento de todos.':`«${p.title}» · ${p.approved}/${p.required} participantes aprobaron. ${p.myApproval?'Ya diste tu consentimiento.':'Revisa la obra exacta antes de consentir.'}`;
+    if(p)message.textContent=p.state==='withdrawn'?'Esta propuesta fue retirada.':p.state==='published'?'¡Publicada! Ya aparece en Obras recientes del museo.':`«${p.title}» · ${p.approved}/${p.required} participantes aprobaron. ${p.myApproval?'Ya diste tu consentimiento. Esperando a los demás autores.':'Revisa la obra exacta y aprueba también si eres anfitrión.'} Todavía no es pública.`;
     else if(proposal===null)message.textContent=current?.isHost?draft?'Puedes proponer la obra conjunta. Todos deberán aprobarla.':'Genera el resultado conjunto para poder proponerlo.':'Esperando la propuesta del anfitrión. Actualiza para revisar la pieza.';
   }
   async function show(p:Publication|null,t:number){
@@ -56,6 +57,9 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
   propose.onclick=()=>{if(!draft||!input.value.trim())return;void action(()=>api.propose(identity(),current!.round,input.value.trim(),encodeArtifact(draft!,presentation.value as Presentation),story.value.trim(),presentation.value as Presentation));};
   consent.onclick=()=>{if(proposal&&seen===proposal.digest&&confirm('¿Aceptas publicar esta obra, su historia y los nombres de sus autores?'))void action(()=>api.consent(identity(),proposal!));};
   withdraw.onclick=()=>{if(proposal&&confirm('Retirar oculta definitivamente esta propuesta u obra del museo. ¿Continuar?'))void action(()=>api.withdraw(identity(),proposal!));};
+  // A proposal may become public from another tab/participant. Poll without
+  // repeating the expensive artifact preview when its immutable digest matches.
+  window.setInterval(()=>{if(location.hash==='#sala'&&!document.hidden&&!panel.hidden&&current&&current.phase==='revealed'&&!busy&&(!proposal||proposal.state==='pending'))void action(()=>api.status(identity(),current!.round));},4000);
   window.addEventListener('hashchange',()=>{if(location.hash!=='#sala'){generation++;scope='';busy=false;dispose();panel.hidden=true;preview.replaceChildren();seen='';proposal=undefined;current=undefined;draft=undefined;}});
   return (room:LobbyRoom,artifact?:PublicationDraftArtifact)=>{
     if(location.hash!=='#sala')return;

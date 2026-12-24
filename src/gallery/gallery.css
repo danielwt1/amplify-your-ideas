@@ -22,3 +22,37 @@
 .museum-actions select{font:inherit;color:inherit;background:#202a2a;border:1px solid #53615e;border-radius:5px;padding:9px}
 .museum-story{max-width:68ch;white-space:pre-wrap;overflow-wrap:anywhere;color:#d9e1db;line-height:1.55}
 #museum-vote[aria-pressed=true]{background:#28473e;border-color:#9ed8c7;color:#c5f2e2}
+
+/* Walkable, responsive museum. The room is the primary surface. */
+.game-content:has(#game-museum:not([hidden])){width:100%;max-width:100%;padding:clamp(12px,2vw,30px) clamp(14px,3vw,48px)}
+.game-content:has(#game-museum:not([hidden])) .game-brand{margin-bottom:10px;font-size:22px}
+#game-museum,#game-artwork{max-width:none;width:100%}
+#game-museum h1{font-size:clamp(29px,3vw,44px);margin:0 0 8px}
+#game-museum .game-back{margin-bottom:0}
+#game-museum .museum-actions{margin:8px 0}
+#game-museum #museum-status{margin:5px 0;font-size:13px}
+#game-museum .museum-view-switch button[aria-pressed=true]{background:#b8d1c1!important;color:#152922!important;border-color:#b8d1c1!important}
+#game-museum [hidden]{display:none!important}
+.museum-room{background:#252c29;border:1px solid #968b75;border-radius:6px;overflow:hidden}
+.museum-room-shell{position:relative;height:clamp(365px,64vh,730px);isolation:isolate}
+.museum-room-shell canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.museum-room-shell canvas:active{cursor:grabbing}
+.museum-room-hud{position:absolute;inset:14px 14px auto;display:flex;gap:12px;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.museum-room-info{display:grid;gap:5px;background:#17241fec;padding:12px 15px;border:1px solid #9aaf9b;border-radius:5px;max-width:min(340px,55%);pointer-events:auto}
+.museum-room-info strong{font:400 19px/1.25 Georgia,serif;overflow-wrap:anywhere;color:#f3e7d6}
+.museum-room-info small{color:#c7d4cb;font-size:12px;overflow-wrap:anywhere}
+.museum-room-nav{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}
+.game-shell .museum-room-shell button{padding:9px 12px!important;background:#17241fe8!important;border:1px solid #a1b6a9!important;border-radius:4px!important;color:#f5e8d6!important;font-size:13px!important;min-height:38px;touch-action:none}
+.game-shell .museum-room-shell button:disabled{opacity:.45;cursor:default}
+.museum-room-directions{position:absolute;bottom:38px;left:14px;display:grid;grid-template-columns:repeat(3,auto);gap:4px}
+.museum-room-directions button:first-child{grid-column:2}
+.museum-room-directions button:nth-child(2){grid-column:1;grid-row:2}
+.museum-room-help{position:absolute;bottom:5px;left:14px;right:14px;text-align:right;font-size:12px!important;margin:0!important;color:#f6e6d1!important;text-shadow:0 1px 4px #000}
+.museum-mine-row{flex-wrap:wrap;justify-content:flex-start}
+.museum-mine-row span{flex:1 1 230px}
+.game-shell .museum-mine-row button{padding:8px 10px!important;border:1px solid #85958b!important;border-radius:4px!important;font-size:13px!important}
+.publication-panel>a{color:#a2ecd4;font-weight:600}
+@media(max-width:680px){.museum-room-shell{height:clamp(410px,65vh,620px)}.museum-room-hud{inset:8px;display:grid;grid-template-columns:1fr}.museum-room-info{max-width:100%;padding:8px 10px;grid-template-columns:1fr auto;align-items:center}.museum-room-info small{grid-column:1}.museum-room-info button{grid-column:2;grid-row:1/4}.museum-room-nav{justify-content:flex-end}.museum-room-directions{left:8px;bottom:32px}.museum-room-help{text-align:left;font-size:10px!important}.game-shell .museum-room-shell button{min-height:44px;padding:7px 9px!important}}
+.game-shell .museum-grid .museum-card{background:#25302f!important;border:1px solid #53615e!important;border-radius:6px!important;padding:12px!important}
+.game-shell .museum-grid .museum-card:is(:hover,:focus-visible){border-color:#9ed8c7!important}
+#museum-mine{max-height:180px;overflow:auto}
