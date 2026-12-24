@@ -512,16 +512,18 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
   const upper = [0, 1, 2].map(axis => Math.max(...bounds.map(point => point[axis])) + margin) as XYZ;
   if (tool !== 'carve'&&!drill) field = extendField(field, lower, upper);
   const { grid, clay } = field;
-  const result = clay.slice();
+  let result:Uint8Array|undefined;
   const volume = clayVolume(clay, grid);
   const min = lower.map((value, axis) => Math.max(0, Math.floor((value - grid.origin[axis]) / grid.pitch))) as XYZ;
   const max = upper.map((value, axis) => Math.min(grid.dimensions[axis] - 1, Math.floor((value - grid.origin[axis]) / grid.pitch))) as XYZ;
-  let changed = false;
   for (let y = min[1]; y <= max[1]; y++) for (let z = min[2]; z <= max[2]; z++) for (let x = min[0]; x <= max[0]; x++) {
     const px = grid.origin[0] + (x + .5) * grid.pitch;
     const py = grid.origin[1] + (y + .5) * grid.pitch;
     const pz = grid.origin[2] + (z + .5) * grid.pitch;
     const index = voxelIndex(volume, x, y, z);
+    // Material already equal to the requested stamp cannot change. Avoid
+    // calculating distance/normal/falloff for these cells on every sample.
+    if((addOrCarve||drill)&&clay[index]===Number(tool==='add'))continue;
     let stamp = stamps[0], distance = Infinity;
     for (const candidate of stamps) {
       const dx=px-candidate.point[0],dy=py-candidate.point[1],dz=pz-candidate.point[2];
@@ -582,9 +584,9 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
       }
       value = sampled(volume, grid, px + dx, py + dy, pz + dz);
     }
-    if (value !== clay[index]) { result[index] = value; changed = true; }
+    if (value !== clay[index]) { (result??=clay.slice())[index] = value; }
   }
-  if (!changed) return false;
+  if (!result) return false;
   if (!result.includes(1)) throw new Error('El pincel eliminaría toda la pieza. Reduce su tamaño o intensidad.');
   piece.grid = grid;
   piece.clay = result;
