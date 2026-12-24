@@ -322,6 +322,9 @@ export function startWorkshop() {
     const hands=hasBrush&&currentTool==='hands';
     get('sculpt-hand-mode-field').hidden=!hands;
     get('hand-multi-hint').hidden=!hands;
+    get('hand-mouse-hint').hidden=!hands;
+    get('hand-sensitivity-field').hidden=!hands;
+    get('hand-sensitivity-value').textContent=input('hand-sensitivity').valueAsNumber.toFixed(1).replace('.',',')+'×';
     get('hand-radius-field').hidden=!hands;
     get('hand-radius-value').textContent=input('hand-radius').valueAsNumber.toFixed(2).replace('.',',');
     get('clay-radius-field').hidden = !hasBrush || editingFusion||hands;
@@ -422,7 +425,7 @@ export function startWorkshop() {
     })));
   }
   function brushOptions() {
-    return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
+    return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,handSensitivity:input('hand-sensitivity').valueAsNumber,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
       onError: (message: string) => { status.textContent = message; },
       onBrushNoChange: () => { status.textContent = 'El trazo no cambió la superficie. Prueba mayor tamaño o intensidad, o una zona con relieve.'; }};
   }
@@ -888,7 +891,12 @@ export function startWorkshop() {
     refresh();
   }
   for (const item of brushButtons) item.button.onclick = () => selectBrush(item.brush);
-  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry,input('hand-radius'),select('sculpt-hand-mode')]) field.oninput = refresh;
+  function updateBrushSettings(){
+    // Settings affect the next gesture only: no remesh, history or fusion rebuild.
+    syncViewerTools();
+    viewer.setBrushOptions({radius:editingFusion?fusionRadius.valueAsNumber:radius.valueAsNumber,...brushOptions()});
+  }
+  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry,input('hand-radius'),input('hand-sensitivity'),select('sculpt-hand-mode')]) field.oninput = updateBrushSettings;
 
   chooser.onchange = () => {
     clearPreview(); cancelPlacement();

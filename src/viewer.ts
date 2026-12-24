@@ -1,6 +1,7 @@
-import {handPressure,twoHandGesture,type HandMode,type HandGesture} from './hand-deformation.ts';
+import {handPressure,mouseHandGesture,twoHandGesture,type HandMode,type HandGesture} from './hand-deformation.ts';
 import type {HandPreview} from './hand-preview.ts';
 import type {HandJob} from './hand-worker.ts';
+import {sculptGeometryStamp,sameSculptGeometry} from './sculpt-geometry-stamp.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -32,6 +33,7 @@ export type WorkshopView = {
   symmetry?: 'none' | 'x' | 'y' | 'z';
   handMode?:HandMode;
   handRadius?:number;
+  handSensitivity?:number;
   selectedIds?: string[];
   cutPreview?: { axis: CutAxis; fraction: number };
   placement?: (point: XYZ) => void;
@@ -105,8 +107,8 @@ function surfaceGeometry(surface: Surface, colors?: number[]) {
   }
   return geometry;
 }
-function meshOf({ participant, piece, offset }: Entry, selected = false, preview?: WorkshopView['editPreview'], settled=true) {
-  const mesh = new THREE.Mesh(preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece,undefined,settled), new THREE.MeshStandardMaterial({
+function meshOf({ participant, piece, offset }: Entry, selected = false, preview?: WorkshopView['editPreview'], settled=true, retained?:THREE.BufferGeometry) {
+  const mesh = new THREE.Mesh(preview ? surfaceGeometry(preview.surface, preview.colors) : retained??geometryOf(piece,undefined,settled), new THREE.MeshStandardMaterial({
     color: preview ? (preview.colors ? '#ffffff' : '#cf9776') : new THREE.Color().setRGB(...sourceColors[source[participant]].map(c=>c/255) as XYZ, THREE.SRGBColorSpace),
     vertexColors: Boolean(preview?.colors), flatShading: preview ? !preview.rounded : false,
     roughness: .86,
@@ -117,6 +119,7 @@ function meshOf({ participant, piece, offset }: Entry, selected = false, preview
   mesh.rotation.set(...piece.rotation);
   mesh.scale.set(...piece.scale);
   mesh.userData.pieceId = piece.id;
+  if(!preview&&settled)mesh.userData.geometryStamp=sculptGeometryStamp(piece);
   return mesh;
 }
 
@@ -216,8 +219,9 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   const brushSurfaceCache=new ClaySurfaceCache();
   let cachedPiece: string | undefined;
   function releaseBrushCache(){brushSurfaceCache.reset();cachedPiece=undefined;}
-  type HandDrag={source?:HandSource;gesture:HandGesture;plane:THREE.Plane;worldAnchor:THREE.Vector3;right:THREE.Vector3;up:THREE.Vector3;startX:number;startY:number;pressure:number;id:number;sent:boolean;busy:boolean;base:ClayState;priorChanged:boolean;segmentChanged:boolean;lastPointer:PointerEvent;lastRequested?:string;lastApplied?:string;pair?:{ids:[number,number];start:[XYZ,XYZ];current:[XYZ,XYZ];normal:XYZ}};
+  type HandDrag={source?:HandSource;gesture:HandGesture;plane:THREE.Plane;worldAnchor:THREE.Vector3;right:THREE.Vector3;up:THREE.Vector3;startX:number;startY:number;pressure:number;sensitivity:number;id:number;sent:boolean;busy:boolean;base:ClayState;priorChanged:boolean;segmentChanged:boolean;lastPointer:PointerEvent;lastRequested?:string;lastApplied?:string;pair?:{ids:[number,number];start:[XYZ,XYZ];current:[XYZ,XYZ];normal:XYZ}};
   let handFrame=0,handEvent:PointerEvent|undefined,handId=0;
+  let cursorFrame=0,cursorEvent:PointerEvent|undefined;
   let handWorker:Worker|undefined,handWorkerUnavailable=false;
   let stroke: {
     piece: Piece;
@@ -301,6 +305,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function brushActive() { return clayTool() && !navigating; }
   function placementActive() { return view.tool === 'place' && !navigating; }
   function hideCursors() {
+    if(cursorFrame)cancelAnimationFrame(cursorFrame);cursorFrame=0;cursorEvent=undefined;
     const visible = brushCursor.visible || mirroredCursor.visible || placementGhost?.visible;
     if (placementGhost) placementGhost.visible=false;
     brushCursor.visible = false;depthGuide.visible=false;
@@ -316,7 +321,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
     orbit.touches.ONE = editing ? null : THREE.TOUCH.ROTATE;
     orbit.touches.TWO = view.tool==='hands'&&!navigating&&!view.combined?null:THREE.TOUCH.DOLLY_PAN;
-    canvas.style.cursor = selecting ? 'default' : editing ? 'crosshair' : 'grab';
+    canvas.style.cursor = selecting ? 'default' : editing ? (view.tool==='hands'?'grab':'crosshair') : 'grab';
     if (!editing) hideCursors();
   }
 
@@ -457,6 +462,8 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const next=preview ? surfaceGeometry(preview.surface, preview.colors) : geometryOf(piece,usePatches?brushSurfaceCache:undefined,restorePreview);
     mesh.geometry.dispose();
     mesh.geometry=next;
+    // Interactive extraction is not necessarily the settled, refined surface.
+    delete mesh.userData.geometryStamp;
     if (view.editPreview) {
       mesh.material.vertexColors = Boolean(preview?.colors);
       mesh.material.color.set(preview?.colors ? '#ffffff' : '#cf9776');
@@ -539,6 +546,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     render();
   }
 
+  function queueBrushCursor(event:PointerEvent){
+    cursorEvent=event;
+    if(!cursorFrame)cursorFrame=requestAnimationFrame(()=>{
+      cursorFrame=0;const latest=cursorEvent;cursorEvent=undefined;
+      if(latest&&!stroke?.hand)showBrush(latest);
+    });
+  }
+
   function applyHandPreview(active:NonNullable<typeof stroke>,candidate:Piece,changed:boolean,preview?:HandPreview){
     const hand=active.hand!;
     if(!changed&&!hand.segmentChanged)return;
@@ -552,9 +567,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       geometry.setAttribute('position',new THREE.BufferAttribute(preview.positions,3));
       geometry.setAttribute('normal',new THREE.BufferAttribute(preview.normals,3));
       geometry.setIndex(new THREE.BufferAttribute(preview.indices,1));
-      geometry.scale(candidate.grid.pitch,candidate.grid.pitch,candidate.grid.pitch);
-      geometry.translate(...candidate.grid.origin);
-      mesh.geometry.dispose();mesh.geometry=geometry;
+      mesh.geometry.dispose();mesh.geometry=geometry;delete mesh.userData.geometryStamp;
       if(view.editPreview){mesh.material.vertexColors=false;mesh.material.color.set('#cf9776');mesh.material.flatShading=false;mesh.material.needsUpdate=true;}
       render();
     }else scheduleGeometry(active.piece,!active.changed);
@@ -608,10 +621,10 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const pair=hand.pair;
     if(pair){const index=pair.ids.indexOf(event.pointerId);if(index>=0)pair.current[index]=point;}
     const g:HandGesture=pair?twoHandGesture(hand.gesture,pair.start,pair.current,pair.normal):
-      {...hand.gesture,delta:delta.toArray(),horizontal:delta.dot(hand.right)/radius,vertical:-delta.dot(hand.up)/radius,strength:active.strength*pressure};
+      mouseHandGesture(hand.gesture,delta.toArray(),delta.dot(hand.right)/radius,-delta.dot(hand.up)/radius,event.pointerType,hand.sensitivity,active.strength*pressure);
     const candidate={...active.piece,...hand.base},key=JSON.stringify(g);
     try{
-      const end=new THREE.Vector3(...hand.gesture.anchor).add(delta);
+      const end=new THREE.Vector3(...hand.gesture.anchor).add(new THREE.Vector3(...g.delta));
       const start=mesh.localToWorld(new THREE.Vector3(...hand.gesture.anchor));
       const tip=mesh.localToWorld(end);
       const attr=depthGeometry.getAttribute('position');attr.setXYZ(0,start.x,start.y,start.z);attr.setXYZ(1,tip.x,tip.y,tip.z);attr.needsUpdate=true;depthGeometry.computeBoundingSphere();
@@ -698,6 +711,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const pointers=active?.hand?.pair?.ids??(down?[down.pointer]:[]);
     stroke = undefined;
     down = undefined;
+    if(active?.hand)canvas.style.cursor='grab';
     if (active?.changed) {
       restoreClay(active.piece, active.before);
       if (updateFrame) cancelAnimationFrame(updateFrame);
@@ -763,8 +777,8 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       const localRight=mesh.worldToLocal(a.clone().add(right)).sub(local).normalize();
       const localUp=mesh.worldToLocal(a.clone().add(up)).sub(local).normalize();
       stroke.hand={gesture:{mode:view.handMode??'grab',anchor:local.toArray(),normal:localNormal(intersection).toArray(),tangent:localRight.toArray(),delta:[0,0,0],
-        horizontal:0,vertical:0,radius:view.handRadius??.65,strength:stroke.strength,falloff:stroke.falloff},plane:new THREE.Plane().setFromNormalAndCoplanarPoint(direction,a),worldAnchor:a,right:localRight,up:localUp,startX:event.clientX,startY:event.clientY,pressure:handPressure(event.pointerType,event.pressure),id:++handId,sent:false,busy:false,base:stroke.before,priorChanged:false,segmentChanged:false,lastPointer:event};
-      showBrush(event);
+        horizontal:0,vertical:0,radius:view.handRadius??.65,strength:stroke.strength,falloff:stroke.falloff},plane:new THREE.Plane().setFromNormalAndCoplanarPoint(direction,a),worldAnchor:a,right:localRight,up:localUp,startX:event.clientX,startY:event.clientY,pressure:handPressure(event.pointerType,event.pressure),sensitivity:view.handSensitivity??1.5,id:++handId,sent:false,busy:false,base:stroke.before,priorChanged:false,segmentChanged:false,lastPointer:event};
+      canvas.style.cursor='grabbing';showBrush(event);
     }else sculpt(event);
   });
   canvas.addEventListener('pointermove', event => {
@@ -782,7 +796,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       for(const sample of coalesced)sculpt(sample);
       sculpt(event);
     }
-    showBrush(event);
+    queueBrushCursor(event);
   });
   canvas.addEventListener('pointerleave', hideCursors);
   canvas.addEventListener('blur',()=>{if(stroke)cancelStroke();hideCursors();});
@@ -801,6 +815,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (stroke) {
       const finished = stroke;
       stroke = undefined;
+      if(finished.hand)canvas.style.cursor='grab';
       for(const id of finished.hand?.pair?.ids??[])if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
       if(finished.hand&&updateFrame){cancelAnimationFrame(updateFrame);updateFrame=0;dirtyPiece=undefined;replaceBrushGeometry(finished.piece,!finished.changed);}
       if (finished.changed) {
@@ -873,7 +888,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     previewPlane = undefined;
   }
 
-  function clearArea() {
+  function clearArea(retained=new Set<THREE.BufferGeometry>()) {
     cancelStroke();
     if (updateFrame) cancelAnimationFrame(updateFrame);
     updateFrame = 0;
@@ -895,7 +910,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
       mesh.traverse(object => {
         const drawable = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-        drawable.geometry?.dispose();
+        if(drawable.geometry&&!retained.has(drawable.geometry))drawable.geometry.dispose();
         drawable.material?.dispose();
       });
     }
@@ -1001,12 +1016,24 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
   function setFinish(value:typeof materialFinish){materialFinish=value;applyFinish();render();}
   function update(next: WorkshopView) {
-    clearArea();
+    // A pose/control/selection change or adding another piece must not
+    // re-extract and tessellate every unchanged, settled mesh.
+    cancelStroke();
+    const reused=new Map<string,THREE.BufferGeometry>();
+    if(!next.editPreview)for(const {participant,piece} of next.entries){
+      const key=next.combined?`${participant}:${piece.id}`:piece.id;
+      const old=meshes.get(key);
+      if(old&&sameSculptGeometry(old.userData.geometryStamp,sculptGeometryStamp(piece)))reused.set(key,old.geometry);
+    }
+    clearArea(new Set(reused.values()));
     if(next.combined||next.selected!==cachedPiece||!isBrushTool(next.tool))releaseBrushCache();
     view = next;
     const selectedIds = new Set(view.selectedIds ?? (view.selected ? [view.selected] : []));
     for (const { participant, piece, offset } of view.entries) {
-      const mesh = meshOf({ participant, piece, offset }, selectedIds.has(piece.id), next.editPreview);
+      const retained=reused.get(next.combined?`${participant}:${piece.id}`:piece.id);
+      const started=benchmark?performance.now():0;
+      const mesh = meshOf({ participant, piece, offset }, selectedIds.has(piece.id), next.editPreview,true,retained);
+      if(benchmark&&!retained)performance.measure('shadowverse.scene-extraction',{start:started,end:performance.now()});
       if (!next.combined && selectedIds.has(piece.id) && ['select','translate','rotate','scale'].includes(next.tool)) {
         mesh.geometry.computeBoundingBox();
         const bounds = mesh.geometry.boundingBox;
@@ -1045,6 +1072,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
         frame();
     }
     render();
+  }
+
+  function setBrushOptions(options:Pick<WorkshopView,'radius'|'strength'|'falloff'|'depth'|'symmetry'|'handMode'|'handRadius'|'handSensitivity'|'onError'|'onBrushNoChange'>){
+    cancelStroke();
+    view={...view,...options};
+    symmetryPlane.visible=false;
+    hideCursors();showSymmetryPlane();render();
   }
 
   // Move only the rendered copies. Source transforms, clay and export remain untouched.
@@ -1122,5 +1156,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, setFinish, frame, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging), focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setBrushOptions, setFinish, frame, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging), focus: () => canvas.focus({preventScroll: true}) };
 }
