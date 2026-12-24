@@ -45,7 +45,7 @@ Las obras de sala publicadas mediante consentimiento unánime aparecen en el mus
 
 Para desplegar estos cambios hay que aplicar también las migraciones `20261222060000_shadowverse_exhibitions.sql` y `20261222070000_shadowverse_presentation.sql` al entorno Amplify. La grabación depende de Canvas captureStream/MediaRecorder y WebGL para la escultura.
 
-Los pinceles lápiz, carbón, pastel, tinta y marcador responden a la inclinación del lápiz compatible. Consulta la [revisión de implementación y validación pendiente](docs/validation/final-implementation.md) para ejecutar las pruebas de navegador y el benchmark 3D.
+Los pinceles lápiz, carbón, pastel, tinta y marcador responden a la inclinación del lápiz compatible. Consulta la [revisión de implementación y validación pendiente](docs/validation/final-implementation.md) para ejecutar las pruebas de navegador y el benchmark 3D. Para QA en GPU real, Windows, móvil y colaboración, sigue la [guía de aceptación de escultura](docs/validation/sculpture-real-device.md).
 
 ### Revelar la obra entre dos personas
 

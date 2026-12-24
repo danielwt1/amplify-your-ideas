@@ -1,0 +1,101 @@
+# Aceptación de escultura en equipo real
+
+Issues #31, #35, #66, #100; colaboración #18–21, museo #43, video #93 e impresión #5.
+Registrar commit exacto, navegador/versión, SO, CPU/GPU/RAM, dispositivo de entrada y URL.
+No confundir emulación táctil con teléfono físico, render por software con GPU,
+ni una malla cerrada digital con una pieza realmente impresa.
+
+## 1. Preparación (Windows PowerShell)
+
+Desde un checkout local actualizado, usar Node 24 o superior y Python 3 con pip.
+```powershell
+git switch main
+git pull --ff-only
+git rev-parse --short HEAD
+npm ci
+npm test
+npm run build
+python -m pip install playwright pillow
+python -m playwright install chromium
+npm run preview -- --host 127.0.0.1 --port 4196 --strictPort
+```
+Dejar el servidor activo. Segunda terminal en el mismo directorio:
+```powershell
+$env:SCULPT_URL = "http://127.0.0.1:4196/"
+$env:SCULPT_TEST_ARTIFACTS = "$PWD/qa-artifacts"
+New-Item -ItemType Directory -Force $env:SCULPT_TEST_ARTIFACTS
+python scripts/verify-sculpt-workshop.py --suite recognizable
+python scripts/verify-sculpt-workshop.py --suite all
+python scripts/verify-sculpt-journey.py
+python scripts/verify-sculpt-precision.py
+python scripts/verify-hands.py
+python scripts/verify-hands-multitouch.py
+python scripts/benchmark-sculpt-browser.py | Tee-Object -FilePath qa-artifacts/benchmark.jsonl
+```
+Cada script debe terminar con código 0; anotar el primer fallo, no seguir
+considerándolo aprobado. Las regresiones funcionales existentes fuerzan
+SwiftShader en varios scripts. El benchmark abre Chromium visible, sin forzar
+software, y registra renderer WebGL2; si detecta software, falla. No minimizar
+la ventana. Se puede seleccionar Chrome instalado mediante
+`$env:SCULPT_BROWSER = "C:\Program Files\Google\Chrome\Application\chrome.exe"`
+(si esa ruta existe). Activar aceleración gráfica y revisar `chrome://gpu`.
+`--software` es solo diagnóstico. FPS mide callbacks de animación, no frames
+presentados por GPU; comparar también actualizaciones de malla/s, p50/p95,
+latencia de pincel y memoria JS aproximada. Meta: feedback de 30 FPS en
+edición ligera; registrar desviaciones y no extrapolar al resto de equipos.
+
+## 2. Recorrido manual en la preview con WebGL activo
+
+| Caso | Pasos | Aceptación |
+|---|---|---|
+| Cámara | Escultura local, añadir cilindro; orbitar, zoom, pan, vistas frontal/lateral/superior, centrar | Cámara suave; ningún cambio de geometría ni entrada de historial |
+| Manos | Agarrar, aplastar, estirar, doblar, comprimir, retorcer | Deformación localizada continua; clic inmóvil no edita; undo/redo exactos |
+| Jarrón | Cilindro, ensanchar cuerpo, estrechar cuello, vaciar interior, alisar; asa independiente, colocar y unir | Cavidad visible y superficie lisa, asa acoplada, no geometría accidental |
+| Montaje | Selección múltiple, grupo, mover, duplicar, desagrupar, modificar copia, cortar y guardar | Transformación coherente; copia independiente; fragmentos reutilizables |
+| Unión A/B | A: cilindro bajo. B: dos conos. Fusionar, verificar frontal/lateral, cambiar material y Ver aportes | Conos reconocibles, cilindro preservado, sin escalones ni montaña artificial; aportes identificables |
+| Edición de unión | Exportar STL; entrar Moldear unión y Finalizar sin trazo; exportar nuevamente. Después editar, deshacer y Restablecer unión | Sin edición, STL idéntico byte por byte y mapa A/B presente; reset recupera el original |
+| Recuperación | Recargar, abrir esculturas y volver a la unión; comprobar tamaños y exportar | No pérdida ni modificación accidental, no visor vacío |
+| Dispositivos | Repetir cámara/manos/selección con trackpad y teléfono físico, vertical/horizontal | Sin scroll horizontal, gestos de cámara no tallan, controles accesibles |
+
+En Windows comparar STL: `Get-FileHash .\antes.stl, .\despues.stl -Algorithm SHA256`.
+Guardar imágenes de A, B, unión con material y unión con aportes, más captura
+de la cavidad del jarrón. Para la fluidez filmar un gesto de 10 segundos
+y adjuntar el benchmark. No incluir credenciales ni datos de otros usuarios.
+
+## 3. Escultura online y museo
+
+En la preview desplegada: crear salas privadas de 2, 3 y 4 plazas;
+cada participante en perfil/navegador independiente. Crear aportes distintos;
+recargar un miembro, desconectar red temporalmente antes de entregar,
+editar localmente, reconectar, esperar confirmación y entregar todos.
+Verificar que la revelación no ocurra antes de la última entrega, que las
+exportaciones STL coincidan entre participantes, y que nueva ronda e historial
+conserven el resultado anterior. Probar publicación consensuada de una obra de
+QA, abrir el enlace desde incógnito, visualizar/rotar en móvil, exportar video,
+retirar y verificar que el enlace ya no funciona. No usar obras reales de usuarios.
+
+Automatización opcional contra preview (crea salas privadas descartables):
+```powershell
+$env:SCULPT_URL = "https://preview-brky--shadowverse.amplify.app/"
+$env:SHADOWVERSE_QA_ALLOW_REMOTE = "1"
+python scripts/verify-online-drafts.py
+Remove-Item Env:SHADOWVERSE_QA_ALLOW_REMOTE
+```
+Para video local volver a definir SCULPT_URL a localhost y tener ffmpeg/ffprobe
+en PATH: `python scripts/verify-gallery-video.py`. Los scripts no sustituyen
+prueba cruzada de dos equipos físicos y render real.
+
+## 4. Impresión
+
+Exportar STL de la composición actual y abrir en un laminador. Verificar
+escala y unidades, zonas finas, intersecciones, soporte, estabilidad y
+vista por capas antes de imprimir. Registrar material, parámetros del
+laminador, dimensiones, fotos de la pieza con y sin soportes, y unión física.
+No cerrar #5 hasta la fabricación y documentación.
+
+## Registro
+
+Por cada caso: PASS/FAIL/BLOCKED, versión, equipo, tiempo de prueba, pasos,
+observado vs esperado, enlace a captura/archivo/benchmark. Marcar solamente
+criterios realmente comprobados. La suite automatizada de esta guía no acredita
+por sí misma FPS, GPU, teléfono físico, autenticación real ni impresión.

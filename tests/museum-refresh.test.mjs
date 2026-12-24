@@ -1,0 +1,72 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mountMuseum} from '../src/gallery/museum.ts';
+
+// Minimal DOM stand-in: exercise actual controller and RPC parsing while
+// explicitly leaving rendering and layout to the browser acceptance test.
+class Element {
+  children=[]; hidden=false; disabled=false; value='recent'; textContent='';
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+}
+const id=n=>`00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
+const artwork=n=>({id:id(n),title:'Obra '+n,mode:'painting',thumbnail:'',publishedAt:'2026-12-23T00:00:00Z',authors:[{slot:'A',name:'A'},{slot:'B',name:'B'}]});
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function fixture(t){
+  const nodes=new Map(),requests=[];
+  const get=key=>{if(!nodes.has(key))nodes.set(key,new Element());return nodes.get(key);};
+  const previous=globalThis.document,confirm=globalThis.confirm;
+  globalThis.document={getElementById:get,createElement:()=>new Element()};
+  globalThis.confirm=()=>true;
+  t.after(()=>{globalThis.document=previous;globalThis.confirm=confirm;});
+  const rpc=(name,args)=>new Promise(resolve=>requests.push({name,args,resolve}));
+  const museum=mountMuseum(rpc,()=>({roomId:id(90)}),()=>{});
+  const respond=async(name,data,error=null)=>{
+    const index=requests.findIndex(r=>r.name==='shadowverse_publication_'+name);
+    assert.notEqual(index,-1,'pending '+name);
+    const [r]=requests.splice(index,1);r.resolve({data,error});await tick();return r;
+  };
+  const titles=()=>get('museum-grid').children.map(c=>c.children[1].textContent);
+  return {get,requests,museum,respond,titles};
+}
+test('refresh supersedes pending pagination, rejects stale pages and allows retry',async t=>{
+  const f=fixture(t);f.museum.render('museum');
+  await f.respond('list',{items:[artwork(1)],next:id(1)});
+  f.get('museum-more').onclick();
+  assert.equal(f.requests[0].args.p_after,id(1));
+  f.get('museum-refresh').onclick();
+  assert.equal(f.requests[1].args.p_after,null);
+  await f.respond('list',{items:[artwork(2)],next:null});
+  assert.deepEqual(f.titles(),[]);
+  assert.equal(f.get('museum-more').disabled,true);
+  await f.respond('list',{items:[artwork(3)],next:null});
+  assert.deepEqual(f.titles(),['Obra 3']);
+  assert.equal(f.get('museum-more').hidden,true);
+  f.get('museum-refresh').onclick();
+  await f.respond('list',null,{message:'offline'});
+  assert.match(f.get('museum-status').textContent,/No se pudo/);
+  f.get('museum-refresh').onclick();
+  await f.respond('list',{items:[artwork(4)],next:null});
+  assert.deepEqual(f.titles(),['Obra 4']);
+});
+test('withdrawal refreshes even with an outstanding list; filter changes do not invalidate own publications',async t=>{
+  const f=fixture(t);f.museum.render('museum');
+  const pub={...artwork(1),round:1,digest:'a'.repeat(64),state:'published',approved:2,required:2,myApproval:true};
+  f.get('museum-mine-button').onclick();
+  f.get('museum-exhibition').value='current';f.get('museum-exhibition').onchange();
+  await f.respond('mine',[pub]);
+  const withdraw=f.get('museum-mine').children[0].children[1];
+  const done=withdraw.onclick();
+  await f.respond('withdraw',{...pub,state:'withdrawn'});await done;
+  assert.equal(f.requests.filter(r=>r.name.endsWith('_exhibition')).length,2);
+  await f.respond('list',{items:[artwork(1)],next:null});
+  await f.respond('exhibition',{week:'2026-12-21',items:[{...artwork(1),votes:1}]});
+  assert.deepEqual(f.titles(),[]);
+  await f.respond('exhibition',{week:'2026-12-21',items:[]});
+  await f.respond('mine',[{...pub,state:'withdrawn'}]);
+  assert.deepEqual(f.titles(),[]);
+  assert.equal(f.get('museum-mine').children[0].children.length,1);
+  f.get('museum-refresh').onclick();f.museum.leave();
+  await f.respond('exhibition',{week:'2026-12-21',items:[{...artwork(2),votes:1}]});
+  assert.deepEqual(f.titles(),[]);
+});
