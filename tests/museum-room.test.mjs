@@ -25,3 +25,26 @@ test('museum mesh keeps exact indices, uniform proportions and base on pedestal'
   assert.ok(Math.abs(span(y)/span(z)-4)<1e-6);
   assert.throws(()=>museumMesh('invalid'));
 });
+
+import {museumTheme,museumPalette,exhibitionRank} from '../src/gallery/museum-theme.ts';
+test('museum theme defaults follow exhibition; ranking requires real vote data',()=>{
+  assert.equal(museumTheme('auto','recent'),'light');
+  assert.equal(museumTheme('auto','previous'),'honors');
+  assert.equal(museumTheme('auto','mine'),'clay');
+  assert.equal(museumTheme('shadow','current'),'shadow');
+  assert.notEqual(museumPalette('light').wall,museumPalette('shadow').wall);
+  assert.equal(exhibitionRank(undefined,0),'');
+  assert.equal(exhibitionRank(7,1),'#2 · 7 votos');
+});
+
+import {museumPresence,museumVisitScope} from '../src/gallery/museum-presence.ts';
+test('museum presence validates public room scope and response; leave carries matching scope',async()=>{
+  const id='00000000-0000-0000-0000-000000000001',scope=museumVisitScope('recent',[id]);
+  assert.equal(museumVisitScope('mine',[id]),undefined);assert.equal(museumVisitScope('recent',[]),undefined);
+  const calls=[];let data=[{slot:'B',x:1,z:-2,yaw:1}];
+  const visit=museumPresence(async(name,args)=>{calls.push({name,args});return {data,error:null};},{roomId:id,secret:'secret'},scope);
+  assert.deepEqual(await visit({x:0,z:0,yaw:Math.PI*8}),data);
+  assert.ok(Math.abs(calls[0].args.p_yaw)<1e-10);assert.equal(calls[0].args.p_scope,scope);
+  data=[];await visit(null);assert.equal(calls[1].args.p_scope,scope);assert.equal(calls[1].args.p_x,null);
+  data=[{slot:'B',x:999,z:0,yaw:0}];await assert.rejects(visit({x:0,z:0,yaw:0}),/Presencia inválida/);
+});

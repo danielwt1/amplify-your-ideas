@@ -4,16 +4,19 @@ import type {HandPreview} from '../hand-preview.ts';
 import {museumMesh} from './museum-mesh.ts';
 import {presentationStyle} from './presentation.ts';
 import {museumPlan,museumPosition} from './museum-layout.ts';
+import {museumPalette,exhibitionRank,type MuseumTheme} from './museum-theme.ts';
+import type {MuseumVisitor,VisitorPose} from './museum-presence.ts';
 import type {Artwork} from './publication-client.ts';
 
-type Options={items:Artwork[];get:(id:string)=>Promise<Artwork|null>;open:(id:string)=>void;fallback:()=>void};
+type Options={items:(Artwork&{votes?:number})[];theme:MuseumTheme;rankOffset:number;presence?:(pose:VisitorPose|null)=>Promise<MuseumVisitor[]>;get:(id:string)=>Promise<Artwork|null>;open:(id:string)=>void;fallback:()=>void};
 /** One renderer and one bounded room (12 exhibits). Public artifacts alone
  * are fetched progressively close to the visitor; no private sources. */
-export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Options){
+export function mountMuseumRoom(host:HTMLElement,{items,theme,rankOffset,presence,get,open,fallback}:Options){
   const plan=museumPlan(items.map(a=>a.mode)),renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(1.5,devicePixelRatio||1));
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
-  const scene=new THREE.Scene();scene.background=new THREE.Color('#292e2b');scene.fog=new THREE.Fog('#292e2b',20,48);
+  const palette=museumPalette(theme);
+  const scene=new THREE.Scene();scene.background=new THREE.Color(palette.background);scene.fog=new THREE.Fog(palette.background,20,48);
   const camera=new THREE.PerspectiveCamera(70,1,.08,60);
   camera.rotation.order='YXZ';camera.position.set(0,1.68,1.2);
   const root=document.createElement('div');root.className='museum-room-shell';
@@ -29,7 +32,10 @@ export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Optio
   const next=button('Obra →',()=>visit((active+1)%items.length));
   const reset=button('Entrada',()=>{camera.position.set(0,1.68,1.2);yaw=pitch=0;camera.rotation.set(0,0,0);select(-1);draw();});
   previous.disabled=next.disabled=!items.length;nav.append(previous,next,reset);
-  hud.append(info,nav);
+  const shared=button('Visitar en grupo',()=>togglePresence());
+  shared.hidden=!presence;shared.setAttribute('aria-pressed','false');
+  const sharedStatus=document.createElement('small');sharedStatus.className='museum-visit-status';sharedStatus.setAttribute('role','status');sharedStatus.hidden=true;
+  nav.append(shared,sharedStatus);hud.append(info,nav);
   const directions=document.createElement('div');directions.className='museum-room-directions';directions.setAttribute('aria-label','Controles de movimiento');
   const keys=new Set<string>();
   for(const [key,label] of [['w','Avanzar ↑'],['a','← Izquierda'],['s','Retroceder ↓'],['d','Derecha →']]){
@@ -40,7 +46,7 @@ export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Optio
   root.append(canvas,hud,directions,help);host.replaceChildren(root);
   const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
   const standard=(color:string,roughness=.85,metalness=0)=>{const m=new THREE.MeshStandardMaterial({color,roughness,metalness});materials.add(m);return m;};
-  const floor=standard('#5f625a',.46,.14),wall=standard('#d9ccb4'),trim=standard('#303e37'),brass=standard('#827052',.36,.45),plinth=standard('#ccc1ac',.66);
+  const floor=standard(palette.floor,.46,.14),wall=standard(palette.wall),trim=standard(palette.trim),brass=standard(palette.metal,.36,.45),plinth=standard(palette.plinth,.66);
   const glow=new THREE.MeshBasicMaterial({color:'#fff3ce'});materials.add(glow);
   function box(w:number,h:number,d:number,x:number,y:number,z:number,material:THREE.Material,parent:THREE.Object3D=scene){
     const g=new THREE.BoxGeometry(w,h,d);geometries.add(g);const m=new THREE.Mesh(g,material);m.position.set(x,y,z);parent.add(m);return m;
@@ -56,12 +62,25 @@ export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Optio
     box(.055,.06,plan.length+4,side*1.05,.026,center,brass);
   }
   for(let z=1;z>2-plan.length;z-=4.8){
-    box(6.9,.09,.19,0,4.37,z,glow);
+    if(theme==='light'){
+      box(5.8,.08,1.25,0,4.37,z,glow);
+    }else if(theme==='shadow'){
+      for(const side of [-1,1])box(.28,.08,2.5,side*2.6,4.37,z,glow);
+    }else if(theme==='clay'){
+      const ring=new THREE.TorusGeometry(1.2,.055,8,36);geometries.add(ring);
+      const fixture=new THREE.Mesh(ring,glow);fixture.rotation.x=Math.PI/2;fixture.position.set(0,4.33,z);scene.add(fixture);
+    }else{
+      box(7.2,.1,.21,0,4.35,z,glow);
+      box(1.55,.018,.27,0,.016,z,brass);
+    }
     box(8.4,.012,.025,0,.015,z,trim);
-    for(const side of [-1,1])box(.19,4.4,.28,side*4.19,2.2,z,trim);
+    for(const side of [-1,1]){
+      box(theme==='honors'?.27:.19,4.4,.28,side*4.19,2.2,z,trim);
+      if(theme==='honors')box(.35,.2,.42,side*4.12,4.14,z,brass);
+    }
   }
-  scene.add(new THREE.HemisphereLight('#fff0d9','#646f70',2.7));
-  const key=new THREE.DirectionalLight('#fff2df',2.3);key.position.set(0,8,4);scene.add(key);
+  scene.add(new THREE.HemisphereLight(palette.light,'#646f70',palette.ambient));
+  const key=new THREE.DirectionalLight(palette.light,palette.key);key.position.set(0,8,4);scene.add(key);
   function texture(image:HTMLImageElement|HTMLCanvasElement){const t=new THREE.Texture(image);t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;textures.add(t);return t;}
   function imagePlane(w:number,h:number,mat:THREE.Material,parent:THREE.Object3D,x=0,y=0,z=.025){
     const g=new THREE.PlaneGeometry(w,h);geometries.add(g);const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);parent.add(m);return m;
@@ -73,10 +92,69 @@ export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Optio
     ctx.font='26px system-ui';ctx.fillStyle='#c0d5ca';ctx.fillText(sub.slice(0,47),46,151,678);
     const m=new THREE.MeshBasicMaterial({map:texture(c)});materials.add(m);return imagePlane(1.5,.47,m,parent,0,y,depth);
   }
-  type Exhibit={item:Artwork;group:THREE.Group;picture:THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;status:'idle'|'loading'|'ready'|'unavailable';index:number};
+  type Exhibit={item:Artwork&{votes?:number};group:THREE.Group;picture:THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;status:'idle'|'loading'|'ready'|'unavailable';index:number};
   const exhibits:Exhibit[]=[],pickables:THREE.Object3D[]=[];
   let disposed=false,active=-1,yaw=0,pitch=0,raf=0,last=0,inflight=false;
   function draw(){if(!disposed)renderer.render(scene,camera);}
+  // Deliberately room-scoped and opt-in. A failed heartbeat never blocks the solo museum.
+  const visitors=new Map<string,THREE.Group>();
+  const motions=new Map<string,{start:THREE.Vector3;end:THREE.Vector3;fromYaw:number;toYaw:number;time:number}>();
+  let visitorRaf=0;
+  function animateVisitors(now:number){
+    visitorRaf=0;
+    for(const [slot,m] of motions){
+      const g=visitors.get(slot);if(!g||!g.visible){motions.delete(slot);continue;}
+      const t=Math.min(1,(now-m.time)/380);
+      g.position.lerpVectors(m.start,m.end,t);
+      g.rotation.y=m.fromYaw+(m.toYaw-m.fromYaw)*t;
+      if(t===1)motions.delete(slot);
+    }
+    draw();if(motions.size&&!disposed)visitorRaf=requestAnimationFrame(animateVisitors);
+  }
+  const visitorColors:Record<string,string>={A:'#a6d8c3',B:'#e7ac88',C:'#b2a6db',D:'#e7cc77'};
+  let joined=false,presenceTimer:ReturnType<typeof setTimeout>|undefined,heartbeat:Promise<unknown>|undefined,presenceEpoch=0;
+  function removeVisitors(){cancelAnimationFrame(visitorRaf);visitorRaf=0;motions.clear();for(const g of visitors.values()){scene.remove(g);g.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();geometries.delete(o.geometry);const m=o.material as THREE.Material;m.dispose();materials.delete(m);const map=(m as THREE.MeshBasicMaterial).map;if(map){map.dispose();textures.delete(map);}}});}visitors.clear();draw();}
+  function showVisitors(rows:MuseumVisitor[]){
+    for(const [slot,g] of visitors){if(!rows.some(v=>v.slot===slot)){g.visible=false;}}
+    for(const v of rows){
+      let group=visitors.get(v.slot);
+      if(!group){
+        group=new THREE.Group();scene.add(group);visitors.set(v.slot,group);
+        const suit=standard(visitorColors[v.slot],.65),head=standard('#d8cbbb',.8);
+        const body=new THREE.CapsuleGeometry(.22,.52,4,12),face=new THREE.SphereGeometry(.19,16,12);geometries.add(body);geometries.add(face);
+        const a=new THREE.Mesh(body,suit),b=new THREE.Mesh(face,head);a.position.y=.78;b.position.y=1.35;group.add(a,b);
+        box(.13,.09,.22,0,1.35,-.17,suit,group);
+        const caption=plaque('Artista '+v.slot,'Visita compartida',group,1.85,.02);caption.scale.set(.53,.53,.53);
+      }
+      const destination=new THREE.Vector3(v.x,0,v.z),distance=group.position.distanceTo(destination);
+      if(!group.visible||distance>5||!group.userData.positioned){
+        group.position.copy(destination);group.rotation.y=v.yaw;motions.delete(v.slot);
+      }else if(distance>.015||Math.abs(group.rotation.y-v.yaw)>.015){
+        const angle=Math.atan2(Math.sin(v.yaw-group.rotation.y),Math.cos(v.yaw-group.rotation.y));
+        motions.set(v.slot,{start:group.position.clone(),end:destination,fromYaw:group.rotation.y,toYaw:group.rotation.y+angle,time:performance.now()});
+      }
+      group.visible=true;group.userData.positioned=true;
+    }
+    if(motions.size&&!visitorRaf)visitorRaf=requestAnimationFrame(animateVisitors);
+    sharedStatus.textContent=rows.length?rows.length+' acompañante'+(rows.length===1?'':'s')+' en esta sala':'Esperando a otros artistas de tu partida…';draw();
+  }
+  function pulse(epoch:number){
+    if(!joined||disposed||epoch!==presenceEpoch||!presence)return;
+    if(document.hidden){presenceTimer=setTimeout(()=>pulse(epoch),1200);return;}
+    const job=presence({x:camera.position.x,z:camera.position.z,yaw});
+    heartbeat=job.then(rows=>{if(joined&&!disposed&&epoch===presenceEpoch)showVisitors(rows);},()=>{if(joined&&!disposed&&epoch===presenceEpoch){removeVisitors();sharedStatus.textContent='Conexión interrumpida; reintentando…';}}).finally(()=>{if(joined&&!disposed&&epoch===presenceEpoch)presenceTimer=setTimeout(()=>pulse(epoch),1200);});
+  }
+  function stopPresence(){
+    const wasJoined=joined;joined=false;presenceEpoch++;clearTimeout(presenceTimer);removeVisitors();
+    shared.setAttribute('aria-pressed','false');shared.textContent='Visitar en grupo';sharedStatus.hidden=true;
+    if(wasJoined&&presence){const epoch=presenceEpoch;const pending=heartbeat??Promise.resolve();heartbeat=pending.then(()=>{if(!joined&&epoch===presenceEpoch)return presence(null);}).catch(()=>{});}
+  }
+  function togglePresence(){
+    if(joined){stopPresence();return;}
+    if(!presence||disposed)return;
+    joined=true;const epoch=++presenceEpoch;shared.setAttribute('aria-pressed','true');shared.textContent='Salir de visita grupal';sharedStatus.hidden=false;sharedStatus.textContent='Conectando…';
+    void (heartbeat??Promise.resolve()).then(()=>pulse(epoch));
+  }
   const paintMat=()=>{const m=new THREE.MeshBasicMaterial({color:'#b8b09d'});materials.add(m);return m;};
   async function setImage(ex:Exhibit,src:string,full:boolean){
     const img=new Image();img.src=src;await img.decode();
@@ -97,7 +175,11 @@ export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Optio
       box(1.66,.95,1.66,0,.475,0,plinth,group);box(1.74,.07,1.74,0,1,0,brass,group);
     }
     const picture=imagePlane(item.mode==='painting'?1.94:1.15,item.mode==='painting'?1.94:1.15,paintMat(),group,0,item.mode==='painting'?2:1.65,item.mode==='painting'?.12:0) as Exhibit['picture'];
-    plaque(item.title,item.authors.map(a=>a.name).join(' · '),group,item.mode==='painting'?.65:.35,item.mode==='painting'?.07:.85);
+    const rank=exhibitionRank(item.votes,rankOffset+i);
+    if(rank&&rankOffset+i<3){
+      box(item.mode==='painting'?2.65:1.85,.07,item.mode==='painting'?.16:1.85,0,item.mode==='painting'?3.36:1.075,0,brass,group);
+    }
+    plaque(item.title,rank||item.authors.map(a=>a.name).join(' · '),group,item.mode==='painting'?.65:.35,item.mode==='painting'?.07:.85);
     // Transparent pick target includes pedestal/frame, independent of mesh size.
     const hitMaterial=new THREE.MeshBasicMaterial({visible:false});materials.add(hitMaterial);
     const hit=box(item.mode==='painting'?2.3:1.9,2.8,item.mode==='painting'?.35:1.9,0,1.6,0,hitMaterial,group);
@@ -107,9 +189,9 @@ export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Optio
   });
   function select(i:number){
     active=i;const ex=exhibits[i];
-    title.textContent=ex?.item.title??'Recorre la exposición';
+    title.textContent=ex?.item.title??palette.name;
     credit.textContent=ex?ex.item.authors.map(a=>a.name).join(' · '):items.length?'Acércate a una obra o utiliza las flechas de obra.':'Todavía no hay obras públicas.';
-    state.textContent=ex?ex.status==='ready'?'Obra original':ex.status==='unavailable'?'Detalle no disponible': 'Vista preliminar · cargando el original…':'';
+    state.textContent=ex?(exhibitionRank(ex.item.votes,rankOffset+i)?exhibitionRank(ex.item.votes,rankOffset+i)+' · ':'')+(ex.status==='ready'?'Obra original':ex.status==='unavailable'?'Detalle no disponible': 'Vista preliminar · cargando el original…'):'';
     details.disabled=!ex||ex.status==='unavailable';
   }
   function visit(i:number){
@@ -183,6 +265,6 @@ export function mountMuseumRoom(host:HTMLElement,{items,get,open,fallback}:Optio
   const resize=new ResizeObserver(()=>{if(disposed)return;const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();draw();});
   resize.observe(canvas);canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();fallback();});
   select(-1);step();void loadNearest();
-  return ()=>{disposed=true;meshWorker?.terminate();rejectMesh?.(Error('Visita cancelada'));cancelAnimationFrame(raf);resize.disconnect();window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',release);
+  return ()=>{stopPresence();disposed=true;meshWorker?.terminate();rejectMesh?.(Error('Visita cancelada'));cancelAnimationFrame(raf);resize.disconnect();window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',release);
     for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();renderer.dispose();renderer.forceContextLoss();root.remove();};
 }

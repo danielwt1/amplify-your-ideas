@@ -39,6 +39,11 @@ export function publicationClient(rpc:Rpc){
     async withdraw(id:PublicationIdentity,p:Publication){return publication(await call('withdraw',{...privateArgs(id),p_id:p.id}));},
     async mine(id:PublicationIdentity){const v=await call('mine',privateArgs(id));if(!Array.isArray(v))return fail();return v.map(publication);},
     async list(after:string|null){const v=record(await call('list',{p_after:after,p_limit:12}));if(!Array.isArray(v.items)||v.items.length>12||(v.next!==null&&!isArtworkId(v.next)))return fail();return {items:v.items.map(artwork),next:v.next as string|null};},
+    async collection(after:string|null){
+      const v=record(await call('collection',{p_after:after,p_limit:12}));
+      if(typeof v.signedIn!=='boolean'||!Array.isArray(v.items)||v.items.length>12||(v.next!==null&&!isArtworkId(v.next))||(!v.signedIn&&(v.items.length||v.next!==null)))return fail();
+      return {signedIn:v.signedIn,items:v.items.map(artwork),next:v.next as string|null};
+    },
     async voteStatus(id:string){const v=await call('vote_status',{p_id:id});return v===null?null:voteStatus(v);},
     async vote(id:string,wanted:boolean){return voteStatus(await call('vote',{p_id:id,p_vote:wanted}));},
     async exhibition(previous:boolean){

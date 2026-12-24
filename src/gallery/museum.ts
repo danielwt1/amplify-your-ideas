@@ -2,6 +2,8 @@ import type { Rpc } from '../rooms/amplify-lobby.ts';
 import { publicationClient,isArtworkId,type PublicationIdentity,type Artwork,type VoteStatus } from './publication-client.ts';
 import { pngUrl } from './artifacts.ts';
 import { previewArtwork } from './artwork-preview.ts';
+import {museumPresence,museumVisitScope} from './museum-presence.ts';
+import {museumTheme} from './museum-theme.ts';
 import {museumPageSize} from './museum-layout.ts';
 export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|undefined,go:(hash:string)=>void,signIn?:()=>Promise<string|undefined>|undefined) {
   const get=(id:string)=>document.getElementById(id)!;
@@ -11,19 +13,20 @@ export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|u
   const roomPagination=get('museum-room-pagination'),roomPrev=get('museum-room-prev') as HTMLButtonElement,roomNext=get('museum-room-next') as HTMLButtonElement;
   const api=rpc?publicationClient(rpc):undefined;
   const exhibition=get('museum-exhibition') as HTMLSelectElement;
+  const theme=get('museum-theme') as HTMLSelectElement,collectionSign=get('museum-collection-signin') as HTMLButtonElement;
   const vote=get('museum-vote') as HTMLButtonElement,sign=get('museum-vote-signin') as HTMLButtonElement,voteMessage=get('museum-vote-status');
   const video=get('museum-video') as HTMLButtonElement,videoCancel=get('museum-video-cancel') as HTMLButtonElement,videoMessage=get('museum-video-status');
   const story=get('museum-art-story');
   let selected:Artwork|undefined,voteState:VoteStatus|undefined,recording:AbortController|undefined;
   let token=0,listRequest=0,mineRequest=0,next:string|null=null,dispose=()=>{},mode:'museum'|'artwork'|undefined,loading=false;
   const authors=(a:Artwork)=>a.authors.map(x=>x.name).join(' · ');
-  let items:Artwork[]=[],roomIndex=0,roomRevision=0,roomDispose=()=>{},roomMode=true,mineRequested=false;
+  let items:(Artwork&{votes?:number})[]=[],roomIndex=0,roomRevision=0,roomDispose=()=>{},roomMode=true,mineRequested=false;
   function releaseRoom(){roomRevision++;roomDispose();roomDispose=()=>{};roomHost.replaceChildren();}
   function syncRoom(){
     releaseRoom();
     const show=roomMode&&mode==='museum';
     // The controller tests intentionally use a minimal non-browser DOM.
-    roomHost.hidden=!show;grid.hidden=show&&Boolean(roomHost.isConnected);
+    roomHost.hidden=!show;theme.disabled=!show;grid.hidden=show&&Boolean(roomHost.isConnected);
     roomButton.setAttribute?.('aria-pressed',String(show));listButton.setAttribute?.('aria-pressed',String(!show));
     roomPagination.hidden=!show||items.length<=museumPageSize&&!next;
     more.hidden=(show&&Boolean(roomHost.isConnected))||!next;
@@ -37,10 +40,14 @@ export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|u
     const fallback=()=>{if(rev===roomRevision){roomMode=false;syncRoom();status.textContent='No se pudo abrir el museo 3D. Puedes recorrer las obras en la galería.';}};
     void import('./museum-room.ts').then(({mountMuseumRoom})=>{
       if(rev!==roomRevision)return;
-      try{roomHost.replaceChildren();roomDispose=mountMuseumRoom(roomHost,{items:items.slice(roomIndex*museumPageSize,(roomIndex+1)*museumPageSize),get:id=>api!.get(id),open:id=>go('#obra/'+id),fallback});}
+      try{roomHost.replaceChildren();
+        const page=items.slice(roomIndex*museumPageSize,(roomIndex+1)*museumPageSize),scope=museumVisitScope(exhibition.value,page.map(a=>a.id)),id=identity();
+        roomDispose=mountMuseumRoom(roomHost,{items:page,presence:rpc&&scope&&id?.roomId?museumPresence(rpc,id,scope):undefined,theme:museumTheme(theme.value,exhibition.value),rankOffset:roomIndex*museumPageSize,get:id=>api!.get(id),open:id=>go('#obra/'+id),fallback});}
       catch{fallback();}
     }).catch(fallback);
   }
+  theme.onchange=()=>syncRoom();
+  collectionSign.onclick=async()=>{if(!signIn||collectionSign.disabled)return;collectionSign.disabled=true;try{await signIn();if(mode==='museum'&&exhibition.value==='mine')void load(false);}catch{status.textContent='No se pudo iniciar sesión.';}finally{collectionSign.disabled=false;}};
   roomButton.onclick=()=>{roomMode=true;syncRoom();};
   listButton.onclick=()=>{roomMode=false;syncRoom();};
   roomPrev.onclick=()=>{if(roomIndex>0){roomIndex--;syncRoom();}};
@@ -83,13 +90,27 @@ export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|u
   async function load(append:boolean,advanceRoom=false){
     if(mode!=='museum')return;
     if(!api){status.textContent='El museo necesita una conexión a Amplify.';syncRoom();return;}
-    if(append&&(loading||!next||exhibition.value!=='recent'))return;
+    if(append&&(loading||!next||!['recent','mine'].includes(exhibition.value)))return;
     // Refresh/filter/withdrawal supersede an in-flight page. Never append older
     // results to the refreshed list or display a withdrawn card from that page.
     const t=++listRequest;
     if(!append){next=null;items=[];roomIndex=0;grid.replaceChildren();more.hidden=true;releaseRoom();}
-    loading=true;more.disabled=true;status.textContent='Cargando obras…';
+    collectionSign.hidden=true;loading=true;more.disabled=true;status.textContent='Cargando obras…';
     try{
+      if(exhibition.value==='mine'){
+        const data=await api.collection(append?next:null);if(t!==listRequest)return;
+        const id=identity();
+        let collection=data.items;
+        if(!data.signedIn&&id?.roomId){
+          const ownItems=await api.mine(id);if(t!==listRequest)return;
+          collection=ownItems.filter(a=>a.state==='published');
+        }
+        collectionSign.hidden=data.signedIn||!signIn;
+        const fresh=collection.filter(a=>!items.some(b=>a.id===b.id));items.push(...fresh);
+        grid.append(...fresh.map(card));next=data.next;if(advanceRoom&&fresh.length)roomIndex++;syncRoom();
+        status.textContent=data.signedIn?(items.length?'Tus obras públicas de todas las salas.':'Todavía no tienes obras públicas.'):(items.length?'Obras públicas de tu sala actual. Inicia sesión para consultar tus obras de cuenta.':'Inicia sesión para consultar tu colección de cuenta. Las obras de invitado pertenecen a su sala.');
+        return;
+      }
       if(exhibition.value!=='recent'){
         const data=await api.exhibition(exhibition.value==='previous');if(t!==listRequest)return;
         items=data.items;grid.replaceChildren(...data.items.map(card));next=null;more.hidden=true;syncRoom();
@@ -122,7 +143,7 @@ export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|u
       get('museum-art-title').textContent=a.title;get('museum-art-authors').textContent=authors(a);
       story.textContent=a.story??'';story.hidden=!a.story;
       const holder=document.createElement('div');holder.className='publication-artifact';art.replaceChildren(holder);
-      const cleanup=await previewArtwork(holder,a);if(t!==token){cleanup();return;}dispose=cleanup;artStatus.textContent='';selected=a;video.hidden=false;video.disabled=false;void refreshVote(id,t);
+      const cleanup=await previewArtwork(holder,a,{visitorLighting:true});if(t!==token){cleanup();return;}dispose=cleanup;artStatus.textContent='';selected=a;video.hidden=false;video.disabled=false;void refreshVote(id,t);
     }catch{if(t===token)artStatus.textContent='No se pudo mostrar la obra de forma segura.';}
   }
   exhibition.onchange=()=>void load(false);
@@ -130,5 +151,5 @@ export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|u
   more.onclick=()=>void load(true);get('museum-mine-button').onclick=()=>void mine();
   get('museum-art-back').onclick=()=>go('#museo');
   get('museum-share').onclick=async()=>{const t=token;try{await navigator.clipboard.writeText(location.href);if(t===token)artStatus.textContent='Enlace copiado.';}catch{if(t===token)artStatus.textContent='Copia la dirección de esta página para compartir.';}};
-  return {leave,render(page:'museum'|'artwork',id?:string){leave();mode=page;if(mode==='museum'){exhibition.value='recent';items=[];roomIndex=0;grid.replaceChildren();own.replaceChildren();more.hidden=true;void load(false);if(roomHost.isConnected&&identity()?.roomId)void mine();}else void detail(id??'');}};
+  return {leave,render(page:'museum'|'artwork',id?:string){leave();mode=page;if(mode==='museum'){exhibition.value='recent';theme.value='auto';collectionSign.hidden=true;items=[];roomIndex=0;grid.replaceChildren();own.replaceChildren();more.hidden=true;void load(false);if(roomHost.isConnected&&identity()?.roomId)void mine();}else void detail(id??'');}};
 }
