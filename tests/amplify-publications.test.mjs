@@ -1,7 +1,7 @@
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,randomBytes} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {PGlite} from '@electric-sql/pglite';
 import {encodePieces,makeClayBase} from '../src/sculpture.ts';
@@ -24,15 +24,15 @@ function chunk(kind,value){const type=Buffer.from(kind),header=Buffer.alloc(4),c
 function png(side){const header=Buffer.alloc(13);header.writeUInt32BE(side);header.writeUInt32BE(side,4);header[8]=8;header[9]=6;return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(Buffer.alloc(side*(side*4+1)))),chunk('IEND',Buffer.alloc(0))]).toString('base64');}
 const painting=png(512), thumbnail=png(128);
 function mesh(){const positions=[0,0,0,1,0,0,0,1,0,0,0,1],indices=[0,2,1,0,1,3,1,2,3,2,0,3];const body=Buffer.alloc(12+4*(positions.length+indices.length));body.write('SV1M');body.writeUInt32LE(4,4);body.writeUInt32LE(4,8);positions.forEach((n,i)=>body.writeFloatLE(n,12+4*i));indices.forEach((n,i)=>body.writeUInt32LE(n,12+4*(positions.length+i)));return body.toString('base64');}
-async function room(mode='painting',capacity=2){
-  const id=randomUUID(); const {inviteCode}=await call('guest_create',[id,secrets[0],'Anfitrión',mode,capacity,'private']);
+async function room(mode='painting',capacity=2,host=secrets[0]){
+  const id=randomUUID(); const {inviteCode}=await call('guest_create',[id,host,'Anfitrión',mode,capacity,'private']);
   const kind=mode==='painting'?'paint':'sculpt';
-  await call(kind+'_enable',[id,secrets[0]]);
+  await call(kind+'_enable',[id,host]);
   for(let i=1;i<capacity;i++)await call('guest_join',[null,inviteCode,secrets[i],'Artista '+i]);
-  return {id,mode,capacity};
+  return {id,mode,capacity,host};
 }
-async function seal({id,mode,capacity}){
-  for(let i=0;i<capacity;i++)await call(mode==='painting'?'paint_submit':'sculpt_submit',[id,secrets[i],1,mode==='painting'?painting:encodePieces([makeClayBase('sphere',0)])]);
+async function seal({id,mode,capacity,host=secrets[0]}){
+  for(let i=0;i<capacity;i++)await call(mode==='painting'?'paint_submit':'sculpt_submit',[id,i===0?host:secrets[i],1,mode==='painting'?painting:encodePieces([makeClayBase('sphere',0)])]);
 }
 const propose=({id,mode},secret=secrets[0],title='Obra',artifact=mode==='painting'?painting:mesh(),pic=thumbnail)=>call('publication_propose',[id,secret,1,title,artifact,pic]);
 const approve=(id,secret,p,digest=p.digest)=>call('publication_consent',[id,secret,p.id,digest]);
@@ -146,4 +146,31 @@ test('presentation is sealed in the consent digest, legacy callers cannot alter 
   await approve(r.id,secrets[0],p);assert.equal(await call('publication_get',[p.id]),null);
   await approve(r.id,secrets[1],p);const a=await call('publication_get',[p.id]);assert.equal(a.presentation,'dramatic');assert.equal(a.artifact,painting);
   await call('publication_withdraw',[r.id,secrets[0],p.id]);assert.equal(await call('publication_get',[p.id]),null);
+});
+
+test('museum default page size traverses more than twelve works without duplicates, even after cursor withdrawal',async()=>{
+  const created=[];
+  try{
+    for(let i=0;i<13;i++){
+      const r=await room(i%2?'sculpture':'painting',2,randomBytes(32).toString('hex'));await seal(r);
+      const p=await propose(r,r.host,'Pagination QA '+i);
+      created.push({r,p});
+      await approve(r.id,r.host,p);await approve(r.id,secrets[1],p);
+    }
+    const first=await call('publication_list',[null,12]);
+    assert.equal(first.items.length,12);
+    assert.equal(first.next,first.items.at(-1).id);
+    const cursor=created.find(({p})=>p.id===first.next);
+    assert.ok(cursor);
+    await call('publication_withdraw',[cursor.r.id,secrets[1],cursor.p.id]);
+    const second=await call('publication_list',[first.next,12]);
+    assert.equal(second.next,null);
+    const seen=[...first.items,...second.items].map(a=>a.id);
+    assert.equal(new Set(seen).size,seen.length);
+    assert.ok(created.every(({p})=>seen.includes(p.id)));
+    assert.ok(second.items.every(a=>!('artifact' in a)));
+    assert.equal(await call('publication_get',[cursor.p.id]),null);
+  }finally{
+    for(const {r,p} of created)await call('publication_withdraw',[r.id,secrets[1],p.id]);
+  }
 });
