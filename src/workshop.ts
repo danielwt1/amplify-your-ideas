@@ -322,6 +322,10 @@ export function startWorkshop() {
     const hands=hasBrush&&currentTool==='hands';
     get('sculpt-hand-mode-field').hidden=!hands;
     get('hand-multi-hint').hidden=!hands;
+    get('hand-two-finger-field').hidden=!hands;
+    const twoFingerClay=hands&&input('hand-two-finger').checked;
+    get('hand-multi-hint').textContent=twoFingerClay?'Dos dedos sobre la misma pieza moldean; fuera de ella, navegan.':'Un dedo moldea. Dos dedos giran o acercan la vista.';
+    get('sculpt-touch-guide').textContent=navigating||!editable&&!editingFusion||currentTool==='orbit'?'Un dedo gira · Dos dedos desplazan o acercan':twoFingerClay?'Dos dedos sobre la pieza moldean · Fuera de ella, navegan':currentTool==='place'?'Toca el suelo para colocar · Dos dedos: girar y zoom':currentTool==='select'?'Toca una pieza para seleccionar · Dos dedos: girar y zoom':['translate','rotate','scale'].includes(currentTool)?'Arrastra los ejes para transformar · Dos dedos: girar y zoom':'Un dedo sobre la pieza: editar · Dos dedos: girar y zoom';
     get('hand-mouse-hint').hidden=!hands;
     get('hand-sensitivity-field').hidden=!hands;
     get('hand-sensitivity-value').textContent=input('hand-sensitivity').valueAsNumber.toFixed(1).replace('.',',')+'×';
@@ -425,7 +429,7 @@ export function startWorkshop() {
     })));
   }
   function brushOptions() {
-    return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,handSensitivity:input('hand-sensitivity').valueAsNumber,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
+    return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,handSensitivity:input('hand-sensitivity').valueAsNumber,handTwoFinger:input('hand-two-finger').checked,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
       onError: (message: string) => { status.textContent = message; },
       onBrushNoChange: () => { status.textContent = 'El trazo no cambió la superficie. Prueba mayor tamaño o intensidad, o una zona con relieve.'; }};
   }
@@ -889,7 +893,7 @@ export function startWorkshop() {
     }
     useNavigation(false);
     get<HTMLDetailsElement>('sculpt-precision').open=brush!=='hands';
-    status.textContent = brush==='hands'?'Agarra el material y arrastra. Espacio permite navegar sin moldear.':'Arrastra el pincel sobre la superficie seleccionada.';
+    status.textContent = brush==='hands'?'Agarra el material y arrastra. Usa dos dedos para navegar o activa el moldeado de dos dedos.':'Arrastra el pincel sobre la superficie seleccionada.';
     refresh();
   }
   for (const item of brushButtons) item.button.onclick = () => selectBrush(item.brush);
@@ -898,7 +902,7 @@ export function startWorkshop() {
     syncViewerTools();
     viewer.setBrushOptions({radius:editingFusion?fusionRadius.valueAsNumber:radius.valueAsNumber,...brushOptions()});
   }
-  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry,input('hand-radius'),input('hand-sensitivity'),select('sculpt-hand-mode')]) field.oninput = updateBrushSettings;
+  for (const field of [fusionRadius, radius, strength, falloff, depth, symmetry,input('hand-radius'),input('hand-sensitivity'),input('hand-two-finger'),select('sculpt-hand-mode')]) field.oninput = updateBrushSettings;
 
   chooser.onchange = () => {
     clearPreview(); cancelPlacement();

@@ -752,3 +752,13 @@ summary:hover { color: var(--text); }
 
 /* Deletion is local to the visible selection and remains a reversible action. */
 #remove-piece:not(:disabled):is(:hover,:focus-visible){color:#ffb4a5;border-color:#e39b89}
+
+/* Touch guidance belongs beside the working canvas; it never intercepts a stroke. */
+.sculpt-touch-guide,.hand-touch-option{display:none}
+@media (any-pointer:coarse){
+  .hand-touch-option:not([hidden]){display:inline-flex;align-items:center;min-height:44px}
+  .sculpt-touch-guide{display:block;position:absolute;bottom:8px;left:8px;right:8px;padding:6px 9px;width:max-content;max-width:calc(100% - 16px);background:#17241ee8;color:#e5eadd;border-radius:4px;font-size:11px;line-height:1.35;pointer-events:none;z-index:2}
+}
+@media(max-width:760px){
+  .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #viewer{height:clamp(300px,58dvh,560px)}
+}

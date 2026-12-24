@@ -1,3 +1,4 @@
+import {firstTouchOrbits,SculptTouchSession,secondTouchAction} from './sculpt-touch.ts';
 import {handPressure,mouseHandGesture,twoHandGesture,type HandMode,type HandGesture} from './hand-deformation.ts';
 import type {HandPreview} from './hand-preview.ts';
 import type {HandJob} from './hand-worker.ts';
@@ -37,6 +38,7 @@ export type WorkshopView = {
   handMode?:HandMode;
   handRadius?:number;
   handSensitivity?:number;
+  handTwoFinger?:boolean;
   selectedIds?: string[];
   cutPreview?: { axis: CutAxis; fraction: number };
   placement?: (point: XYZ) => void;
@@ -207,13 +209,29 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   let placementGhost: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
   let down: { pointer: number; x: number; y: number; gizmo: boolean } | undefined;
   let navigating = false;
-  const activeTouches = new Set<number>();
-  const releaseTouch = (event: PointerEvent) => activeTouches.delete(event.pointerId);
-  // A second finger can release the first pointer's capture. Its eventual
-  // pointerup might land outside the canvas; never strand a multitouch state.
+  const activeTouches = new SculptTouchSession();
+  const ignoredTouches=new Set<number>();
+  const releaseTouch = (event: PointerEvent) => {
+    if(event.pointerType!=='touch')return;
+    if(ignoredTouches.delete(event.pointerId)){event.stopImmediatePropagation();return;}
+    const wasCamera=activeTouches.camera;activeTouches.end(event.pointerId);
+    if(wasCamera&&!activeTouches.size)queueMicrotask(setOrbit);
+  };
+  // A touch may end outside the canvas or when the app loses focus.
+  // Reset the router and native control state without moving the camera.
   window.addEventListener('pointerup', releaseTouch, true);
   window.addEventListener('pointercancel', releaseTouch, true);
-  window.addEventListener('blur', () => { activeTouches.clear(); cancelStroke(); hideCursors(); });
+  window.addEventListener('blur', () => {
+    const contacts=activeTouches.ids();
+    activeTouches.clear();ignoredTouches.clear();cancelStroke();hideCursors();
+    if(contacts.length){
+      // Some mobile browsers drop pointercancel when switching apps.
+      // Disconnect clears OrbitControls' internal pointer list, not its pose.
+      orbit.disconnect();orbit.connect(canvas);
+      for(const id of contacts)if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+    }
+    setOrbit();
+  });
   let updateFrame = 0;
   let dirtyPiece: Piece | undefined;
   // At most one extraction in flight and one latest dirty state. The clay
@@ -336,8 +354,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     orbit.mouseButtons.LEFT = editing ? null : THREE.MOUSE.ROTATE;
     orbit.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
     orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
-    orbit.touches.ONE = editing ? null : THREE.TOUCH.ROTATE;
-    orbit.touches.TWO = view.tool==='hands'&&!navigating&&!view.combined?null:THREE.TOUCH.DOLLY_PAN;
+    // Touch routing is chosen on contact, before OrbitControls observes it.
+    // Do not reset an in-progress gesture on selection refresh.
+    if(!activeTouches.size){
+      orbit.touches.ONE = editing ? null : THREE.TOUCH.ROTATE;
+      orbit.touches.TWO = navigating||view.combined||view.tool==='orbit'?THREE.TOUCH.DOLLY_PAN:THREE.TOUCH.DOLLY_ROTATE;
+    }
+    transform.enabled=!navigating&&!activeTouches.camera&&Boolean(transform.object);
     canvas.style.cursor = selecting ? 'default' : editing ? (view.tool==='hands'?'grab':'crosshair') : 'grab';
     if (!editing) hideCursors();
   }
@@ -345,7 +368,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function setNavigation(active: boolean) {
     if (active) cancelStroke();
     navigating = active;
-    transform.enabled = !active;
+    transform.enabled = !active&&Boolean(transform.object);
     setOrbit();
   }
 
@@ -841,7 +864,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(previewPending&&!previewFlight)dispatchBrushPreview();
     if(benchmark&&batch.length)performance.measure('shadowverse.brush-input-main-thread',{start:inputStart,end:performance.now()});
   }
-  function cancelStroke(settleCompleted=true) {
+  function cancelStroke(settleCompleted=true,releasePointers=true) {
     if(brushInputFrame)cancelAnimationFrame(brushInputFrame);
     brushInputFrame=0;brushInputs.clear();
     if(brushRenderFrame)cancelAnimationFrame(brushRenderFrame);
@@ -869,22 +892,56 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       // gesture was still remeshing. Keep that committed material visible.
       replaceBrushGeometry(lostPreview);
     }
-    for(const pointer of pointers)if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
+    if(releasePointers)for(const pointer of pointers)if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
   }
 
+  const pairCandidate=(event:PointerEvent)=>{
+    const active=stroke,hand=active?.hand;
+    if(!view.handTwoFinger||!active||!hand||hand.pair||active.failed||!down||hand.lastPointer.pointerType!=='touch')return;
+    const mesh=meshes.get(active.piece.id);if(!mesh)return;
+    const secondHit=hit(event,[...meshes.values()]);
+    // The second contact must actually be on the same piece. A finger on
+    // the background always requests camera, even in the optional hand mode.
+    if(!secondHit||secondHit.object!==mesh)return;
+    const first=projectedHandPoint(hand,mesh,hand.lastPointer),second=projectedHandPoint(hand,mesh,event);
+    if(!first||!second||Math.hypot(...first.map((n,i)=>n-second[i]))<.03)return;
+    return {active,hand,first,second,firstId:down.pointer};
+  };
+  let pendingPair:ReturnType<typeof pairCandidate>;
+  canvas.addEventListener('pointerdown',event=>{
+    if(event.pointerType!=='touch')return;
+    if(activeTouches.size>=2||transform.dragging&&activeTouches.size){ignoredTouches.add(event.pointerId);event.stopImmediatePropagation();return;}
+    const count=activeTouches.start(event.pointerId);
+    if(count===1){
+      const selecting=view.tool==='select'&&!navigating;
+      const editing=brushActive()||selecting;
+      const onSurface=editing&&Boolean(brushActive()&&view.tool!=='hands'?brushHit(event):hit(event,[...meshes.values()]));
+      orbit.touches.ONE=firstTouchOrbits({editing,placing:placementActive(),onSurface})?THREE.TOUCH.ROTATE:null;
+      orbit.touches.TWO=navigating||view.combined||view.tool==='orbit'?THREE.TOUCH.DOLLY_PAN:THREE.TOUCH.DOLLY_ROTATE;
+      return;
+    }
+    if(count===2){
+      pendingPair=pairCandidate(event);
+      if(secondTouchAction(Boolean(view.handTwoFinger),Boolean(pendingPair),activeTouches.camera)==='clay'){
+        orbit.touches.TWO=null;return;
+      }
+      pendingPair=undefined;
+      activeTouches.promote();
+      // OrbitControls tracks the original pointer even when ONE is null.
+      // Retain both captures so it can seamlessly switch to dolly/rotate.
+      cancelStroke(true,false);hideCursors();
+      orbit.touches.ONE=THREE.TOUCH.ROTATE;
+      orbit.touches.TWO=navigating||view.combined||view.tool==='orbit'?THREE.TOUCH.DOLLY_PAN:THREE.TOUCH.DOLLY_ROTATE;
+      transform.enabled=false;
+      for(const id of activeTouches.ids())canvas.setPointerCapture(id);
+    }
+  },true);
+  canvas.addEventListener('pointermove',event=>{if(ignoredTouches.has(event.pointerId))event.stopImmediatePropagation();},true);
   canvas.addEventListener('pointerdown', event => {
-    if (event.pointerType === 'touch') activeTouches.add(event.pointerId);
-    if (activeTouches.size > 1) {
-      const active=stroke,hand=active?.hand;
-      if(event.pointerType==='touch'&&active&&hand&&!hand.pair&&!active.failed&&activeTouches.size===2&&down&&hand.lastPointer.pointerType==='touch'){
-        const mesh=meshes.get(active.piece.id);
-        if(!mesh)return;
-        const secondHit=hit(event,[...meshes.values()]);
-        if(secondHit&&secondHit.object!==mesh)return;
-        const first=projectedHandPoint(hand,mesh,hand.lastPointer),second=projectedHandPoint(hand,mesh,event);
-        if(!first||!second||Math.hypot(...first.map((n,i)=>n-second[i]))<.03)return;
-        // Settle the one-finger segment, then start from that exact geometry.
-        // The entire contact sequence still has just one history entry.
+    if(event.pointerType==='touch'&&activeTouches.size>1){
+      const pair=pendingPair;pendingPair=undefined;
+      if(pair&&!activeTouches.camera){
+        const {active,hand,first,second,firstId}=pair;
         if(handFrame)cancelAnimationFrame(handFrame);handFrame=0;handEvent=undefined;
         handWorker?.terminate();handWorker=undefined;hand.busy=false;
         deformHand(hand.lastPointer,true);
@@ -892,15 +949,12 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
         hand.base=snapshotClay(active.piece);hand.priorChanged=active.changed;hand.segmentChanged=false;
         hand.source=undefined;hand.id=++handId;hand.sent=false;hand.lastRequested=undefined;hand.lastApplied=undefined;
         const localNormal=hand.right.clone().cross(hand.up).normalize().toArray();
-        hand.pair={ids:[down.pointer,event.pointerId],start:[first,second],current:[first,second],normal:localNormal};
+        hand.pair={ids:[firstId,event.pointerId],start:[first,second],current:[first,second],normal:localNormal};
         canvas.setPointerCapture(event.pointerId);queueHandPreview(event);
-        return;
       }
-      // Extra touches cannot hijack a modeling gesture. Other brushes retain
-      // their established two-finger camera navigation behavior.
-      if(hand)return;
-      cancelStroke();hideCursors();return;
+      return;
     }
+    if(event.pointerType==='touch'&&activeTouches.camera)return;
     if (event.button !== 0 || view.combined || navigating || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
     if (!brushActive()) return;
@@ -934,6 +988,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     }else {getBrushWorker();sculpt(event);if(previewPending&&!previewFlight)dispatchBrushPreview();showBrush(event);}
   });
   canvas.addEventListener('pointermove', event => {
+    if(event.pointerType==='touch'&&activeTouches.camera)return;
     const hand=stroke?.hand;
     if(hand&&(down?.pointer===event.pointerId||hand.pair?.ids.includes(event.pointerId))){
       if(!hand.pair)hand.lastPointer=event;
@@ -954,7 +1009,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   canvas.addEventListener('pointerleave', hideCursors);
   canvas.addEventListener('blur',()=>{if(stroke)cancelStroke();hideCursors();});
   function finish(event: PointerEvent) {
-    if (event.pointerType === 'touch' && event.type !== 'lostpointercapture') activeTouches.delete(event.pointerId);
+    if(event.pointerType==='touch'&&activeTouches.camera){hideCursors();return;}
     if (down?.pointer !== event.pointerId&&!stroke?.hand?.pair?.ids.includes(event.pointerId)) return;
     if (event.type !== 'pointerup') { cancelStroke(); hideCursors(); return; }
     const start = down!;
@@ -1228,7 +1283,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     render();
   }
 
-  function setBrushOptions(options:Pick<WorkshopView,'radius'|'strength'|'falloff'|'depth'|'symmetry'|'handMode'|'handRadius'|'handSensitivity'|'onError'|'onBrushNoChange'>){
+  function setBrushOptions(options:Pick<WorkshopView,'radius'|'strength'|'falloff'|'depth'|'symmetry'|'handMode'|'handRadius'|'handSensitivity'|'handTwoFinger'|'onError'|'onBrushNoChange'>){
     cancelStroke();
     view={...view,...options};
     symmetryPlane.visible=false;
