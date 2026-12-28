@@ -1,4 +1,4 @@
-"""Live Amplify acceptance: independent browser contexts, two/three/four artists per mode.
+"""Live Amplify acceptance: independent browser contexts, two/three/four sculptors.
 Run the local Amplify stack with all migrations and Vite before this script."""
 import os, hashlib
 from urllib.parse import urlparse
@@ -52,13 +52,13 @@ def reveal_digest(page, mode, capacity):
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.environ.get('SCULPT_BROWSER'),
         args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
-    for mode in ('paint','sculpt'):
+    for mode in ('sculpt',):
         for capacity in (2,3,4):
             contexts = [browser.new_context(viewport={'width':1440,'height':900}) for _ in range(capacity)]
             pages = [context.new_page() for context in contexts]
             host = pages[0]
             host.goto(url+'#nueva-partida')
-            host.locator(f'input[name=match-mode][value="{mode}"]').check()
+            assert host.locator('input[name=match-mode]').count()==0
             host.locator(f'input[name=match-capacity][value="{capacity}"]').check()
             host.get_by_role('button',name='Crear sala',exact=True).click()
             host.get_by_label('Tu apodo').fill('Host draft test')

@@ -1,11 +1,10 @@
-import type {GameMode} from './game-shell.ts';
-export type MatchConfig={mode:GameMode;capacity:2|3|4;privacy:'private'|'public';blind:boolean};
-export const DEFAULT_MATCH:Readonly<MatchConfig>={mode:'paint',capacity:2,privacy:'private',blind:true};
+export type MatchConfig={mode:'sculpt';capacity:2|3|4;privacy:'private'|'public';blind:boolean};
+export const DEFAULT_MATCH:Readonly<MatchConfig>={mode:'sculpt',capacity:2,privacy:'private',blind:true};
 export const MATCH_STORAGE_KEY='shadowverse-match-setup-v1';
 /** A configuration is not a room. It contains no server identity or membership. */
 export function normalizeMatch(value:unknown):MatchConfig{
   const v=value&&typeof value==='object'?value as Record<string,unknown>:{};
-  return {mode:v.mode==='sculpt'?'sculpt':'paint',
+  return {mode:'sculpt',
     capacity:v.capacity===3||v.capacity===4?v.capacity:2,
     privacy:v.privacy==='public'?'public':'private',
     blind:typeof v.blind==='boolean'?v.blind:true};

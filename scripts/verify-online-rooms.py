@@ -19,7 +19,7 @@ def enter_as_guest(page, name, creating=False):
 
 def create(page, privacy, capacity):
     page.goto(url + '#nueva-partida')
-    page.locator('input[name=match-mode][value=sculpt]').check()
+    assert page.locator('input[name=match-mode]').count()==0
     page.locator(f'input[name=match-capacity][value="{capacity}"]').check()
     page.locator(f'input[name=match-privacy][value={privacy}]').check()
     page.get_by_role('button', name='Crear sala', exact=True).click()

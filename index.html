@@ -18,31 +18,15 @@
           <button id="game-continue" hidden><span>Continuar taller local</span><small id="game-last-label"></small></button>
           <button id="game-new"><span>Nueva partida</span><small>Configura una sala cooperativa</small></button>
           <button id="game-join"><span>Unirse a partida</span><small>Por invitación o sala pública</small></button>
-          <button id="game-free"><span>Taller libre A/B</span><small>Dos aportes en este dispositivo</small></button>
+          <button id="game-free"><span>Taller libre de escultura</span><small>Dos aportes en este dispositivo</small></button>
           <button id="game-museum-button"><span>Museo</span><small>Descubre obras colectivas</small></button>
           <button id="game-settings"><span>Ajustes</span></button>
         </nav>
       </div>
-      <div id="game-modes" class="game-page" hidden>
-        <button class="game-back" data-game-back>← Volver</button>
-        <h1 id="game-mode-title">Elige tu taller</h1>
-        <p id="game-mode-description">Cada modalidad tiene sus propias herramientas.</p>
-        <div class="game-mode-options">
-          <button data-game-mode="paint" class="game-mode-card"><span class="game-mode-art paint-mode-art" aria-hidden="true"></span><span><strong>Pintura</strong><small>Colores, pinceles y formas</small></span><span aria-hidden="true">›</span></button>
-          <button data-game-mode="sculpt" class="game-mode-card"><span class="game-mode-art sculpt-mode-art" aria-hidden="true"></span><span><strong>Escultura</strong><small>Arcilla, manos y volumen</small></span><span aria-hidden="true">›</span></button>
-        </div>
-        <p class="game-note">Taller local · Tus borradores se conservan.</p>
-      </div>
       <div id="game-match" class="game-page game-room-page" hidden>
         <button class="game-back" data-game-back>← Menú</button>
-        <h1>Nueva partida</h1>
+        <h1>Nueva partida de escultura</h1>
         <form id="game-match-form" class="game-room-form">
-          <fieldset class="game-fieldset"><legend>Modalidad</legend>
-            <div class="game-choice-grid game-art-choices">
-              <label class="game-choice game-art-choice"><input type="radio" name="match-mode" value="paint" checked><span class="game-choice-art game-choice-paint" aria-hidden="true"></span><strong>Pintura</strong></label>
-              <label class="game-choice game-art-choice"><input type="radio" name="match-mode" value="sculpt"><span class="game-choice-art game-choice-sculpt" aria-hidden="true"></span><strong>Escultura</strong></label>
-            </div>
-          </fieldset>
           <fieldset class="game-fieldset"><legend>Participantes</legend>
             <div class="game-choice-grid game-capacity-choices">
               <label class="game-choice"><input type="radio" name="match-capacity" value="2" checked><strong>2</strong></label>
@@ -145,7 +129,7 @@
         </form>
         <section id="game-public-rooms" aria-labelledby="game-public-title" hidden>
           <button id="game-online-resume" class="game-room-secondary" type="button" hidden>Volver a mi sala</button>
-          <h2 id="game-public-title">Salas públicas</h2>
+          <h2 id="game-public-title">Salas públicas de escultura</h2>
           <button id="game-public-refresh" class="game-room-secondary" type="button">Buscar salas públicas</button>
           <p id="game-public-status" class="game-room-notice" role="status"></p>
           <ul id="game-public-list" class="game-public-list"></ul>
@@ -199,7 +183,7 @@
   </section>
   <header class="masthead">
     <button type="button" id="game-menu-button" class="game-menu-button" title="Volver al menú" aria-label="Volver al menú">☰ <span>Menú</span></button><span class="brand"><span class="brand-symbol" aria-hidden="true"></span>Shadowverse</span>
-    <span id="studio-mode-label" class="studio-mode-label">Pintura local</span>
+    <span id="studio-mode-label" class="studio-mode-label">Escultura local</span>
       <div id="online-paint-actions" class="paint-project-bar" hidden>
         <span id="online-paint-progress" role="status"></span>
         <button id="online-paint-submit" class="primary" type="button">Entregar mi pintura</button>

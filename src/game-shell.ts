@@ -3,13 +3,13 @@ import { isArtworkId } from './gallery/publication-client.ts';
 import { mountOnlineLobby, type OnlineStudio } from './rooms/online-lobby.ts';
 import {DEFAULT_MATCH,MATCH_STORAGE_KEY,normalizeMatch,inviteCode,parseInvitation,type MatchConfig} from './match-config.ts';
 export type GameMode='paint'|'sculpt';
-type GamePage='home'|'modes'|'preferences'|'studio'|'match'|'lobby'|'join'|'museum'|'artwork';
+type GamePage='home'|'preferences'|'studio'|'match'|'lobby'|'join'|'museum'|'artwork';
 export type GameRoute={page:GamePage;mode?:GameMode;code?:string;invalidInvite?:boolean;artworkId?:string};
 const key='shadowverse-game-v1';
 export function gameRoute(hash:string):GameRoute {
   if(hash==='#taller/pintura')return {page:'studio',mode:'paint'};
   if(hash==='#taller/escultura')return {page:'studio',mode:'sculpt'};
-  if(hash==='#modalidades')return {page:'modes'};
+  if(hash==='#modalidades')return {page:'studio',mode:'sculpt'};
   if(hash==='#nueva-partida')return {page:'match'};
   if(hash==='#sala')return {page:'lobby'};
   if(hash==='#unirse')return {page:'join'};
@@ -27,7 +27,7 @@ const routeFor=(mode:GameMode)=>mode==='paint'?'#taller/pintura':'#taller/escult
 type GamePreferences={last?:GameMode;motion?:boolean;contrast?:boolean};
 function read():GamePreferences {
   try {const p=JSON.parse(localStorage.getItem(key)??'{}');return {
-    last:p.last==='paint'||p.last==='sculpt'?p.last:undefined,
+    last:p.last==='sculpt'?'sculpt':undefined,
     motion:p.motion===true,contrast:p.contrast===true,
   };}catch{return {};}
 }
@@ -41,25 +41,25 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
   const prefs=read();
   // Old local drafts exist independently of menu preferences. No new session
   // wipes them, and a returning user can resume without creating a fake room.
-  if(!prefs.last){try{if(localStorage.getItem('shadowverse-sculptor-A-v1')||localStorage.getItem('shadowverse-sculptor-B-v1'))prefs.last='sculpt';else if(localStorage.getItem('shadowverse-painting-draft-v1'))prefs.last='paint';}catch{}}
+  if(!prefs.last){try{if(localStorage.getItem('shadowverse-sculptor-A-v1')||localStorage.getItem('shadowverse-sculptor-B-v1'))prefs.last='sculpt';}catch{}}
   let page:GamePage='home';
   let match:MatchConfig={...DEFAULT_MATCH};
   try{match=normalizeMatch(JSON.parse(localStorage.getItem(MATCH_STORAGE_KEY)??'null'));}catch{}
   const form=get<HTMLFormElement>('game-match-form');
   function fillMatch(){
     for(const [name,value] of [
-      ['match-mode',match.mode],['match-capacity',String(match.capacity)],['match-privacy',match.privacy]
+      ['match-capacity',String(match.capacity)],['match-privacy',match.privacy]
     ])form.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!.checked=true;
     get<HTMLInputElement>('game-match-blind').checked=online ? true : match.blind;
   }
   function readMatch(){
     const data=new FormData(form);
-    match=normalizeMatch({mode:data.get('match-mode'),capacity:Number(data.get('match-capacity')),
+    match=normalizeMatch({capacity:Number(data.get('match-capacity')),
       privacy:data.get('match-privacy'),blind:get<HTMLInputElement>('game-match-blind').checked});
     try{localStorage.setItem(MATCH_STORAGE_KEY,JSON.stringify(match));}catch{}
   }
   function renderLobby(){
-    get('game-lobby-mode').textContent=match.mode==='paint'?'Pintura':'Escultura';
+    get('game-lobby-mode').textContent='Escultura';
     get('game-lobby-privacy').textContent=match.privacy==='private'?'Privada':'Pública';
     get('game-lobby-blind').textContent=match.blind?'A ciegas':'Aportes visibles';
     get('game-lobby-capacity').textContent='Capacidad prevista · '+match.capacity+' jugadores';
@@ -101,18 +101,16 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
     document.body.dataset.gameScreen=studio?'studio':'menu';
     shell.hidden=studio;header.hidden=!studio;main.hidden=!studio;
     header.inert=!studio;main.inert=!studio;shell.inert=studio;
-    for(const [id,route] of [['game-home','home'],['game-modes','modes'],['game-preferences','preferences'],['game-match','match'],['game-lobby','lobby'],['game-join-page','join'],['game-museum','museum'],['game-artwork','artwork']])get(id).hidden=next.page!==route;
+    for(const [id,route] of [['game-home','home'],['game-preferences','preferences'],['game-match','match'],['game-lobby','lobby'],['game-join-page','join'],['game-museum','museum'],['game-artwork','artwork']])get(id).hidden=next.page!==route;
     if(next.page==='museum'||next.page==='artwork')museum.render(next.page,next.artworkId);else museum.leave();
     if (editor) {
       if (changed) { openOnlineStudio(editor); online?.showRoom(); get('game-menu-button').focus({preventScroll:true}); }
       return;
     }
-    if(studio&&next.mode){prefs.last=next.mode;save();openStudio(next.mode);get('game-menu-button').focus({preventScroll:true});return;}
+    if(studio&&next.mode){if(next.mode==='sculpt'){prefs.last='sculpt';save();}openStudio(next.mode);get('game-menu-button').focus({preventScroll:true});return;}
     get('paint').hidden=true;get('sculpt').hidden=true;
     const resume=get<HTMLButtonElement>('game-continue');resume.hidden=!prefs.last;
-    get('game-last-label').textContent=prefs.last==='paint'?'Pintura':prefs.last==='sculpt'?'Escultura':'';
-    get('game-mode-title').textContent='Elige tu taller';
-    get('game-mode-description').textContent='Crea los dos aportes A/B y descubre la obra conjunta.';
+    get('game-last-label').textContent=prefs.last==='sculpt'?'Escultura':'';
     if(next.page==='match')fillMatch();
     if(next.page==='lobby') { if (online) online.showRoom(); else renderLobby(); }
     if(next.page==='join'){
@@ -128,7 +126,7 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
   get('game-continue').onclick=()=>{if(prefs.last)enter(prefs.last);};
   get('game-new').onclick=()=>go('#nueva-partida');
   get('game-join').onclick=()=>go('#unirse');
-  get('game-free').onclick=()=>go('#modalidades');
+  get('game-free').onclick=()=>enter('sculpt');
   form.onchange=readMatch;
   form.onsubmit=e=>{e.preventDefault();readMatch();if (online) online.create(match); else go('#sala');};
   get('game-lobby-back').onclick=()=>go(online ? '#menu' : '#nueva-partida');
@@ -149,7 +147,6 @@ export function mountGameShell({openStudio, leaveStudio, openOnlineStudio, captu
   get('game-museum-button').onclick=()=>go('#museo');
   get('game-settings').onclick=()=>go('#ajustes');
   shell.querySelectorAll<HTMLButtonElement>('[data-game-back]').forEach(b=>b.onclick=()=>go('#menu'));
-  shell.querySelectorAll<HTMLButtonElement>('[data-game-mode]').forEach(b=>b.onclick=()=>enter(b.dataset.gameMode as GameMode));
   get('game-menu-button').onclick=()=>go('#menu');
   get<HTMLInputElement>('game-reduce-motion').onchange=e=>{prefs.motion=(e.target as HTMLInputElement).checked;applyPreferences();save();};
   get<HTMLInputElement>('game-high-contrast').onchange=e=>{prefs.contrast=(e.target as HTMLInputElement).checked;applyPreferences();save();};
