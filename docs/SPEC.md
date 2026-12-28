@@ -6,6 +6,8 @@ La [visión del producto](PRODUCT-VISION.md) describe el alcance completo del ju
 
 ## Experiencia
 
+**Alcance actual:** solo Escultura se ofrece desde el menú y nuevas partidas. Pintura se mantiene como motor histórico accesible por enlace directo y salas antiguas; no se eliminan borradores ni publicaciones.
+
 Dos personas crean por separado y reúnen lo que hicieron al final. Cada modo tiene sus propios materiales y su propia obra final.
 
 | Modo | Creación | Resultado |

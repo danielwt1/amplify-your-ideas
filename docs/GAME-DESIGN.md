@@ -1,11 +1,11 @@
 # Shadowverse — dirección de experiencia de juego
 
-La aplicación es un taller artístico cooperativo, no un dashboard. El jugador entra a crear y el resultado es una nueva obra nacida de sus aportes, no dos objetos mostrados juntos. Pintura y Escultura son modalidades independientes.
+La aplicación es un taller artístico cooperativo, no un dashboard. El jugador entra a crear y el resultado es una nueva obra nacida de sus aportes, no dos objetos mostrados juntos. Escultura es el único modo visible en la experiencia actual; Pintura se conserva como modo histórico compatible.
 
 ## Flujo
 
-1. Menú con una escena de taller, nombre de Shadowverse, Continuar taller (si hay una modalidad registrada), Nueva partida, Unirse a partida, Taller libre y Ajustes.
-2. Elección de Pintura o Escultura; inicialmente se abre el taller A/B local existente. Navegar nunca reinicia una obra. No presentar una sala real ni simular jugadores conectados.
+1. Menú con una escena de taller, nombre de Shadowverse, Continuar taller (si hay una escultura registrada), Nueva partida, Unirse a partida, Taller libre y Ajustes.
+2. Taller libre abre directamente Escultura A/B; Nueva partida configura Escultura sin selector de modalidad. Navegar nunca reinicia una obra. No presentar una sala real ni simular jugadores conectados.
 3. Taller: superficie de creación dominante, HUD compacto, herramientas contextuales, acceso por teclado/ratón/táctil y guardado. El modo arcilla Manos prioriza interacción directa; las herramientas de precisión sirven para refinar.
 4. Revelación: la obra final ocupa el escenario; comparar A/B, inspeccionar aportes, retocar, regresar y exportar son acciones secundarias.
 5. Futuro: sala de 2–4 personas con Amplify, invitación, presencia real, preparación y revelación conjunta. Museo después del núcleo.

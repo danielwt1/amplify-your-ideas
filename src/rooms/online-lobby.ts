@@ -39,6 +39,8 @@ function describe(error: unknown): string {
   return 'No se pudo conectar con la sala. Vuelve a intentarlo.';
 }
 
+export const sculptureRooms=(rooms:readonly PublicRoom[])=>rooms.filter(room=>room.mode==='sculpture');
+
 export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () => void, capturePaint: () => string | undefined, captureSculpture: () => string | undefined, restoreOnlineDraft:(editor:OnlineStudio,payload:string,expected:string|null)=>boolean) {
   const url = typeof __SHADOWVERSE_BACKEND_URL__ === 'string' ? __SHADOWVERSE_BACKEND_URL__ : '';
   const key = typeof __SHADOWVERSE_PUBLISHABLE_KEY__ === 'string' ? __SHADOWVERSE_PUBLISHABLE_KEY__ : '';
@@ -711,7 +713,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     finally { mutating = false; }
   }
 
-  function renderList(rooms: PublicRoom[]) {
+  function renderList(allRooms: PublicRoom[]) {
+    const rooms = sculptureRooms(allRooms);
     list.replaceChildren(...rooms.map(room => {
       const row = document.createElement('li');
       const button = document.createElement('button');
@@ -727,7 +730,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       row.append(button);
       return row;
     }));
-    listStatus.textContent = rooms.length ? '' : 'No hay salas públicas con plazas libres.';
+    listStatus.textContent = rooms.length ? '' : 'No hay salas públicas de escultura con plazas libres.';
   }
 
   listing.onclick = async () => {
@@ -816,7 +819,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       const configuration = `${match.mode}:${match.capacity}:${match.privacy}`;
       void enter(get('game-match-status'), async ({ name, guestSecret }) => {
         const { lobby } = await client();
-        const mode = match.mode === 'paint' ? 'painting' : 'sculpture';
+        const mode = 'sculpture' as const;
         if (guestSecret) {
           if (hostRequest?.configuration !== configuration) {
             hostRequest = { configuration, roomId: crypto.randomUUID() };

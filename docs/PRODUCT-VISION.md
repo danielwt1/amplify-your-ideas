@@ -6,14 +6,14 @@ Shadowverse es un juego de creación artística colaborativa en el que dos, tres
 
 ## Experiencia de juego
 
-1. Una persona crea una sala, elige Pintura o Escultura y selecciona la cantidad de participantes.
+1. Una persona crea una sala de Escultura y selecciona la cantidad de participantes.
 2. Invita a sus compañeros mediante un enlace o código. Cada jugador entra desde su propio equipo y recibe una identidad visual.
 3. Cada jugador crea libremente en su espacio. Puede elegir una temática con el grupo o experimentar. En una ronda a ciegas, los aportes permanecen ocultos hasta la revelación.
 4. Cada participante confirma que terminó. La sala espera a todos y conserva las versiones entregadas.
 5. Shadowverse combina las contribuciones y muestra la obra final junto con los originales. Los autores pueden explorar el resultado, compartirlo o iniciar otra ronda.
 6. Cuando corresponda, el grupo puede exportar la obra, publicarla en el museo o imprimir la escultura en 3D.
 
-Los dos modos conservan sus herramientas y sus resultados originales. El prototipo local A/B permite probar la creación y la unión en el mismo navegador, mientras que el producto final incorpora jugadores en equipos diferentes.
+Desde el 28/12/2026, Escultura es el único modo disponible desde el menú y en nuevas partidas. Pintura se conserva para recuperar borradores, salas preexistentes y obras publicadas; la siguiente tabla documenta ambos motores. El prototipo local A/B permite probar la creación y la unión en el mismo navegador, mientras que el producto final incorpora jugadores en equipos diferentes.
 
 | Modo | Creación individual | Obra colectiva |
 | --- | --- | --- |

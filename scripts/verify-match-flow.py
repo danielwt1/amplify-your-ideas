@@ -13,12 +13,12 @@ with sync_playwright() as w:
         p.wait_for_timeout(220)
         if width==1440:p.screenshot(path='/tmp/match-home.png')
         p.locator('#game-new').click()
-        p.locator('input[name=match-mode][value=sculpt]').check()
+        assert p.locator('input[name=match-mode]').count()==0
         p.locator('input[name=match-capacity][value="4"]').check()
         p.locator('input[name=match-privacy][value=public]').check()
         p.locator('#game-match-blind').uncheck()
         p.reload()
-        assert p.locator('input[name=match-mode][value=sculpt]').is_checked()
+        assert p.locator('input[name=match-mode]').count()==0
         assert p.locator('input[name=match-capacity][value="4"]').is_checked()
         assert not p.locator('#game-match-blind').is_checked()
         assert p.evaluate('document.querySelector(".game-shell").scrollWidth <= innerWidth+1')
