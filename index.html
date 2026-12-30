@@ -475,10 +475,23 @@
               <button id="paste-piece-in-place" title="Pegar en la posición original (Ctrl/Cmd+Shift+V)" disabled>Pegar en su sitio</button>
               <button id="join-workshop">Unir piezas del taller</button>
           </div>
+          <nav id="sculpt-mobile-dock" aria-label="Herramientas del taller móvil" hidden>
+            <div class="mobile-dock-status"><span id="mobile-active-tool" aria-live="polite">Navegar</span><div class="mobile-history"><button id="mobile-full-tools" type="button" aria-label="Mostrar todos los controles">Más</button><button type="button" data-mobile-command="#sculpt-undo" aria-label="Deshacer">↶</button><button type="button" data-mobile-command="#sculpt-redo" aria-label="Rehacer">↷</button></div></div>
+            <div class="mobile-dock-actions">
+              <button type="button" data-mobile-panel="add" aria-expanded="false" aria-controls="sculpt-primitives"><span aria-hidden="true">＋</span>Añadir</button>
+              <button type="button" data-mobile-panel="objects" aria-expanded="false" aria-controls="sculpt-toolbar"><span aria-hidden="true">◇</span>Objetos</button>
+              <button type="button" data-mobile-panel="clay" aria-expanded="false" aria-controls="sculpt-toolbar"><span aria-hidden="true">◉</span>Arcilla</button>
+              <button type="button" data-mobile-panel="view" aria-expanded="false" aria-controls="sculpt-toolbar"><span aria-hidden="true">◎</span>Vista</button>
+            </div>
+          </nav>
           <div id="sculpt-toolbar" class="viewer-toolbar">
 
             <div id="sculpt-selection-bar" role="group" aria-label="Selección y montaje">
               <label class="field" id="sculpt-finish-field">Material <select id="sculpt-finish"><option value="authors">Autores</option><option value="clay">Arcilla</option><option value="plaster">Yeso</option><option value="ceramic">Cerámica</option></select></label><button id="sculpt-assembly-toggle" aria-expanded="false" type="button">Montaje</button>
+              <div id="mobile-piece-controls" class="mobile-piece-controls">
+                <label>Pieza activa <select id="mobile-piece" aria-label="Pieza activa"></select></label>
+                <div id="mobile-lift" hidden role="group" aria-label="Altura de la selección"><button type="button" data-mobile-lift="-1">↓ Bajar</button><button type="button" data-mobile-lift="1">↑ Subir</button></div>
+              </div>
               <div class="tool-group sculpt-select-tools">
                 <button id="sculpt-select" type="button" aria-pressed="false" title="Seleccionar (V)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 7z"/></svg>Seleccionar</button>
                 <button id="sculpt-multi" type="button" aria-pressed="false" title="Activar selección múltiple"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="m5 7 2 2 3-4m5 12 2 2 3-4"/></svg>Varias</button>
@@ -505,7 +518,7 @@
               <label id="sculpt-hand-mode-field" class="field" hidden>Gesto <select id="sculpt-hand-mode"><option value="grab">Agarrar</option><option value="press">Aplastar</option><option value="stretch">Estirar</option><option value="bend">Doblar</option><option value="squeeze">Comprimir</option><option value="twist">Retorcer</option></select></label>
               <span id="hand-mouse-hint" class="hand-mouse-hint" hidden>Arrastra sobre la arcilla · Clic derecho: girar vista · Rueda: zoom</span>
               <label id="hand-two-finger-field" class="field hand-touch-option" hidden><input id="hand-two-finger" type="checkbox"> Moldear con dos dedos</label><span id="hand-multi-hint" class="hand-multi-hint" hidden>Un dedo moldea. Dos dedos giran o acercan la vista.</span>
-              <details id="sculpt-precision"><summary>Herramientas de precisión</summary><div class="tool-group precision-tools">
+              <details id="sculpt-precision"><summary>Pinceles de arcilla</summary><div class="tool-group precision-tools">
               <button id="sculpt-add" data-clay-tool="add" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 3c5 0 9 3 9 8s-3 8-8 9-9-1-10-6c-1-5 4-11 9-11Zm7 12h-6m3-3v6"/></svg>Añadir arcilla</button>
               <button id="sculpt-carve" data-clay-tool="carve" aria-pressed="false" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m9 16 9-12 3 2-9 12-4 2 1-4ZM3 21h7"/></svg>Tallar</button>
               <button id="sculpt-smooth" data-clay-tool="smooth" aria-pressed="false" title="Suavizar la superficie" disabled><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M2 8c4-6 6 6 10 0s6 6 10 0M2 16c6-3 14-3 20 0M5 20h14"/></svg>Alisar</button>
@@ -536,7 +549,7 @@
             <div class="viewer-context">
               <span id="interaction-mode" class="mode-status" role="status">Moviendo cámara</span>
               <label id="hand-radius-field" class="field" hidden>Zona de contacto <input id="hand-radius" type="range" min=".15" max="1.5" step=".05" value=".65"><output id="hand-radius-value">0,65</output></label>
-              <label id="hand-sensitivity-field" class="field" hidden>Respuesta del ratón <input id="hand-sensitivity" type="range" min=".5" max="2.5" step=".1" value="1.5"><output id="hand-sensitivity-value">1,5×</output></label>
+              <label id="hand-sensitivity-field" class="field" hidden>Sensibilidad <input id="hand-sensitivity" type="range" min=".5" max="2.5" step=".1" value="1.5"><output id="hand-sensitivity-value">1,5×</output></label>
               <label id="clay-radius-field" class="field" hidden>Tamaño del pincel <input id="clay-radius" type="range" min=".05" max=".7" step=".025" value=".3"></label>
               <label id="fusion-radius-field" class="field" hidden>Tamaño del pincel <input id="fusion-radius" type="range" min=".05" max=".7" step=".025" value=".3"></label>
               <details id="clay-settings" class="sculpt-options clay-settings" hidden>
@@ -558,6 +571,7 @@
           </div>
           <div class="sculpt-stage">
             <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div><div id="sculpt-touch-guide" class="sculpt-touch-guide">Arrastra fuera de la pieza para girar · Pellizca para acercar</div>
+            <button id="mobile-compact-tools" type="button" hidden>Volver a herramientas táctiles</button>
             <button id="quick-tools-trigger" type="button" aria-controls="quick-tools" aria-expanded="false" title="Herramientas rápidas (Q)"><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/></svg>Herramientas <kbd>Q</kbd></button>
             <div id="quick-tools" role="group" aria-label="Herramientas rápidas de escultura" hidden></div>
             <div id="sculpt-empty" class="sculpt-empty" hidden>

@@ -1,3 +1,4 @@
+import {constrainedMove} from './direct-sculpt-move.ts';
 import {firstTouchOrbits,SculptTouchSession,secondTouchAction} from './sculpt-touch.ts';
 import {handPressure,mouseHandGesture,twoHandGesture,type HandMode,type HandGesture} from './hand-deformation.ts';
 import type {HandPreview} from './hand-preview.ts';
@@ -172,7 +173,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   orbit.zoomSpeed = .8;
   orbit.maxPolarAngle = Math.PI - .02;
   const transform = new TransformControls(camera, canvas);
-  transform.setSize(.78);
+  transform.setSize(window.matchMedia('(any-pointer: coarse)').matches?1:.78);
   scene.add(transform.getHelper());
   const area = new THREE.Group();
   scene.add(area, new THREE.GridHelper(30, 30, '#68746c', '#373f39'));
@@ -209,6 +210,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   let placementGhost: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
   let down: { pointer: number; x: number; y: number; gizmo: boolean } | undefined;
   let navigating = false;
+  let directMove: {pointer:number;x:number;y:number; plane:THREE.Plane;anchor:THREE.Vector3;before:PoseState[];changed:boolean}|undefined;
   const activeTouches = new SculptTouchSession();
   const ignoredTouches=new Set<number>();
   const releaseTouch = (event: PointerEvent) => {
@@ -360,7 +362,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       orbit.touches.ONE = editing ? null : THREE.TOUCH.ROTATE;
       orbit.touches.TWO = navigating||view.combined||view.tool==='orbit'?THREE.TOUCH.DOLLY_PAN:THREE.TOUCH.DOLLY_ROTATE;
     }
-    transform.enabled=!navigating&&!activeTouches.camera&&Boolean(transform.object);
+    transform.enabled=!navigating&&!activeTouches.camera&&!directMove&&Boolean(transform.object);
     canvas.style.cursor = selecting ? 'default' : editing ? (view.tool==='hands'?'grab':'crosshair') : 'grab';
     if (!editing) hideCursors();
   }
@@ -864,7 +866,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(previewPending&&!previewFlight)dispatchBrushPreview();
     if(benchmark&&batch.length)performance.measure('shadowverse.brush-input-main-thread',{start:inputStart,end:performance.now()});
   }
+  function cancelDirectMove() {
+    if(!directMove)return;
+    const move=directMove;directMove=undefined;
+    for(const {piece,position} of move.before)meshes.get(piece.id)?.position.set(...position);
+    configureTransform();setOrbit();render();
+  }
   function cancelStroke(settleCompleted=true,releasePointers=true) {
+    cancelDirectMove();
     if(brushInputFrame)cancelAnimationFrame(brushInputFrame);
     brushInputFrame=0;brushInputs.clear();
     if(brushRenderFrame)cancelAnimationFrame(brushRenderFrame);
@@ -914,7 +923,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const count=activeTouches.start(event.pointerId);
     if(count===1){
       const selecting=view.tool==='select'&&!navigating;
-      const editing=brushActive()||selecting;
+      const editing=brushActive()||selecting||(!navigating&&view.tool==='translate'&&!view.combined);
       const onSurface=editing&&Boolean(brushActive()&&view.tool!=='hands'?brushHit(event):hit(event,[...meshes.values()]));
       orbit.touches.ONE=firstTouchOrbits({editing,placing:placementActive(),onSurface})?THREE.TOUCH.ROTATE:null;
       orbit.touches.TWO=navigating||view.combined||view.tool==='orbit'?THREE.TOUCH.DOLLY_PAN:THREE.TOUCH.DOLLY_ROTATE;
@@ -957,6 +966,24 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(event.pointerType==='touch'&&activeTouches.camera)return;
     if (event.button !== 0 || view.combined || navigating || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
+    if(event.pointerType==='touch'&&view.tool==='translate'&&!transform.dragging){
+      const intersection=hit(event,[...meshes.values()]);
+      const id=intersection?.object.userData.pieceId;
+      if(intersection&&typeof id==='string'){
+        if(!selectedPieces().some(p=>p.id===id))onSelect(id);
+        const before=selectedPieces().map(snapshotPose);
+        if(before.length&&before.some(s=>s.piece.id===id)){
+          // Screen-parallel plane: a finger follows the object even in a
+          // frontal/orthographic view; the existing gizmo gives axis accuracy.
+          const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()),intersection.point);
+          directMove={pointer:event.pointerId,x:event.clientX,y:event.clientY,plane,anchor:intersection.point.clone(),before,changed:false};
+          down={pointer:event.pointerId,x:event.clientX,y:event.clientY,gizmo:false};
+          transform.enabled=false;
+          canvas.setPointerCapture(event.pointerId);
+        }
+      }
+      return;
+    }
     if (!brushActive()) return;
     if(view.tool==='hands')flushBrushPreview();
     const id = (view.tool==='hands'?hit(event,[...meshes.values()]):brushHit(event))?.object.userData.pieceId;
@@ -989,6 +1016,19 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   });
   canvas.addEventListener('pointermove', event => {
     if(event.pointerType==='touch'&&activeTouches.camera)return;
+    if(directMove?.pointer===event.pointerId){
+      const move=directMove;
+      if(!move.changed&&Math.hypot(event.clientX-move.x,event.clientY-move.y)<4)return;
+      if(!setRay(event))return;
+      const point=ray.ray.intersectPlane(move.plane,new THREE.Vector3());if(!point)return;
+      const delta=constrainedMove(move.before.map(s=>s.position),point.sub(move.anchor).toArray(),transform.translationSnap!==null);
+      move.changed=true;
+      for(const {piece,position} of move.before){
+        const mesh=meshes.get(piece.id);
+        if(mesh)mesh.position.set(position[0]+delta[0],position[1]+delta[1],position[2]+delta[2]);
+      }
+      render();return;
+    }
     const hand=stroke?.hand;
     if(hand&&(down?.pointer===event.pointerId||hand.pair?.ids.includes(event.pointerId))){
       if(!hand.pair)hand.lastPointer=event;
@@ -1010,6 +1050,16 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   canvas.addEventListener('blur',()=>{if(stroke)cancelStroke();hideCursors();});
   function finish(event: PointerEvent) {
     if(event.pointerType==='touch'&&activeTouches.camera){hideCursors();return;}
+    if(directMove?.pointer===event.pointerId){
+      if(event.type!=='pointerup'){cancelDirectMove();down=undefined;return;}
+      const move=directMove;directMove=undefined;down=undefined;
+      for(const {piece} of move.before){const mesh=meshes.get(piece.id);if(mesh)piece.position=mesh.position.toArray();}
+      const after=move.before.map(s=>snapshotPose(s.piece));
+      const changed=after.some((s,i)=>s.position.some((v,j)=>Math.abs(v-move.before[i].position[j])>1e-6));
+      configureTransform();setOrbit();render();
+      if(changed)onEdit(()=>move.before.forEach(restorePose),()=>after.forEach(restorePose));
+      return;
+    }
     if (down?.pointer !== event.pointerId&&!stroke?.hand?.pair?.ids.includes(event.pointerId)) return;
     if (event.type !== 'pointerup') { cancelStroke(); hideCursors(); return; }
     const start = down!;
@@ -1365,5 +1415,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, setBrushOptions, setFinish, frame, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging), focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setBrushOptions, setFinish, frame, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging || directMove), focus: () => canvas.focus({preventScroll: true}) };
 }

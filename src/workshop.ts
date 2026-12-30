@@ -1,3 +1,4 @@
+import {mountMobileSculptDock} from './mobile-sculpt-dock.ts';
 import {makeTemplate,templates,type Template} from './sculpture-templates.ts';
 import {readDraftData,writeDraftData} from './rooms/private-draft-sync.ts';
 import type {HandMode} from './hand-deformation.ts';
@@ -210,6 +211,7 @@ export function startWorkshop() {
     refresh();
   }, register);
 
+  const mobileDock=mountMobileSculptDock(get('sculpt-live-pane'),get('sculpt-mobile-dock'));
   const quickTools = mountQuickTools(host, button('quick-tools-trigger'), get('quick-tools'), {
     active: () => (individual() || editingFusion) && !cutActive && !booleanActive && !pendingBase,
     selectAt: (x, y) => {
@@ -326,7 +328,7 @@ export function startWorkshop() {
     get('hand-two-finger-field').hidden=!hands;
     const twoFingerClay=hands&&input('hand-two-finger').checked;
     get('hand-multi-hint').textContent=twoFingerClay?'Dos dedos sobre la misma pieza moldean; fuera de ella, navegan.':'Un dedo moldea. Dos dedos giran o acercan la vista.';
-    get('sculpt-touch-guide').textContent=navigating||!editable&&!editingFusion||currentTool==='orbit'?'Un dedo gira · Dos dedos desplazan o acercan':twoFingerClay?'Dos dedos sobre la pieza moldean · Fuera de ella, navegan':currentTool==='place'?'Toca el suelo para colocar · Dos dedos: girar y zoom':currentTool==='select'?'Toca una pieza para seleccionar · Dos dedos: girar y zoom':['translate','rotate','scale'].includes(currentTool)?'Arrastra los ejes para transformar · Dos dedos: girar y zoom':'Un dedo sobre la pieza: editar · Dos dedos: girar y zoom';
+    get('sculpt-touch-guide').textContent=navigating||!editable&&!editingFusion||currentTool==='orbit'?'Un dedo gira · Dos dedos desplazan o acercan':twoFingerClay?'Dos dedos sobre la pieza moldean · Fuera de ella, navegan':currentTool==='place'?'Toca el suelo para colocar · Dos dedos: girar y zoom':currentTool==='select'?'Toca una pieza para seleccionar · Dos dedos: girar y zoom':['translate','rotate','scale'].includes(currentTool)?(currentTool==='translate'?'Arrastra la figura para mover · Ejes para precisión':'Arrastra los ejes para transformar · Dos dedos: girar y zoom'):'Un dedo sobre la pieza: editar · Dos dedos: girar y zoom';
     get('hand-mouse-hint').hidden=!hands;
     get('hand-sensitivity-field').hidden=!hands;
     get('hand-sensitivity-value').textContent=input('hand-sensitivity').valueAsNumber.toFixed(1).replace('.',',')+'×';
@@ -344,10 +346,11 @@ export function startWorkshop() {
       smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', drill: 'Perforando de lado a lado', place: 'Colocando figura' };
     get('interaction-mode').textContent = cutActive ? 'Vista previa del corte' : booleanActive ? 'Vista previa de la operación' :
       navigating || (!canSculpt && currentTool !== 'place' && currentTool !== 'select') ? labels.orbit : labels[currentTool];
+    mobileDock.update(editable&&!cutActive&&!booleanActive&&!pendingBase,get('interaction-mode').textContent??'');
   }
 
   function showToolbarOnMobile() {
-    if (window.matchMedia('(max-width: 760px)').matches) get('sculpt-toolbar').scrollIntoView({ block: 'nearest' });
+    if (window.matchMedia('(max-width: 760px)').matches && get('sculpt-live-pane').dataset.mobileWorkspace!=='true') get('sculpt-toolbar').scrollIntoView({ block: 'nearest' });
   }
   navigation.onclick = () => {
     if (pendingBase && !navigating) { cancelPlacement(); refresh(); }

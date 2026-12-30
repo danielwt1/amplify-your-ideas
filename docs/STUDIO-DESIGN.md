@@ -174,3 +174,15 @@ El fondo plano se sustituye por una mesa cenital con marco y luz ambiental. Resp
 - Colocar base muestra una silueta translúcida con las dimensiones elegidas sobre el suelo. Confirmar añade la pieza; cancelar no altera el proyecto.
 - El corte usa coordenadas locales de la pieza, incluidas las diagonales XY, XZ y YZ a 45°. La previsualización y la clasificación de celdas comparten plano y posición. Se pueden conservar ambas partes o un lado; los fragmentos demasiado pequeños generan un estado recuperable. No es todavía un corte de plano con ángulo arbitrario ni una operación exacta de malla continua.
 - Al exportar un único fragmento editable se usa su superficie local transformada, sin volver a voxelizarlo en coordenadas globales. Evita pérdida de conectividad al rotar una pared fina; la comprobación de malla cerrada sigue activa.
+
+## Sprint de interacción móvil (30 de diciembre)
+
+El taller individual usa una barra inferior con Añadir, Objetos, Arcilla y Vista. Las bandejas contextuales reutilizan los controles existentes; no duplican el historial ni las operaciones de geometría. Deshacer y rehacer permanecen disponibles desde la barra. En pantallas amplias se preserva el taller de escritorio. Durante colocación, corte, previsualización booleana o revelación se conserva el flujo anterior para no ocultar la acción de confirmar o cancelar.
+
+- Objetos: selector rápido de pieza, seleccionar varias, mover, girar, escalar, agrupar, duplicar, eliminar y ajuste de altura de 0,25 unidades cuando Mover está activo.
+- Mover: un dedo sobre el sólido desplaza la selección en un plano paralelo a la vista, conservando la separación de grupos. Los ejes originales siguen disponibles. Fuera del sólido se gira la cámara. Dos dedos cancelan el desplazamiento sin registrar una edición y navegan. Un gesto confirmado crea una sola entrada de historial.
+- Arcilla: manos y pinceles existentes en una bandeja con tamaño e intensidad; no cambia la extracción de geometría. Se mantiene el gesto opcional de dos dedos sobre la misma pieza. 
+- Verificación de UI: `scripts/verify-mobile-dock.py` comprueba dimensiones, uso de la barra, arrastre, deshacer y pinceles a distintas resoluciones. Ejecutarlo con Chromium y WebGL disponible; el dispositivo real sigue siendo indispensable.
+- Pendientes de una siguiente iteración: interfaz visual de miniaturas con bloqueo/ocultar, menú por pulsación prolongada, doble toque, imanes/alineación entre superficies, tutorial, favoritos, respuesta háptica. La barra móvil incorpora un selector de objetos, no un panel completo de capas. No se cambia el motor de fusión ni el backend.
+
+La opción «Más» recupera los controles completos también en móvil; se vuelve al taller táctil con el botón del visor. Los recorridos de regresión de geometría históricos abren `?sculptControls=full` explícitamente, mientras las pruebas de la barra y cámara táctil ejercitan la experiencia nueva.

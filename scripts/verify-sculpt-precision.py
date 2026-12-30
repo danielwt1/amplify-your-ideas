@@ -29,7 +29,7 @@ def coordinates(page, x, y):
 
 
 def run(page, mobile):
-    page.goto(qa.ORIGIN + "#taller/escultura")
+    page.goto(qa.ORIGIN + "?sculptControls=full#taller/escultura")
     expect(page.locator(qa.CANVAS)).to_be_visible(timeout=20000)
     qa.click(page, '[data-shape="cylinder"]')
     qa.click(page, "#front-view")

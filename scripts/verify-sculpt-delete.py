@@ -10,7 +10,7 @@ qa = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qa)
 
 def run(page, mobile):
-    page.goto(qa.ORIGIN.rstrip("/") + "/#taller/escultura")
+    page.goto(qa.ORIGIN.rstrip("/") + "/?sculptControls=full#taller/escultura")
     page.locator(qa.CANVAS).wait_for()
     remove = page.locator("#remove-piece")
     expect(remove).to_be_disabled()

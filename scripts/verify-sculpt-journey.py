@@ -245,7 +245,7 @@ def copy_piece(page, identifier):
 
 def free_clay_trial(page, mobile):
     """Start independently from a free clay base and check manual placement."""
-    page.goto(ORIGIN + "#taller/escultura")
+    page.goto(ORIGIN + "?sculptControls=full#taller/escultura")
     page.locator(CANVAS).wait_for()
     assert not pieces(page)
     for axis, value in zip("xyz", (1.4, 1.2, 1.4)):
@@ -336,7 +336,7 @@ def handle_variant(page, jar, original, mobile):
 
 
 def handle_trial(page, mobile):
-    page.goto(ORIGIN + "#taller/escultura")
+    page.goto(ORIGIN + "?sculptControls=full#taller/escultura")
     page.locator(CANVAS).wait_for()
     assert not pieces(page)
     body = base(page, "cylinder", (1.6, 2.2, 1.6))
@@ -350,7 +350,7 @@ def handle_trial(page, mobile):
 
 
 def journey(page, mobile):
-    page.goto(ORIGIN + "#taller/escultura")
+    page.goto(ORIGIN + "?sculptControls=full#taller/escultura")
     page.locator(CANVAS).wait_for()
     assert not pieces(page)
     body = base(page, "cylinder", (1.6, 2.2, 1.6))
