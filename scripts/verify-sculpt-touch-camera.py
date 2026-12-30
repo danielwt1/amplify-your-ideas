@@ -12,12 +12,17 @@ with sync_playwright() as w:
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.goto(URL+'#taller/escultura')
     canvas=page.locator('#viewer canvas');canvas.wait_for()
-    page.locator('[data-shape=cube]').tap()
-    page.locator('#sculpt-hands').tap()
+    def drawer(name):
+        tab=page.locator('[data-mobile-panel='+name+']')
+        if tab.get_attribute('aria-expanded')!='true':tab.tap()
+    def tap(selector,name):
+        drawer(name);page.locator(selector).tap()
+    tap('[data-shape=cube]','add')
+    tap('#sculpt-hands','clay')
     assert not page.locator('#hand-two-finger').is_checked()
     assert page.locator('#sculpt-touch-guide').is_visible()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    page.locator('#front-view').tap();canvas.scroll_into_view_if_needed()
+    tap('#front-view','view');canvas.scroll_into_view_if_needed()
     page.wait_for_timeout(200)
     box=canvas.bounding_box()
     assert box['height']>=300
@@ -46,12 +51,12 @@ with sync_playwright() as w:
         print(label,'OK',flush=True)
     verify_camera([(1,x-15,y),(2,x+15,y)],[(1,x+28,y+20),(2,x+58,y+20)],'hands: two-finger orbit')
     verify_camera([(1,x-22,y),(2,x+22,y)],[(1,x-55,y),(2,x+55,y)],'hands: pinch zoom')
-    page.locator('#front-view').tap();canvas.scroll_into_view_if_needed();box=canvas.bounding_box();x,y=center()
+    tap('#front-view','view');canvas.scroll_into_view_if_needed();box=canvas.bounding_box();x,y=center()
     verify_camera([(1,box['x']+22,y)],[(1,box['x']+70,y+28)],'hands: single-finger background orbit')
-    page.locator('#sculpt-precision summary').tap();page.locator('#sculpt-add').tap();page.locator('#front-view').tap();canvas.scroll_into_view_if_needed();x,y=center()
+    tap('#sculpt-add','clay');tap('#front-view','view');canvas.scroll_into_view_if_needed();x,y=center()
     verify_camera([(1,x-15,y),(2,x+15,y)],[(1,x+15,y+22),(2,x+45,y+22)],'precision brush: two-finger orbit')
     # Ensure a real sculpting touch still creates an edit after navigation.
-    page.locator('#front-view').tap();canvas.scroll_into_view_if_needed();x,y=center()
+    tap('#front-view','view');canvas.scroll_into_view_if_needed();x,y=center()
     page.touchscreen.tap(x,y);page.wait_for_timeout(400)
     assert saved()!=base,'one-finger brush no longer edits'
     page.locator('#sculpt-undo').tap();page.wait_for_timeout(200);assert saved()==base

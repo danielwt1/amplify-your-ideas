@@ -762,3 +762,59 @@ summary:hover { color: var(--text); }
 @media(max-width:760px){
   .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #viewer{height:clamp(300px,58dvh,560px)}
 }
+
+/* Touch-first workshop. Canonical toolbar controls are reused in contextual
+   sheets, so desktop, history and multiplayer still use identical actions. */
+#sculpt-mobile-dock[hidden]{display:none!important}
+@media (max-width:760px), (pointer:coarse) and (max-width:1024px){
+  #sculpt-live-pane[data-mobile-workspace=true]{display:flex;flex-direction:column;padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
+  #sculpt-live-pane[data-mobile-workspace=true] .sculpt-stage{order:0}
+  .studio-shell #sculpt-live-pane[data-mobile-workspace=true] #viewer{height:max(280px,calc(100dvh - 155px));max-height:none}
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-mobile-dock{position:fixed;z-index:40;bottom:0;left:0;right:0;padding:5px 12px calc(7px + env(safe-area-inset-bottom,0px));background:#202925;border-top:1px solid #52645b;box-shadow:0 -4px 24px #0005}
+  .mobile-dock-status{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--action);font-size:13px;min-height:44px}
+  .mobile-history,.mobile-dock-actions{display:flex;align-items:center;gap:5px}
+  #sculpt-mobile-dock button{min-height:44px;min-width:44px;border:0;border-radius:8px;background:#2c3832;color:#ecf0e9;font-size:13px}
+  .mobile-history button{font-size:22px!important;line-height:1}
+  .mobile-dock-actions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;flex:1;padding:3px 2px}
+  .mobile-dock-actions span{font-size:21px;line-height:1.1}
+  #sculpt-mobile-dock button[aria-expanded=true]{background:#345b4d;color:#b4f3d9}
+  #sculpt-live-pane[data-mobile-workspace=true] :is(#sculpt-primitives,#sculpt-toolbar){display:none}
+  #sculpt-live-pane[data-mobile-panel=add][data-mobile-workspace=true] #sculpt-primitives,
+  #sculpt-live-pane[data-mobile-workspace=true]:is([data-mobile-panel=objects],[data-mobile-panel=clay],[data-mobile-panel=view]) #sculpt-toolbar{
+    display:flex;position:fixed;box-sizing:border-box;z-index:41;left:8px;right:8px;bottom:calc(112px + env(safe-area-inset-bottom,0px));max-height:min(42dvh,330px);overflow:auto;overscroll-behavior:contain;flex-wrap:wrap;gap:8px;padding:12px;background:#26332d;border:1px solid #596c60;border-radius:14px;box-shadow:0 8px 32px #0007;
+  }
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-toolbar>.tool-group,#sculpt-live-pane[data-mobile-workspace=true] #sculpt-toolbar>#sculpt-selection-bar,#sculpt-live-pane[data-mobile-workspace=true] #sculpt-toolbar>.viewer-context{display:none}
+  #sculpt-live-pane[data-mobile-panel=objects][data-mobile-workspace=true] #sculpt-selection-bar,
+  #sculpt-live-pane[data-mobile-panel=clay][data-mobile-workspace=true] :is(.sculpt-brushes,.viewer-context),
+  #sculpt-live-pane[data-mobile-panel=view][data-mobile-workspace=true] .camera-controls{display:flex!important}
+  #sculpt-live-pane[data-mobile-panel=objects][data-mobile-workspace=true] #sculpt-selection-bar :is(.sculpt-transform-actions,.sculpt-selection-actions){display:flex}
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-assembly-toggle{display:none}
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-toolbar button,#sculpt-live-pane[data-mobile-workspace=true] #sculpt-primitives button{min-height:44px;min-width:44px;padding:7px 10px}
+  #sculpt-live-pane[data-mobile-workspace=true] .primitive-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
+  #sculpt-live-pane[data-mobile-workspace=true] .primitive-grid button{white-space:normal;flex-direction:column}
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-precision{flex:1 1 100%}
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-precision .precision-tools{flex-wrap:wrap;overflow:visible}
+  #sculpt-live-pane[data-mobile-workspace=true] .viewer-context{flex-wrap:wrap;width:100%}
+  #sculpt-live-pane[data-mobile-workspace=true] #quick-tools-trigger{display:none}
+  #sculpt-live-pane[data-mobile-workspace=true] .sculpt-touch-guide{bottom:10px}
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-toolbar .viewer-context .field input[type=range]{min-height:44px}
+  #sculpt-live-pane[data-mobile-workspace=true] #sculpt-toolbar .tool-group{flex-wrap:wrap}
+}
+@media(max-height:500px) and (orientation:landscape){
+ #sculpt-live-pane[data-mobile-workspace=true] #viewer{min-height:190px;height:calc(100dvh - 110px)}
+ #sculpt-live-pane[data-mobile-workspace=true] :is(#sculpt-primitives,#sculpt-toolbar){max-height:55dvh}
+}
+.mobile-piece-controls{display:none}
+@media (max-width:760px), (pointer:coarse) and (max-width:1024px){
+ #sculpt-live-pane[data-mobile-workspace=true] .mobile-piece-controls{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:6px;align-items:center}
+ .mobile-piece-controls label{display:flex;align-items:center;gap:8px;flex:1 1 100%;font-size:13px}
+ .mobile-piece-controls select{min-height:44px;flex:1;min-width:0;max-width:70%}
+ #mobile-lift:not([hidden]){display:flex;gap:5px}
+ #sculpt-live-pane[data-mobile-panel=objects][data-mobile-workspace=true] .sculpt-history{display:flex!important}
+ #sculpt-live-pane[data-mobile-workspace=true] .sculpt-history :is(#sculpt-undo,#sculpt-redo){display:none}
+}
+@media(max-height:500px) and (orientation:landscape) and (any-pointer:coarse){
+ .studio-shell #sculpt-live-pane[data-mobile-workspace=true] #viewer{min-height:190px;height:calc(100dvh - 110px)}
+}
+#mobile-compact-tools:not([hidden]){position:absolute;z-index:4;left:8px;top:8px;min-height:44px;background:#26332d;color:#ecf0e9;border:1px solid #657269;border-radius:8px;padding:6px 10px}
+#sculpt-mobile-dock #mobile-full-tools{font-size:12px!important}
