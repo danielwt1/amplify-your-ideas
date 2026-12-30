@@ -37,3 +37,14 @@ test('server errors and malformed projections never become valid rooms',async()=
   const extra=createLobbyClient(async()=>({data:{...room,hostId:'secret'},error:null}));
   assert.deepEqual(await extra.get(id),room);
 });
+
+test('legacy sculpt submission preserves the sealed project without claiming public consent',async()=>{
+  const calls=[];
+  const client=createLobbyClient(async(name,args)=>{
+    calls.push({name,args});
+    return name.endsWith('sculpt_submit_public')?{data:null,error:{code:'PGRST202',message:'Could not find the function'}}:{data:room,error:null};
+  });
+  await client.submitSculpture(id,1,'project','secret',true);
+  assert.deepEqual(calls.map(c=>c.name),['shadowverse_sculpt_submit_public','shadowverse_sculpt_submit']);
+  assert.deepEqual(calls[1].args,{p_room:id,p_secret:'secret',p_round:1,p_project:'project'});
+});

@@ -48,7 +48,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     } else {
       title.textContent = result ? 'Revelación' : 'Esculturas listas';
       status.textContent = loading ? 'Fusionando los aportes sellados…'
-        : failure || revealError || result?.error || (result ? result.method==='pedestal'?'Unión validada sobre un pedestal compartido. Puedes ajustar el encaje.':'Consulta la obra conjunta o cada original.' : 'Todos entregaron. Ya puedes fusionar.');
+        : failure || revealError || result?.error || (result ? result.method==='integrated'?'Obra integrada · una sola superficie con transición entre los aportes.':'Encaje directo manual · consulta también los originales.' : 'Todos entregaron. Ya puedes fusionar.');
     }
     adjust.hidden=manual||!result?.placementDefaults||!canEdit||!shared;
     save.hidden=!manual||!canEdit||previewing||!result?.surface;

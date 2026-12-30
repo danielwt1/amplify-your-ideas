@@ -1,4 +1,4 @@
-import { contactCandidates, placeContact, type Placement } from './fusion-placement.ts';
+import { contactCandidates, integratedContactCandidates, placeContact, type Placement } from './fusion-placement.ts';
 import { source as sourceTag } from './provenance.ts';
 import { occupiedBounds } from './assembly.ts';
 import { groupField } from './source-field.ts';
@@ -8,7 +8,7 @@ import { checkSurface } from './mesh.ts';
 import {quantizeSurfaceField,unpackSurfaceField,encodeSurfaceField,encodeReferenceTags,edgeRootKey,encodeEdgeRoots} from './surface-reference.ts';
 import type { Piece, XYZ } from './sculpture.ts';
 
-export type ArtisticMode = 'hybrid' | 'organic';
+export type ArtisticMode = 'hybrid' | 'organic' | 'integrated';
 const cellIndex = (v: Volume,x: number,y: number,z: number) => (y*v.depth+z)*v.width+x;
 const location = (v: Volume,i: number): XYZ => [i%v.width, Math.floor(i/(v.width*v.depth)), Math.floor(i/v.width)%v.depth];
 
@@ -81,10 +81,10 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   const thin=Math.min(...sizes.flat());
   // Resolution bounded by the editable lattice; analytical surfaces are
   // interpolated at sub-cell precision, independent of the occupancy raster.
-  const pitch=Math.max(.025,Math.max(...sizes[0].map((n,i)=>n+sizes[1][i]))/112);
+  const pitch=Math.max(.025,Math.max(...sizes[0].map((n,i)=>n+sizes[1][i]))/(mode==='integrated'?80:112));
   // Polynomial smooth minimum: maximum exterior growth is k/4, not k.
   // Bound k by the thinner contribution and by a few cells of the common grid.
-  const k=Math.min(thin*.8,target*.12,pitch*4)*(mode==='hybrid'?1:.8)*strength;
+  const k=mode==='integrated'?Math.min(thin*.65,target*.26,pitch*8)*strength:Math.min(thin*.8,target*.12,pitch*4)*(mode==='hybrid'?1:.8)*strength;
   const dims=[0,1,2].map(axis=>Math.ceil(Math.max(...sizes.map(s=>s[axis]))/pitch)+4);
   const min=dims.map(n=>-n*pitch/2);
   const grid={width:dims[0],height:dims[1],depth:dims[2]};
@@ -104,13 +104,13 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   // Best contact is often valid, but a thin or multi-piece source may
   // connect along another axis. Try the remaining ranked candidates only
   // on failure, without changing source material or extending bridges.
-  const candidates=contactCandidates(centered[0],centered[1]);
+  const candidates=mode==='integrated'?integratedContactCandidates(centered[0],centered[1]):contactCandidates(centered[0],centered[1]);
   let failure:unknown;
   for(const placement of candidates){
     try{return finishPlacement(placement);}
     catch(error){failure??=error;}
   }
-  throw failure??new Error('No se encontró una unión válida.');
+  throw failure??new Error('No se encontró un solapamiento que conserve ambos aportes. Ajusta el encaje manualmente.');
   function finishPlacement(placement:Placement){
   const {volumes:[a,b],offset}=placeContact(centered[0],centered[1],placement,4);
   let volume: Volume={width:a.width,height:a.height,depth:a.depth,cells:new Uint8Array(a.cells.length)};
@@ -137,7 +137,9 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   // A nearly swallowed source is not an acceptable artistic composition.
   if(contributionA<.35*(contributionA+shared)||contributionB<.35*(contributionB+shared))
     throw new Error('El encaje oculta demasiado un aporte. Cambia el balance o utiliza el encaje manual.');
-  const connectors=connect(volume,Math.max(1,Math.min(2,Math.round(thin/pitch*.12))),Math.max(3,Math.min(6,target/pitch*.12)));
+  if(mode==='integrated'&&(shared<.06*Math.min(contributionA+shared,contributionB+shared)||countComponents(volume)!==1))
+    throw new Error('No se logró integrar todos los fragmentos sin inventar puentes. Ajusta el encaje manualmente.');
+  const connectors=mode==='integrated'?0:connect(volume,Math.max(1,Math.min(2,Math.round(thin/pitch*.12))),Math.max(3,Math.min(6,target/pitch*.12)));
   let added=0;
   for(let i=0;i<volume.cells.length;i++) if(volume.cells[i]) {
     if(!provenance[i]) {provenance[i]=sourceTag.generated;signed[i]=Math.min(signed[i],-pitch*.35);}
@@ -176,7 +178,7 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
     if(!inside(ax,ay,az)||!inside(bx,by,bz))return t;
     const ia=cellIndex(volume,ax,ay,az),ib=cellIndex(volume,bx,by,bz);
     // Artificial bridges have no underlying implicit surface to refine.
-    if(provenance[ia]===sourceTag.generated||provenance[ib]===sourceTag.generated)return t;
+    if(mode!=='integrated'&&(provenance[ia]===sourceTag.generated||provenance[ib]===sourceTag.generated))return t;
     const d0=exact(ax,ay,az),d1=exact(bx,by,bz);
     if((d0<0)!==Boolean(volume.cells[ia])||(d1<0)!==Boolean(volume.cells[ib])||(d0<0)===(d1<0))return t;
     let lo=0,hi=1;

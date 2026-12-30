@@ -292,3 +292,34 @@ test('real fused sculpture mesh publishes to anonymous museum and can be decoded
   assert.ok((await call('publication_list',[null,12])).items.some(a=>a.id===p.id));
   await call('publication_withdraw',[id,secrets[1],p.id]);
 });
+
+test('integrated online mesh publishes using only the pre-Dec-29 schema and both author consents',async()=>{
+  const {publicationClient}=await import('../src/gallery/publication-client.ts');
+  const {composeSculptureRound}=await import('../src/rooms/sculpt-round-composition.ts');
+  const {encodeSurface,decodeSurface}=await import('../src/gallery/artifacts.ts');
+  const newer=db;db=new PGlite();
+  try{
+    await db.exec(`create role anon; create role authenticated; create schema auth; create table auth."user"(id text primary key); create function auth.uid() returns text language sql stable as $$ select nullif(current_setting('test.actor',true),'') $$;`);
+    const directory=new URL('../migrations/',import.meta.url);
+    for(const name of (await readdir(directory)).filter(n=>n.endsWith('.sql')&&n<'20261229000000').sort())await db.exec(await readFile(new URL(name,directory),'utf8'));
+    const r=await room('sculpture'),{id}=r;
+    const contributions=['sphere','cube'].map((shape,i)=>({slot:'AB'[i],name:'Autor '+i,project:encodePieces([makeClayBase(shape,0)])}));
+    for(let i=0;i<2;i++)await call('sculpt_submit',[id,secrets[i],1,contributions[i].project]);
+    const result=composeSculptureRound(contributions,['A','B']);
+    assert.ok(result.surface,result.error);assert.equal(result.method,'integrated');
+    const artifact=encodeSurface(result.surface);
+    const api=publicationClient(async(name,args)=>{
+      try{return {data:await call(name.slice('shadowverse_'.length),Object.values(args)),error:null};}
+      catch(error){return {data:null,error:{message:error.message,code:error.code}};}
+    });
+    const start=performance.now();
+    const proposal=await api.publishSculpture({roomId:id,secret:secrets[0]},1,'Obra integrada',{artifact,thumbnail},'Historia','gallery');
+    console.log('Legacy publication ms:',Math.round(performance.now()-start),'artifact bytes:',artifact.length);
+    assert.equal(proposal.state,'pending');assert.equal(proposal.approved,1);
+    assert.equal(await api.get(proposal.id),null);
+    assert.equal((await api.consent({roomId:id,secret:secrets[1]},proposal)).state,'published');
+    const publicArt=await api.get(proposal.id);
+    assert.equal(publicArt.artifact,artifact);assert.deepEqual(decodeSurface(publicArt.artifact).positions,result.surface.positions.map(Math.fround));
+    assert.ok((await api.list(null)).items.some(a=>a.id===proposal.id));
+  }finally{await db.close();db=newer;}
+});

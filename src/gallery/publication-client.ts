@@ -1,5 +1,5 @@
 import {validPresentation,type Presentation} from './presentation.ts';
-import type { Rpc } from '../rooms/amplify-lobby.ts';
+import { missingRpc,type Rpc } from '../rooms/amplify-lobby.ts';
 export const isArtworkId=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export type Artwork={id:string;title:string;mode:'painting'|'sculpture';thumbnail:string;publishedAt:string|null;authors:{slot:string;name:string}[];artifact?:string;story?:string;presentation?:Presentation};
 export type Publication=Artwork&{round:number;digest:string;state:'pending'|'published'|'withdrawn';approved:number;required:number;myApproval:boolean};
@@ -28,11 +28,12 @@ function voteStatus(value:unknown):VoteStatus{
   return {week:w,votes,voted,canVote,signedIn};
 }
 export type PublicationIdentity={roomId?:string;secret?:string};
+class MissingPublicationRpc extends Error {}
 export function publicationClient(rpc:Rpc){
   async function call(operation:string,args:Record<string,unknown>){const {data,error}=await rpc('shadowverse_publication_'+operation,args);if(error){
       const reasons:Record<string,string>={publication_locked:'Esta propuesta ya está cerrada. Actualiza el estado.',publication_not_revealed:'La ronda todavía no tiene todos los aportes revelados.',invalid_publication_artifact:'La geometría o miniatura supera los límites del museo.',publication_inaccessible:'No tienes acceso a esta propuesta.',invalid_publication_title:'Revisa el título de la obra.',invalid_publication_story:'Revisa la dedicatoria.'};
       if(error.code==='57014'||/statement timeout|timed out/i.test(error.message))throw new Error('La publicación tardó demasiado en el servidor. Reintenta; no se perderá tu obra.');
-      if(error.code==='PGRST202'||/could not find the function|schema cache/i.test(error.message))throw new Error('El servidor del museo aún no tiene la migración de publicación. Actualiza Amplify.');
+      if(missingRpc(error,'shadowverse_publication_'+operation))throw new MissingPublicationRpc('La función del museo no está disponible en esta versión del servidor.');
       throw new Error(Object.entries(reasons).find(([code])=>error.message.includes(code))?.[1]??('No se pudo completar la operación del museo. Revisa la conexión y vuelve a intentar.'+(error.code&&/^[A-Z0-9_]+$/.test(error.code)?' Código: '+error.code:'')));
     }return data;}
   const privateArgs=(id:PublicationIdentity)=>({p_room:id.roomId,p_secret:id.secret??null});
@@ -41,10 +42,19 @@ export function publicationClient(rpc:Rpc){
     async propose(id:PublicationIdentity,round:number,title:string,contents:{artifact:string;thumbnail:string},story='',presentation:Presentation='studio'){
       return publication(await call('propose_presentation',{...privateArgs(id),p_round:round,p_title:title,p_artifact:contents.artifact,p_thumbnail:contents.thumbnail,p_story:story,p_presentation:presentation}));},
     async publishSculpture(id:PublicationIdentity,round:number,title:string,contents:{artifact:string;thumbnail:string},story='',presentation:Presentation='studio'){
-      return publication(await call('publish_sculpture',{...privateArgs(id),p_round:round,p_title:title,p_artifact:contents.artifact,p_thumbnail:contents.thumbnail,p_story:story,p_presentation:presentation}));
+      const args={...privateArgs(id),p_round:round,p_title:title,p_artifact:contents.artifact,p_thumbnail:contents.thumbnail,p_story:story,p_presentation:presentation};
+      try{return publication(await call('publish_sculpture',args));}
+      catch(error){if(!(error instanceof MissingPublicationRpc))throw error;}
+      // Older servers already support publication and per-author consent.
+      const proposed=publication(await call('propose_presentation',args));
+      if(proposed.state!=='pending'||proposed.myApproval)return proposed;
+      return publication(await call('consent',{...privateArgs(id),p_id:proposed.id,p_digest:proposed.digest}));
     },
     async complete(id:PublicationIdentity,p:Publication){
-      return publication(await call('complete',{...privateArgs(id),p_id:p.id,p_digest:p.digest}));
+      const args={...privateArgs(id),p_id:p.id,p_digest:p.digest};
+      try{return publication(await call('complete',args));}
+      catch(error){if(!(error instanceof MissingPublicationRpc))throw error;}
+      return publication(await call('consent',args));
     },
     async finalize(id:PublicationIdentity,round:number,contents:{artifact:string;thumbnail:string}){
       return publication(await call('finalize',{...privateArgs(id),p_round:round,p_artifact:contents.artifact,p_thumbnail:contents.thumbnail}));

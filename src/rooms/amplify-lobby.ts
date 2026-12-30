@@ -19,6 +19,12 @@ export type PublicRoom = Readonly<{ id: string; mode: Mode; capacity: Capacity; 
 export type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{
   data: unknown; error: {message: string; code?: string} | null;
 }>;
+/** Only retry on a confirmed missing RPC; a denied, timed-out or internally
+ * broken mutation may already have had effects and must not be replayed blindly. */
+export function missingRpc(error:{code?:string;message:string},name:string):boolean{
+  return error.code==='PGRST202'||(error.message.includes(name)&&
+    (/could not find the function/i.test(error.message)||(error.code==='42883'&&/does not exist/i.test(error.message))));
+}
 export class LobbyError extends Error {
   readonly code: string;
   constructor(code: string, message: string) { super(message); this.name = 'LobbyError'; this.code = code; }
@@ -195,7 +201,14 @@ export function createLobbyClient(rpc:Rpc) {
         || project.length > sculptureSubmissionLimit || new TextEncoder().encode(project).length > sculptureSubmissionLimit) {
         throw new LobbyError('invalid_sculpture', 'Escultura o ronda inválida. El límite online es de 2 MB.');
       }
-      return decodeRoom(await invoke(publicPermission===undefined?'sculpt_submit':'sculpt_submit_public', {p_room: id, p_secret: secret ?? null, p_round: round, p_project: project,...(publicPermission===undefined?{}:{p_public:publicPermission})}));
+      const args={p_room:id,p_secret:secret??null,p_round:round,p_project:project};
+      if(publicPermission!==undefined){
+        try{return decodeRoom(await invoke('sculpt_submit_public',{...args,p_public:publicPermission}));}
+        catch(error){if(!(error instanceof LobbyError)||!missingRpc(error,'shadowverse_sculpt_submit_public'))throw error;}
+      }
+      // The legacy submission does not persist public permission. Each author
+      // must still explicitly approve the museum proposal after reveal.
+      return decodeRoom(await invoke('sculpt_submit',args));
     },
     async sculptureResult(id: string, round: number, secret?: string): Promise<SculptureContribution[]> {
       if (!integer(round) || round < 1) return invalid();

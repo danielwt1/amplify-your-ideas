@@ -97,3 +97,15 @@ test('asymmetric flat assembly and stacked cones retry lateral contact without l
   disc.position=[4.5,0,.1];
   assert.throws(()=>artisticFusion([a,disc],[b,c],'hybrid'),/puente demasiado largo/);
 });
+
+test('integrated fusion requires real overlap, blends a wider seam and never inserts a pedestal or bridge',()=>{
+  const a=makeClayBase('sphere',0),b=makeClayBase('cube',0);
+  const before=encodePieces([a,b]);
+  const f=artisticFusion([a],[b],'integrated',.5,.95);
+  assert.equal(f.components,1);assert.equal(f.connectors,0);assert.equal(f.removed,0);
+  assert.ok(f.shared/Math.min(...f.sourceCounts)>=.06);
+  assert.ok(f.shared/Math.min(...f.sourceCounts)<=.65);
+  assert.ok(f.contributionA>.35*f.sourceCounts[0]&&f.contributionB>.35*f.sourceCounts[1]);
+  assert.ok(f.seamWidth>f.pitch*3);
+  assert.ok(checkSurface(f.surface));assert.equal(encodePieces([a,b]),before);
+});
