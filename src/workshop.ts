@@ -1,3 +1,4 @@
+import {makeTemplate,templates,type Template} from './sculpture-templates.ts';
 import {readDraftData,writeDraftData} from './rooms/private-draft-sync.ts';
 import type {HandMode} from './hand-deformation.ts';
 import {editedReferenceTags} from './surface-reference.ts';
@@ -834,6 +835,20 @@ export function startWorkshop() {
   button('start-clay').onclick = () => selectBase('sphere', true);
   button('free-clay').onclick = () => selectBase('sphere', true);
   for (const btn of shapeButtons) btn.onclick = () => selectBase(btn.dataset.shape as Shape);
+  for(const btn of document.querySelectorAll<HTMLButtonElement>('[data-template]'))btn.onclick=()=>{
+    if(!individual()||cutActive||booleanActive)return;
+    const kind=btn.dataset.template as Template, project=pieces[participant];
+    try{
+      const additions=makeTemplate(kind,project.length);
+      if(project.length+additions.length>pieceLimit)throw Error('La plantilla supera el límite de 24 piezas.');
+      clearPreview();cancelPlacement();project.push(...additions);
+      setSelected(additions.map(p=>p.id),additions[0].id);
+      isolated=false;tool='hands';useNavigation(false);
+      if(!register())return;
+      refresh();viewer.frame();showToolbarOnMobile();
+      status.textContent=templates[kind]+' · Base editable. Desagrupa las partes si quieres remodelarlas por separado.';
+    }catch(error){status.textContent=errorText(error,'No se pudo insertar la base.');}
+  };
 
   function replacePieces(source: Piece[], replacements: Piece[], message: string) {
     const project = pieces[participant];

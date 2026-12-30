@@ -16,6 +16,7 @@ export type SculptRoundResult = {
   originals: Original[];
   surface?: Surface;
   error?: string;
+  method?: 'organic'|'direct'|'pedestal';
   placementDefaults?: RoundPlacement[];
 };
 
@@ -69,7 +70,7 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
   try { placementDefaults=defaultRoundPlacement(originals); }
   catch { return { originals, error:'No se pueden preparar los límites de los aportes.' }; }
   try {
-    if(placement)return { originals, placementDefaults, surface:fusePlacedRound(originals,placement) };
+    if(placement)return { originals, placementDefaults, surface:fusePlacedRound(originals,placement),method:'direct' };
     let accumulated = originals[0].pieces;
     let surface: Surface | undefined;
     for (let i = 1; i < originals.length; i++) {
@@ -89,8 +90,19 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
       }
     }
     if (!surface || !inspectPrint(surface,65).ok) throw new Error('La malla conjunta no pasa la comprobación STL de 65 mm.');
-    return { originals, surface, placementDefaults };
+    if(surface.positions.length/3>100000||surface.indices.length/3>200000)throw Error('La unión excede el presupuesto del museo.');
+    return { originals, surface, placementDefaults,method:'organic' };
   } catch (error) {
+    if(!placement){
+      try{
+        const surface=fusePlacedRound(originals,placementDefaults);
+        if(surface.positions.length/3<=100000&&surface.indices.length/3<=200000)return {originals,placementDefaults,surface,method:'direct'};
+      }catch{/* try a shared support without inventing an organic transition */}
+      try{
+        const surface=fusePlacedRound(originals,placementDefaults,true);
+        if(surface.positions.length/3<=100000&&surface.indices.length/3<=200000)return {originals,placementDefaults,surface,method:'pedestal'};
+      }catch{/* retain all original contributions for a deliberate manual repair */}
+    }
     return { originals, placementDefaults, error: error instanceof Error ? error.message : 'No se pudo producir una fusión válida.' };
   }
 }

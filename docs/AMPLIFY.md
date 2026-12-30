@@ -82,3 +82,11 @@ Con la app y el entorno verificados, desplegar explícitamente a `preview` segú
 ### Salas públicas y privadas
 
 El flujo de Vite de la skill inyecta los dos valores públicos de Gen 3 en `vite.config.ts`. Con el backend oficial local se aplicaron tres migraciones. La prueba del SDK verificó el aislamiento de las salas privadas, el listado autenticado y dos ingresos simultáneos por el último cupo. La prueba de Chromium validó las dos modalidades con sesiones independientes en escritorio y móvil. [Arquitectura y comandos](ROOMS-ARCHITECTURE.md#salas-públicas-y-privadas-en-el-menú).
+
+## Cierre de ronda y publicación de escultura (29 de diciembre)
+
+La migración `20261229090000_shadowverse_sculpt_autopublication.sql` añade dos RPC:
+- `shadowverse_sculpt_submit_public`: autorización opcional, explícita y vinculada a la entrega sellada. Un reintento no cambia esta decisión.
+- `shadowverse_publication_finalize`: el anfitrión confirma la malla final validada y un título automático. Si todos autorizaron, se vuelve pública en la misma transacción; los restantes deben aprobar la propuesta exacta. La publicación es idempotente y se puede retirar. No publica borradores ni originales.
+
+Aplicar la migración **antes** de servir el frontend actualizado. Confirmar con `aws amplifygen3 local migration list` localmente y el listado de migraciones del entorno de preview al desplegar. Probar desde dos navegadores independientes: elegir apodos, autorizar al entregar, fusionar, comparar, finalizar y abrir la obra en Obras recientes; votar con una tercera cuenta. Repetir con un autor que no autorizó y comprobar que no se hace pública hasta su aprobación. La opción de personalizar título, historia y presentación conserva el flujo de consentimiento exacto.

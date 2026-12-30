@@ -20,14 +20,19 @@ export function defaultRoundPlacement(originals: readonly PlacementSource[]): Ro
 
 /** Direct N-way hard union of the original continuous fields. No pairwise
  * intermediate remesh, no connector, no movement invented by the engine. */
-export function fusePlacedRound(originals: readonly PlacementSource[], placements: readonly RoundPlacement[]): Surface {
+export function fusePlacedRound(originals: readonly PlacementSource[], placements: readonly RoundPlacement[], pedestal=false): Surface {
   const sources = placedRoundPieces(originals,placements).map(({slot,pieces})=>({slot,...groupField(pieces)}));
   if (sources.length<2||sources.length>4) throw new Error('Se necesitan de dos a cuatro aportes.');
   const min=[0,1,2].map(axis=>Math.min(...sources.map(s=>s.center[axis]-s.size[axis]/2)));
   const max=[0,1,2].map(axis=>Math.max(...sources.map(s=>s.center[axis]+s.size[axis]/2)));
+  // A deliberately visible, low pedestal is a deterministic alternative to a
+  // destructive organic bridge. Original groups remain independent inputs.
+  const floor=min[1], top=floor+.19, baseBottom=floor-.22;
+  if(pedestal){min[0]-=.12;max[0]+=.12;min[2]-=.12;max[2]+=.12;min[1]=baseBottom;}
+  const base=(x:number,y:number,z:number)=>pedestal?Math.max(min[0]-x,x-max[0],baseBottom-y,y-top,min[2]-z,z-max[2]):Infinity;
   const span=max.map((n,i)=>n-min[i]);
   // A large gap must not silently destroy the resolution of every source.
-  const pitch=Math.max(.025,Math.max(...span)/112);
+  const pitch=Math.max(.025,Math.max(...span)/(pedestal?88:112));
   if(pitch>.09)throw new Error('Los aportes están demasiado separados para preservar el detalle. Acércalos.');
   const dims=span.map(n=>Math.ceil(n/pitch)+6);
   const origin=min.map(n=>n-3*pitch);
@@ -38,21 +43,22 @@ export function fusePlacedRound(originals: readonly PlacementSource[], placement
   const counts=new Uint32Array(sources.length), exclusive=new Uint32Array(sources.length);
   const sample=(x:number,y:number,z:number)=>{
     const px=origin[0]+(x+.5)*pitch,py=origin[1]+(y+.5)*pitch,pz=origin[2]+(z+.5)*pitch;
-    let d=Infinity;
+    let d=base(px,py,pz);
     for(const source of sources)d=Math.min(d,source.sample(px,py,pz));
     return d;
   };
   let i=0;
   for(let y=0;y<height;y++)for(let z=0;z<depth;z++)for(let x=0;x<width;x++,i++){
-    let d=Infinity,mask=0;
+    let mask=0;
     const px=origin[0]+(x+.5)*pitch,py=origin[1]+(y+.5)*pitch,pz=origin[2]+(z+.5)*pitch;
+    const baseField=base(px,py,pz);let d=baseField;
     for(let j=0;j<sources.length;j++){
       const field=sources[j].sample(px,py,pz);
       d=Math.min(d,field);
       if(field<0){mask|=1<<j;counts[j]++;}
     }
-    signed[i]=d;masks[i]=mask;volume.cells[i]=Number(Boolean(mask));
-    if(mask&&!(mask&(mask-1)))exclusive[Math.log2(mask)]++;
+    signed[i]=d;masks[i]=mask;volume.cells[i]=Number(d<0);
+    if(baseField>=0&&mask&&!(mask&(mask-1)))exclusive[Math.log2(mask)]++;
   }
   const missing=sources.filter((_,j)=>!counts[j]||exclusive[j]<.05*counts[j]);
   if(missing.length)throw new Error('Aporte demasiado oculto o fino: '+missing.map(s=>s.slot).join(', ')+'. Ajusta su posición.');

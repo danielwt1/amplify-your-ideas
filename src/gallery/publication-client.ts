@@ -29,12 +29,18 @@ function voteStatus(value:unknown):VoteStatus{
 }
 export type PublicationIdentity={roomId?:string;secret?:string};
 export function publicationClient(rpc:Rpc){
-  async function call(operation:string,args:Record<string,unknown>){const {data,error}=await rpc('shadowverse_publication_'+operation,args);if(error)throw new Error(error.message.includes('publication_locked')?'Esta propuesta ya está cerrada.': 'No se pudo completar la operación del museo.');return data;}
+  async function call(operation:string,args:Record<string,unknown>){const {data,error}=await rpc('shadowverse_publication_'+operation,args);if(error){
+      const reasons:Record<string,string>={publication_locked:'Esta propuesta ya está cerrada. Actualiza el estado.',publication_not_revealed:'La ronda todavía no tiene todos los aportes revelados.',invalid_publication_artifact:'La geometría o miniatura supera los límites del museo.',publication_inaccessible:'No tienes acceso a esta propuesta.',invalid_publication_title:'Revisa el título de la obra.',invalid_publication_story:'Revisa la dedicatoria.'};
+      throw new Error(Object.entries(reasons).find(([code])=>error.message.includes(code))?.[1]??'No se pudo completar la operación del museo. Revisa la conexión y vuelve a intentar.');
+    }return data;}
   const privateArgs=(id:PublicationIdentity)=>({p_room:id.roomId,p_secret:id.secret??null});
   return {
     async status(id:PublicationIdentity,round:number){const v=await call('status',{...privateArgs(id),p_round:round});return v===null?null:publication(v);},
     async propose(id:PublicationIdentity,round:number,title:string,contents:{artifact:string;thumbnail:string},story='',presentation:Presentation='studio'){
       return publication(await call('propose_presentation',{...privateArgs(id),p_round:round,p_title:title,p_artifact:contents.artifact,p_thumbnail:contents.thumbnail,p_story:story,p_presentation:presentation}));},
+    async finalize(id:PublicationIdentity,round:number,contents:{artifact:string;thumbnail:string}){
+      return publication(await call('finalize',{...privateArgs(id),p_round:round,p_artifact:contents.artifact,p_thumbnail:contents.thumbnail}));
+    },
     async consent(id:PublicationIdentity,p:Publication){return publication(await call('consent',{...privateArgs(id),p_id:p.id,p_digest:p.digest}));},
     async withdraw(id:PublicationIdentity,p:Publication){return publication(await call('withdraw',{...privateArgs(id),p_id:p.id}));},
     async mine(id:PublicationIdentity){const v=await call('mine',privateArgs(id));if(!Array.isArray(v))return fail();return v.map(publication);},

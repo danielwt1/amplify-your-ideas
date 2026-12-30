@@ -85,7 +85,7 @@ export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|u
     try{img.src=pngUrl(a.thumbnail,128);}catch{img.hidden=true;}
     const title=document.createElement('strong');title.textContent=a.title;
     const credit=document.createElement('small');credit.textContent=authors(a);
-    button.append(img,title,credit);if(a.votes!==undefined){const count=document.createElement('small');count.textContent=a.votes+' votos';button.append(count);}button.onclick=()=>go('#obra/'+a.id);return button;
+    button.append(img,title,credit);if(a.votes!==undefined){const count=document.createElement('small');count.textContent=a.votes+' votos';button.append(count);}const voteHint=document.createElement('small');voteHint.className='museum-vote-hint';voteHint.textContent='Ver obra y votar';button.append(voteHint);button.onclick=()=>go('#obra/'+a.id);return button;
   }
   async function load(append:boolean,advanceRoom=false){
     if(mode!=='museum')return;

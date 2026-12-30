@@ -13,6 +13,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   const gallery = get('gallery'), host = get('viewer'), choices = get('views');
   const exportButton = get<HTMLButtonElement>('export'), originalButton = get<HTMLButtonElement>('original');
   const camera = get('camera');
+  const compare=document.createElement('div');compare.className='sculpt-reveal-comparison';compare.hidden=true;host.after(compare);
   const adjust=get<HTMLButtonElement>('adjust'), panel=get('placement'), offsets=get('offsets');
   const fuse=get<HTMLButtonElement>('manual-fuse'), reset=get<HTMLButtonElement>('manual-reset'), auto=get<HTMLButtonElement>('auto');
   const save=document.createElement('button'),setAutomatic=document.createElement('button');
@@ -47,7 +48,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     } else {
       title.textContent = result ? 'Revelación' : 'Esculturas listas';
       status.textContent = loading ? 'Fusionando los aportes sellados…'
-        : failure || revealError || result?.error || (result ? 'Consulta la obra conjunta o cada original.' : 'Todos entregaron. Ya puedes fusionar.');
+        : failure || revealError || result?.error || (result ? result.method==='pedestal'?'Unión validada sobre un pedestal compartido. Puedes ajustar el encaje.':'Consulta la obra conjunta o cada original.' : 'Todos entregaron. Ya puedes fusionar.');
     }
     adjust.hidden=manual||!result?.placementDefaults||!canEdit||!shared;
     save.hidden=!manual||!canEdit||previewing||!result?.surface;
@@ -72,8 +73,17 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     if (!snapshot || key !== activeRound) return;
     drawReveal(); // WebGL canvas must be visible when it receives its first size.
     try {
+      host.hidden=false;compare.hidden=true;
       viewer ??= (await import('../viewer.ts')).mountViewer(host, () => {}, () => {});
       if (key !== activeRound || snapshot !== result || previewing&&selected===-2) return;
+      if(selected===-3){
+        const cards=snapshot.originals.map((original,index)=>{
+          const card=document.createElement('figure'),label=document.createElement('figcaption'),canvas=document.createElement('canvas');
+          label.textContent=original.slot+' · '+original.name;canvas.setAttribute('aria-label','Vista de '+original.name);
+          viewer!.previewPieces(canvas,original.pieces,index%2?'B':'A');card.append(canvas,label);return card;
+        });
+        compare.replaceChildren(...cards);compare.hidden=false;host.hidden=true;camera.hidden=true;drawReveal();return;
+      }
       if (selected < 0 && snapshot.surface) {
         viewer.showSurface(snapshot.surface, undefined, true);
       } else {
@@ -97,6 +107,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     const buttons: { name:string; index:number }[] = [
       ...(result.surface&&!previewing ? [{name: 'Obra conjunta', index:-1}] : []),
       ...(previewing ? [{name:'Montaje sin fusionar',index:-2}] : []),
+      ...(result.originals.length>1?[{name:'Comparar aportes',index:-3}]:[]),
       ...result.originals.map((art,index)=>({name: art.slot + ' · ' + art.name,index})),
     ];
     selected = buttons[0]?.index ?? -1;
@@ -213,6 +224,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   async function renderPlacement(key:string) {
     const revision=++previewRevision;
     if(!result||!placement||!previewing)return;
+    host.hidden=false;compare.hidden=true;
     try{
       const placed=placedRoundPieces(result.originals,placement);
       viewer??=(await import('../viewer.ts')).mountViewer(host,()=>{},()=>{});
@@ -313,7 +325,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
       cancelWorker?.();
       loading=false;result=undefined;failure='';revealError='';selected=-1;
       shared=undefined;confirmed=undefined;checkedRevision=-1;automatic=undefined;contributionsCache=undefined;manual=false;previewing=false;placement=undefined;previewRevision++;offsets.replaceChildren();
-      choices.replaceChildren();camera.hidden=true;
+      choices.replaceChildren();camera.hidden=true;host.hidden=false;compare.hidden=true;compare.replaceChildren();
       viewer?.showSurface();
     }
     players.replaceChildren(...room.players.map(player=>{
