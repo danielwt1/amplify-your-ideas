@@ -38,8 +38,27 @@ test('rejects throttled video capture instead of declaring a ten-frame clip succ
 });
 
 test('publication diagnostics identify timeout and missing migration and retain non-sensitive RPC code',async()=>{
-  for(const [error,pattern] of [[{message:'canceling statement due to statement timeout',code:'57014'},/tardó demasiado/],[{message:'Could not find the function in the schema cache',code:'PGRST202'},/migración/],[{message:'unknown',code:'XX000'},/XX000/]]){
+  for(const [error,pattern] of [[{message:'canceling statement due to statement timeout',code:'57014'},/tardó demasiado/],[{message:'Could not find the function in the schema cache',code:'PGRST202'},/versión del servidor/],[{message:'unknown',code:'XX000'},/XX000/]]){
     const api=publicationClient(async()=>({data:null,error}));
     await assert.rejects(api.publishSculpture({roomId:id},1,'Obra',{artifact:'mesh',thumbnail:'png'}),pattern);
   }
+});
+
+test('legacy museum: missing RPC falls back to exact proposal and host consent; other authors remain pending',async()=>{
+  const calls=[],proposal={...art,mode:'sculpture',round:1,digest:'a'.repeat(64),state:'pending',approved:0,required:2,myApproval:false};
+  const api=publicationClient(async(name,args)=>{
+    calls.push({name,args});
+    if(name.endsWith('publish_sculpture')||name.endsWith('complete'))return {data:null,error:{code:'PGRST202',message:'Could not find the function'}};
+    return {error:null,data:name.endsWith('consent')?{...proposal,approved:1,myApproval:true}:proposal};
+  });
+  const identity={roomId:id,secret:'secret'};
+  const p=await api.publishSculpture(identity,1,'Obra',{artifact:'mesh',thumbnail:'png'},'Recuerdo','gallery');
+  assert.equal(p.state,'pending');assert.equal(p.approved,1);
+  assert.deepEqual(calls.map(c=>c.name),['publish_sculpture','propose_presentation','consent'].map(n=>'shadowverse_publication_'+n));
+  assert.deepEqual(calls[0].args,calls[1].args);
+  assert.equal(calls[2].args.p_digest,p.digest);
+  await api.complete(identity,p);assert.equal(calls.at(-1).name,'shadowverse_publication_consent');
+  let attempts=0;
+  const denied=publicationClient(async()=>{attempts++;return {data:null,error:{code:'42501',message:'publication_inaccessible'}};});
+  await assert.rejects(denied.publishSculpture(identity,1,'Obra',{artifact:'mesh',thumbnail:'png'}),/acceso/);assert.equal(attempts,1);
 });

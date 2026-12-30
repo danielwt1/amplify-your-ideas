@@ -13,6 +13,7 @@ for (const n of [2,3,4]) test('Escultura online: composición determinista y STL
   const original = JSON.stringify(contributions);
   const result = composeSculptureRound(contributions, expected);
   assert.ok(result.surface, result.error);
+  assert.equal(result.method,"integrated");
   assert.ok(checkSurface(result.surface));
   assert.equal(result.originals.length,n);
   const ordered = composeSculptureRound([...contributions].reverse(), [...expected].reverse());
@@ -66,4 +67,13 @@ test('encaje manual no inventa puentes ni oculta aportes; originales disponibles
   const invalid=composeSculptureRound(inputs,slots,[{slot:'A',offset:[0,0,0]},{slot:'B',offset:[Infinity,0,0]}]);
   assert.equal(invalid.surface,undefined);
   assert.match(invalid.error,/límites/);
+});
+
+test('automatic composition integrates a cube/sphere group with a torus/sphere group',()=>{
+  const cube=newPiece('cube',0),sphere=newPiece('sphere',0),torus=newPiece('torus',0),other=newPiece('sphere',0);
+  sphere.position=[0,-.5,0];other.position=[0,-.5,0];
+  const inputs=[{slot:'A',name:'A',project:encodePieces([cube,sphere])},{slot:'B',name:'B',project:encodePieces([torus,other])}];
+  const result=composeSculptureRound(inputs,['A','B']);
+  assert.ok(result.surface,result.error);assert.equal(result.method,'integrated');assert.ok(checkSurface(result.surface));
+  assert.deepEqual(result.originals.map(x=>x.project),inputs.map(x=>x.project));
 });

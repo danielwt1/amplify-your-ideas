@@ -35,7 +35,7 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
     link.hidden=museumLink.hidden=p?.state!=='published';if(p)link.href='#obra/'+p.id;
     propose.disabled=busy;refresh.disabled=busy;
     if(p)message.textContent=p.state==='withdrawn'?'Esta propuesta fue retirada.':p.state==='published'?'¡Publicada! Ya aparece en Obras recientes del museo.':`«${p.title}» · ${p.approved}/${p.required} participantes aprobaron. ${p.myApproval?'Ya diste tu consentimiento. Esperando a los demás autores.':'Revisa la obra exacta y aprueba también si eres anfitrión.'} Todavía no es pública.`;
-    else if(proposal===null)message.textContent=current?.isHost?draft?'Publica la obra con estos detalles. Los autores que eligieron entrega pública ya autorizaron la exposición; una dedicatoria nueva necesita su revisión.':'Genera el resultado conjunto para poder proponerlo.':'Esperando la propuesta del anfitrión. Actualiza para revisar la pieza.';
+    else if(proposal===null)message.textContent=current?.isHost?draft?'Publica la obra con estos detalles. Si el servidor admite permisos de entrega pública, se tendrán en cuenta; de lo contrario cada autor deberá aprobar la propuesta. Una dedicatoria nueva necesita revisión.':'Genera el resultado conjunto para poder proponerlo.':'Esperando la propuesta del anfitrión. Actualiza para revisar la pieza.';
   }
   async function show(p:Publication|null,t:number){
     if(t!==generation)return;proposal=p;draw();

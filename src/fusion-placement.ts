@@ -80,6 +80,34 @@ export function contactCandidates(a: Volume,b: Volume): Placement[] {
     .map(({shift,axis,contact})=>({shift,axis,contact}));
 }
 
+/** Search for substantial shared volume, rather than the first touching silhouette.
+ * Keep both sources exposed. The candidates are deterministic and bounded. */
+export function integratedContactCandidates(a: Volume,b: Volume): Placement[] {
+  const as=occupiedCells(a),bs=occupiedCells(b),dims=dimensions(a);
+  const smaller=Math.min(as.length,bs.length);
+  const ranked: (Placement & {score:number})[]=[];
+  const seen=new Set<string>();
+  for(const base of contactCandidates(a,b)) {
+    for(const fraction of [.2,.35,.5,.65,.8,1]) {
+      const shift=[...base.shift] as XYZ;
+      shift[base.axis]=Math.round(shift[base.axis]*(1-fraction));
+      const key=shift.join(',');
+      if(seen.has(key))continue;seen.add(key);
+      let shared=0;
+      for(const [bx,by,bz] of bs){
+        const x=bx+shift[0],y=by+shift[1],z=bz+shift[2];
+        if(x>=0&&y>=0&&z>=0&&x<dims[0]&&y<dims[1]&&z<dims[2]&&a.cells[voxelIndex(a,x,y,z)])shared++;
+      }
+      const ratio=shared/smaller;
+      if(ratio<.06||ratio>.65)continue;
+      const lateral=shift.reduce((n,v,i)=>n+(i===base.axis?0:Math.abs(v)/dims[i]),0);
+      // Aim for a meaningful intersection without hiding a whole object.
+      ranked.push({shift,axis:base.axis,contact:shared,score:-Math.abs(ratio-.27)-lateral*.14+(base.axis===1?.015:0)});
+    }
+  }
+  return ranked.sort((a,b)=>b.score-a.score).slice(0,8).map(({shift,axis,contact})=>({shift,axis,contact}));
+}
+
 export function chooseContact(a:Volume,b:Volume):Placement{return contactCandidates(a,b)[0];}
 
 /** Translate complete sampled contributions onto one shared lattice. Padding

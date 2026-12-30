@@ -16,7 +16,7 @@ export type SculptRoundResult = {
   originals: Original[];
   surface?: Surface;
   error?: string;
-  method?: 'organic'|'direct'|'pedestal';
+  method?: 'integrated'|'direct';
   placementDefaults?: RoundPlacement[];
 };
 
@@ -76,7 +76,7 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
     for (let i = 1; i < originals.length; i++) {
       // At balance=.5 no uniform scaling is applied. A local transition may
       // be generated. Existing bounds/connectedness checks still govern it.
-      const joined = artisticFusion(accumulated, originals[i].pieces, 'organic', .5, .65);
+      const joined = artisticFusion(accumulated, originals[i].pieces, 'integrated', .5, .95);
       if (joined.components !== 1 || !checkSurface(joined.surface)) throw new Error('El encuentro no forma un solo cuerpo cerrado.');
       surface = {
         positions: joined.surface.positions.map((n,axis) => n * joined.pitch + joined.origin[axis % 3]),
@@ -91,18 +91,8 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
     }
     if (!surface || !inspectPrint(surface,65).ok) throw new Error('La malla conjunta no pasa la comprobación STL de 65 mm.');
     if(surface.positions.length/3>100000||surface.indices.length/3>200000)throw Error('La unión excede el presupuesto del museo.');
-    return { originals, surface, placementDefaults,method:'organic' };
+    return { originals, surface, placementDefaults,method:'integrated' };
   } catch (error) {
-    if(!placement){
-      try{
-        const surface=fusePlacedRound(originals,placementDefaults);
-        if(surface.positions.length/3<=100000&&surface.indices.length/3<=200000)return {originals,placementDefaults,surface,method:'direct'};
-      }catch{/* try a shared support without inventing an organic transition */}
-      try{
-        const surface=fusePlacedRound(originals,placementDefaults,true);
-        if(surface.positions.length/3<=100000&&surface.indices.length/3<=200000)return {originals,placementDefaults,surface,method:'pedestal'};
-      }catch{/* retain all original contributions for a deliberate manual repair */}
-    }
     return { originals, placementDefaults, error: error instanceof Error ? error.message : 'No se pudo producir una fusión válida.' };
   }
 }
