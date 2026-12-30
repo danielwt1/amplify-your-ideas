@@ -222,3 +222,21 @@ test('museum visit is opt-in, scoped to actual room members and matching public 
   assert.deepEqual(await visit(r.id,secrets[0]),[]);
   for(const role of ['anon','authenticated'])await assert.rejects(db.transaction(async tx=>{await tx.exec('set local role '+role);await tx.query('select * from shadowverse_private.museum_presence');}),/permission denied/);
 });
+
+test('sculpture finalization publishes automatically only with round permission, otherwise waits for remaining authors',async()=>{
+  const project=encodePieces([makeClayBase('sphere',0)]);
+  for(const consent of [true,false]){
+    const r=await room('sculpture',2);const {id}=r;
+    await call('sculpt_submit_public',[id,secrets[0],1,project,true]);
+    await call('sculpt_submit_public',[id,secrets[1],1,project,consent]);
+    // Retrying a sealed delivery cannot silently replace the original choice.
+    await call('sculpt_submit_public',[id,secrets[1],1,project,!consent]);
+    await assert.rejects(call('publication_finalize',[id,secrets[1],1,mesh(),thumbnail]),/publication_inaccessible/);
+    const p=await call('publication_finalize',[id,secrets[0],1,mesh(),thumbnail]);
+    assert.equal(p.state,consent?'published':'pending');
+    assert.equal(p.approved,consent?2:1);
+    if(!consent){assert.equal(await call('publication_get',[p.id]),null);assert.equal((await approve(id,secrets[1],p)).state,'published');}
+    assert.equal((await call('publication_get',[p.id])).title,'Escultura colectiva · Ronda 1');
+    await call('publication_withdraw',[id,secrets[1],p.id]);
+  }
+});

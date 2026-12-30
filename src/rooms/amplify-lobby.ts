@@ -190,12 +190,12 @@ export function createLobbyClient(rpc:Rpc) {
       if (contributions.some((art,index)=>index>0&&contributions[index-1].slot>=art.slot)) return invalid();
       return contributions;
     },
-    async submitSculpture(id: string, round: number, project: string, secret?: string) {
+    async submitSculpture(id: string, round: number, project: string, secret?: string, publicPermission?: boolean) {
       if (!integer(round) || round < 1 || typeof project !== 'string' || !project.length
         || project.length > sculptureSubmissionLimit || new TextEncoder().encode(project).length > sculptureSubmissionLimit) {
         throw new LobbyError('invalid_sculpture', 'Escultura o ronda inválida. El límite online es de 2 MB.');
       }
-      return decodeRoom(await invoke('sculpt_submit', {p_room: id, p_secret: secret ?? null, p_round: round, p_project: project}));
+      return decodeRoom(await invoke(publicPermission===undefined?'sculpt_submit':'sculpt_submit_public', {p_room: id, p_secret: secret ?? null, p_round: round, p_project: project,...(publicPermission===undefined?{}:{p_public:publicPermission})}));
     },
     async sculptureResult(id: string, round: number, secret?: string): Promise<SculptureContribution[]> {
       if (!integer(round) || round < 1) return invalid();

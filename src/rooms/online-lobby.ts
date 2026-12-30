@@ -49,6 +49,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const deliver = get<HTMLButtonElement>('online-paint-submit');
   const progress = get('online-paint-progress');
+  const publicPermission=get<HTMLInputElement>('online-sculpt-public');
+  let permissionScope='';
   const deliverSculpture = get<HTMLButtonElement>('online-sculpt-submit');
   const sculptureProgress = get('online-sculpt-progress');
   const studioLabel = get('studio-mode-label');
@@ -139,7 +141,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   let copiedCode: string | undefined;
   let sendingPainting = false;
   let sendingSculpture = false;
-  let sculptSubmission: {roomId: string; round: number; project: string; failed: boolean} | undefined;
+  let sculptSubmission: {roomId: string; round: number; project: string; failed: boolean; publicPermission:boolean} | undefined;
   let sculptureError = '';
   let submission: { roomId: string; round:number; png: string; failed: boolean } | undefined;
   const roundTools=document.createElement('div');
@@ -284,6 +286,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       let selection: { nickname: string } | 'account' | undefined;
       guestForm.reset();
       const nickname = guestForm.elements.namedItem('nickname') as HTMLInputElement;
+      nickname.setCustomValidity('');
+      try { nickname.value = sessionStorage.getItem(nicknameKey) ?? ''; } catch {}
       nickname.oninput = () => nickname.setCustomValidity('');
       guestDialog.onclose = () => resolve(selection);
       guestForm.onsubmit = event => {
@@ -532,11 +536,12 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       draw();
       return;
     }
-    sculptSubmission = { roomId, round, project, failed: false };
+    const allowPublic=sculptSubmission?.roomId===roomId&&sculptSubmission.round===round?sculptSubmission.publicPermission:publicPermission.checked;
+    sculptSubmission = { roomId, round, project, failed: false,publicPermission:allowPublic };
     sendingSculpture = mutating = true;
     draw();
     try {
-      const room = await (await client()).lobby.submitSculpture(roomId, round, project, seat.guestSecret);
+      const room = await (await client()).lobby.submitSculpture(roomId, round, project, seat.guestSecret,allowPublic);
       if (current?.room.id === room.id && current.room.round === round) remember({ ...current, room });
       sculptSubmission = undefined;
     } catch (error) {
@@ -544,7 +549,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
         sculptSubmission = undefined;
         sculptureError = error.message === 'invalid_sculpture' ? 'La escultura no es válida o supera el tamaño permitido.' : 'La ronda cambió. Recuperando su estado…';
       } else {
-        sculptSubmission = { roomId, round, project, failed: true };
+        sculptSubmission = { roomId, round, project, failed: true,publicPermission:allowPublic };
         updateConnection(failedConnection(error));
       }
     } finally {
@@ -570,6 +575,8 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     void syncDraft();
     if(active)studioLabel.textContent=(active.mode==='sculpt'?'Escultura':'Pintura')+' online · '+room.me+' · Ronda '+room.round;
     if (active?.mode === 'sculpt') {
+      const key=room.id+':'+room.round;if(permissionScope!==key){permissionScope=key;publicPermission.checked=false;}
+      publicPermission.disabled=Boolean(sculptSubmission);
       if (!get('sculpt').hasAttribute('aria-busy')) get('sculpt').inert = Boolean(sculptSubmission);
       deliverSculpture.disabled = sendingSculpture || linkState !== 'connected';
       deliverSculpture.textContent = sculptSubmission?.failed ? 'Reintentar entrega' : 'Entregar mi escultura';
@@ -695,13 +702,13 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     try {
       status.textContent = 'Entrando en la sala…';
       if (current?.invitation?.code !== code) {
-        const guestSecret = tabGuestSecret();
-        let name = `Invitado ${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
-        try {
-          name = sessionStorage.getItem(nicknameKey) ?? name;
-          sessionStorage.setItem(nicknameKey, name);
-        } catch {}
-        const room = await (await client()).lobby.joinAsGuest({ code }, guestSecret, name);
+        // A link is an invitation, not implicit acceptance of a random nickname.
+        const identity = await entryIdentity('invite:'+code, false);
+        if(!identity || location.hash!==origin) { status.textContent='Elige tu apodo para entrar.'; return; }
+        const {name}=identity;
+        const guestSecret=identity.guestSecret?tabGuestSecret():undefined;
+        const lobby=(await client()).lobby;
+        const room=guestSecret?await lobby.joinAsGuest({code},guestSecret,name):await lobby.join(code,name);
         remember({ room, privacy: 'private', guestSecret });
         linkState = 'connected';
       }

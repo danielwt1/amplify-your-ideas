@@ -3,3 +3,8 @@
 .game-room-page:has(#game-online-sculpt:not([hidden])){max-width:900px}
 #game-online-sculpt-gallery .viewer{width:100%;height:clamp(280px,55vh,540px);margin:12px 0;background:#222723}
 #game-online-sculpt-gallery .game-online-tools[hidden]{display:none}
+
+.sculpt-reveal-comparison:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:12px 0}.sculpt-reveal-comparison figure{margin:0;overflow:hidden;border-radius:8px;background:#272b29}.sculpt-reveal-comparison canvas{width:100%;display:block}.sculpt-reveal-comparison figcaption{padding:12px;font-weight:600}
+#game-online-sculpt-viewer[hidden]{display:none}
+
+.sculpt-public-permission{display:flex;align-items:center;gap:8px;max-width:350px;font-size:12px;line-height:1.4}.sculpt-public-permission input{flex:0 0 auto}.museum-vote-hint{color:#91d4c9;font-weight:600}

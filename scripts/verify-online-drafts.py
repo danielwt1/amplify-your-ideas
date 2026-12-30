@@ -65,8 +65,10 @@ with sync_playwright() as pw:
             host.get_by_role('button',name='Crear sin cuenta').click()
             expect(host.locator('#game-invite-link')).not_to_have_value('')
             invite = host.locator('#game-invite-link').input_value()
-            for page in pages[1:]:
+            for index,page in enumerate(pages[1:]):
                 page.goto(invite)
+                page.get_by_label("Tu apodo").fill(f"Escultor {index+1}")
+                page.get_by_role("button",name="Entrar sin cuenta").click()
                 expect(page).to_have_url(url+'#sala',timeout=15000)
             for i,page in enumerate(pages):
                 expect(page.locator(f'#online-{mode}-submit')).to_be_visible(timeout=30000)

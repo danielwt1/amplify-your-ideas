@@ -51,8 +51,10 @@ with sync_playwright() as playwright:
             assert rgba(local_canvas, 256, 256)[3] > 0
             local = local_canvas.evaluate('(canvas) => canvas.toDataURL()')
         link = create(host, target)
-        for guest in guests:
+        for index,guest in enumerate(guests):
             guest.goto(link)
+            guest.get_by_label("Tu apodo").fill(f"Artista {index+1}")
+            guest.get_by_role("button",name="Entrar sin cuenta").click()
             expect(guest).to_have_url(url + '#sala', timeout=15000)
             expect(guest.get_by_role('dialog')).to_have_count(0)
         if capacity < target:

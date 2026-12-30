@@ -58,8 +58,9 @@ with sync_playwright() as playwright:
     link = host.locator('#game-invite-link').input_value()
     assert '#unirse?codigo=' in link and old_link != link
 
-    for page in (guest, third):
+    for index, page in enumerate((guest, third)):
         page.goto(link)
+        enter_as_guest(page, f"Escultor {index+1}")
         expect(page).to_have_url(url + '#sala', timeout=12000)
         expect(page.get_by_role('dialog')).to_have_count(0)
         expect(page.get_by_role('button', name='Iniciar partida')).to_have_count(0)
