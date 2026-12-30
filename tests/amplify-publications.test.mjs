@@ -240,3 +240,55 @@ test('sculpture finalization publishes automatically only with round permission,
     await call('publication_withdraw',[id,secrets[1],p.id]);
   }
 });
+
+test('one-button sculpture publication honors selected title and presentation; a dedication needs fresh author consent',async()=>{
+  const project=encodePieces([makeClayBase('sphere',0)]);
+  for(const story of ['', 'Una historia nueva']){
+    const host=randomBytes(32).toString('hex'),r=await room('sculpture',2,host);const {id}=r;
+    for(const secret of [host,secrets[1]])await call('sculpt_submit_public',[id,secret,1,project,true]);
+    const args=[id,host,1,'Mi escultura',mesh(),thumbnail,story,'dramatic'];
+    const p=await call('publication_publish_sculpture',args);
+    assert.equal(p.title,'Mi escultura');assert.equal(p.presentation,'dramatic');
+    assert.equal(p.state,story?'pending':'published');
+    assert.equal(p.approved,story?1:2);
+    assert.equal((await call('publication_publish_sculpture',args)).id,p.id);
+    if(story)assert.equal((await approve(id,secrets[1],p)).state,'published');
+    const recent=await call('publication_list',[null,12]);assert.ok(recent.items.some(a=>a.id===p.id));
+    await call('publication_withdraw',[id,secrets[1],p.id]);
+  }
+});
+test('host can complete a previous pending proposal with existing delivery permissions but cannot forge consent or change digest',async()=>{
+  const host=randomBytes(32).toString('hex'),r=await room('sculpture',2,host),{id}=r,project=encodePieces([makeClayBase('sphere',0)]);
+  for(const secret of [host,secrets[1]])await call('sculpt_submit_public',[id,secret,1,project,true]);
+  const p=await call('publication_propose_presentation',[id,host,1,'Obra anterior',mesh(),thumbnail,'','gallery']);
+  assert.equal(p.state,'pending');
+  await assert.rejects(call('publication_complete',[id,secrets[1],p.id,p.digest]),/publication_inaccessible/);
+  await assert.rejects(call('publication_complete',[id,host,p.id,'0'.repeat(64)]),/publication_locked/);
+  assert.equal((await call('publication_complete',[id,host,p.id,p.digest])).state,'published');
+  await call('publication_withdraw',[id,secrets[1],p.id]);
+});
+test('packed mesh checker handles maximum museum payload and catches late invalid coordinates and indices',async()=>{
+  const v=100000,f=200000,b=Buffer.alloc(12+12*(v+f));b.write('SV1M');b.writeUInt32LE(v,4);b.writeUInt32LE(f,8);
+  const verify=()=>db.query('select shadowverse_private.publication_check_mesh($1)',[b.toString('base64')]);
+  const start=performance.now();await verify();console.log('Maximum museum mesh validation ms:',Math.round(performance.now()-start));
+  b.writeFloatLE(Infinity,12+12*v-4);await assert.rejects(verify(),/invalid_publication_artifact/);b.writeFloatLE(0,12+12*v-4);
+  b.writeUInt32LE(v,b.length-4);await assert.rejects(verify(),/invalid_publication_artifact/);
+});
+
+test('real fused sculpture mesh publishes to anonymous museum and can be decoded after reload',async()=>{
+  const {fusePlacedRound}=await import('../src/rooms/manual-sculpt-placement.ts');
+  const {encodeSurface,decodeSurface}=await import('../src/gallery/artifacts.ts');
+  const host=randomBytes(32).toString('hex'),r=await room('sculpture',2,host),{id}=r;
+  const a=makeClayBase('sphere',0),b=makeClayBase('cylinder',0);
+  for(const [secret,piece] of [[host,a],[secrets[1],b]])await call('sculpt_submit_public',[id,secret,1,encodePieces([piece]),true]);
+  const surface=fusePlacedRound([{slot:'A',pieces:[a]},{slot:'B',pieces:[b]}],[{slot:'A',offset:[0,0,0]},{slot:'B',offset:[1.05,0,0]}]);
+  const artifact=encodeSurface(surface);
+  const start=performance.now();
+  const p=await call('publication_publish_sculpture',[id,host,1,'Malla fusionada',artifact,thumbnail,'','studio']);
+  console.log('Fused sculpture publication ms:',Math.round(performance.now()-start),'artifact bytes:',artifact.length);
+  assert.equal(p.state,'published');
+  const publicArt=await call('publication_get',[p.id]);assert.equal(publicArt.artifact,artifact);
+  assert.deepEqual(decodeSurface(publicArt.artifact).positions,surface.positions.map(Math.fround));
+  assert.ok((await call('publication_list',[null,12])).items.some(a=>a.id===p.id));
+  await call('publication_withdraw',[id,secrets[1],p.id]);
+});

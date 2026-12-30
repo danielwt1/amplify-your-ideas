@@ -29,7 +29,7 @@ def run(browser, width, height):
         if request.method == 'OPTIONS':
             route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': '*'})
             return
-        if request.url.endswith('/rpc/shadowverse_sculpt_submit'):
+        if request.url.endswith(('/rpc/shadowverse_sculpt_submit','/rpc/shadowverse_sculpt_submit_public')):
             args = request.post_data_json
             assert args['p_room'] == ROOM_ID and args['p_secret'] == CREDENTIAL and args['p_round'] == 1
             assert json.loads(args['p_project'])['version'] == 1

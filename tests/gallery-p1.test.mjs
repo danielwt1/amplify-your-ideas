@@ -36,3 +36,10 @@ test('rejects throttled video capture instead of declaring a ten-frame clip succ
   assert.ok(!acceptableVideoCadence([0,...regular]));
   assert.ok(!acceptableVideoCadence([]));
 });
+
+test('publication diagnostics identify timeout and missing migration and retain non-sensitive RPC code',async()=>{
+  for(const [error,pattern] of [[{message:'canceling statement due to statement timeout',code:'57014'},/tardó demasiado/],[{message:'Could not find the function in the schema cache',code:'PGRST202'},/migración/],[{message:'unknown',code:'XX000'},/XX000/]]){
+    const api=publicationClient(async()=>({data:null,error}));
+    await assert.rejects(api.publishSculpture({roomId:id},1,'Obra',{artifact:'mesh',thumbnail:'png'}),pattern);
+  }
+});
