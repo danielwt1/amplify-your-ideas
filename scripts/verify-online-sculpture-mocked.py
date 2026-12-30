@@ -49,7 +49,7 @@ def rpc(route):
             route.fulfill(status=200,json={'version':working[slot]['version']})
         else:
             route.fulfill(status=400,json={'message':'draft_conflict','code':'55000'})
-    elif path == 'shadowverse_sculpt_submit':
+    elif path in ('shadowverse_sculpt_submit','shadowverse_sculpt_submit_public'):
         assert args['p_round'] == 1
         project = args['p_project']
         assert json.loads(project)['pieces']

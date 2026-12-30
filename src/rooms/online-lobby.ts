@@ -49,8 +49,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const deliver = get<HTMLButtonElement>('online-paint-submit');
   const progress = get('online-paint-progress');
-  const publicPermission=get<HTMLInputElement>('online-sculpt-public');
-  let permissionScope='';
+  const deliverPrivate=get<HTMLButtonElement>('online-sculpt-submit-private');
   const deliverSculpture = get<HTMLButtonElement>('online-sculpt-submit');
   const sculptureProgress = get('online-sculpt-progress');
   const studioLabel = get('studio-mode-label');
@@ -114,7 +113,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     }
     const notConnected = linkState !== 'connected';
     if (active && notConnected) {
-      for (const action of [start, renew, leave, deliver, deliverSculpture, nextRound]) action.disabled = true;
+      for (const action of [start, renew, leave, deliver, deliverSculpture, deliverPrivate, nextRound]) action.disabled = true;
       get('game-lobby-seats').setAttribute('aria-label', 'Últimas plazas confirmadas');
     } else get('game-lobby-seats').setAttribute('aria-label', 'Plazas de la sala');
   }
@@ -521,7 +520,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     }
   });
 
-  deliverSculpture.onclick = async () => {
+  async function deliverSculptureWithPermission(publicChoice:boolean) {
     if (!current || mutating || linkState !== 'connected' || editor()?.mode !== 'sculpt') return;
     const seat = current;
     const { id: roomId, round } = seat.room;
@@ -536,7 +535,7 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       draw();
       return;
     }
-    const allowPublic=sculptSubmission?.roomId===roomId&&sculptSubmission.round===round?sculptSubmission.publicPermission:publicPermission.checked;
+    const allowPublic=sculptSubmission?.roomId===roomId&&sculptSubmission.round===round?sculptSubmission.publicPermission:publicChoice;
     sculptSubmission = { roomId, round, project, failed: false,publicPermission:allowPublic };
     sendingSculpture = mutating = true;
     draw();
@@ -556,7 +555,9 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
       sendingSculpture = mutating = false;
       if (location.hash === '#sala') { draw(); void refresh(); }
     }
-  };
+  }
+  deliverSculpture.onclick=()=>void deliverSculptureWithPermission(true);
+  deliverPrivate.onclick=()=>void deliverSculptureWithPermission(false);
 
   function draw() {
     if (!current || location.hash !== '#sala') { drawConnection(); return; }
@@ -575,11 +576,10 @@ export function mountOnlineLobby(go: (hash: string) => void, editorChanged: () =
     void syncDraft();
     if(active)studioLabel.textContent=(active.mode==='sculpt'?'Escultura':'Pintura')+' online · '+room.me+' · Ronda '+room.round;
     if (active?.mode === 'sculpt') {
-      const key=room.id+':'+room.round;if(permissionScope!==key){permissionScope=key;publicPermission.checked=false;}
-      publicPermission.disabled=Boolean(sculptSubmission);
+      deliverPrivate.hidden=Boolean(sculptSubmission);
       if (!get('sculpt').hasAttribute('aria-busy')) get('sculpt').inert = Boolean(sculptSubmission);
-      deliverSculpture.disabled = sendingSculpture || linkState !== 'connected';
-      deliverSculpture.textContent = sculptSubmission?.failed ? 'Reintentar entrega' : 'Entregar mi escultura';
+      deliverPrivate.disabled = deliverSculpture.disabled = sendingSculpture || linkState !== 'connected';
+      deliverSculpture.textContent = sculptSubmission?.failed ? 'Reintentar entrega' : 'Entregar para el museo';
       const ready = room.players.filter(player => player.ready).length;
       const message = sendingSculpture ? 'Entregando tu escultura…' : sculptSubmission?.failed ? 'No se pudo confirmar la entrega.'
         : sculptureError || `${ready}/${room.players.length} entregaron · ${room.players.map(p=>p.slot+': '+(p.ready?'entregó':p.hasDraft?'guardó':'creando')).join(' · ')}`;

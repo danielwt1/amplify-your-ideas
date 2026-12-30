@@ -24,7 +24,7 @@ export function mountMuseum(rpc:Rpc|undefined,identity:()=>PublicationIdentity|u
   function releaseRoom(){roomRevision++;roomDispose();roomDispose=()=>{};roomHost.replaceChildren();}
   function syncRoom(){
     releaseRoom();
-    const show=roomMode&&mode==='museum';
+    const show=roomMode&&mode==='museum'&&items.length>0;
     // The controller tests intentionally use a minimal non-browser DOM.
     roomHost.hidden=!show;theme.disabled=!show;grid.hidden=show&&Boolean(roomHost.isConnected);
     roomButton.setAttribute?.('aria-pressed',String(show));listButton.setAttribute?.('aria-pressed',String(!show));
