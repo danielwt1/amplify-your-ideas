@@ -47,6 +47,20 @@ with sync_playwright() as w:
         assert saved()!=original,'direct translation did not change persisted pose'
         dock.locator('[data-mobile-command="#sculpt-undo"]').tap()
         assert saved()==original,'undo must restore the full pre-gesture project'
+        drawer('objects')
+        obj=page.locator('#sculpt-object-panel .object-row').first
+        obj.locator('[data-object-flag=locked]').tap()
+        assert obj.locator('.object-select').is_disabled()
+        assert saved()==original,'locking must not change geometry'
+        obj.locator('[data-object-flag=hidden]').tap()
+        assert obj.get_attribute('data-hidden')=='true'
+        assert saved()==original,'hiding must not change geometry'
+        page.locator('[data-clear-flag=hidden]').tap()
+        page.locator('[data-clear-flag=locked]').tap()
+        assert obj.locator('.object-select').is_enabled()
+        obj.locator('.object-select').tap()
+        assert saved()==original,'selecting must not change geometry'
+
         drawer('clay')
         dock.get_by_role('button',name='Tallar',exact=True).tap()
         page.locator('#mobile-brush-toggle').tap()

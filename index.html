@@ -109,7 +109,7 @@
               </div>
             </div>
             <div id="game-online-sculpt-camera" class="game-online-tools" role="group" aria-label="Cámara de la obra" hidden>
-              <button id="game-online-sculpt-frame" type="button">Centrar</button>
+              <button id="game-online-sculpt-frame" type="button">Centrar</button><button id="game-online-sculpt-present" type="button">Presentar</button>
               <button id="game-online-sculpt-front" type="button">Frontal</button>
               <button id="game-online-sculpt-side" type="button">Lateral</button>
             </div>
@@ -427,7 +427,7 @@
             <button id="edit-fusion">Moldear unión</button>
             <button id="reset-fusion" hidden>Restablecer unión</button>
             <button id="check-print" type="button" disabled>Comprobar STL</button>
-            <button id="light-open" type="button" disabled aria-expanded="false" aria-controls="light-studio">Iluminación y sombras</button><button id="assembly-stl">Descargar STL</button>
+            <button id="sculpt-present" type="button" disabled>Presentar obra</button><button id="light-open" type="button" disabled aria-expanded="false" aria-controls="light-studio">Iluminación y sombras</button><button id="assembly-stl">Descargar STL</button>
             <p id="print-report" class="provenance-hint" role="status" hidden></p>
           </fieldset>
         </aside>
@@ -460,6 +460,12 @@
                 <button data-shape="cylinder"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5"/></svg><span>Cilindro</span></button><button data-shape="cone"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="M4 18 12 2l8 16M4 18c0-4 16-4 16 0s-16 4-16 0Z"/></svg><span>Cono</span></button><button data-shape="torus"><svg aria-hidden="true" class="tool-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="7"/><ellipse cx="12" cy="12" rx="4" ry="2.8"/><path d="M2 12c0 6 20 6 20 0"/></svg><span>Toroide</span></button>
                 <button type="button" data-template="vase"><span>Jarrón</span></button><button type="button" data-template="bowl"><span>Cuenco</span></button><button type="button" data-template="bust"><span>Busto</span></button><button type="button" data-template="human"><span>Figura humana</span></button><button type="button" data-template="pedestal"><span>Pedestal</span></button><button id="free-clay" title="Comenzar con arcilla libre"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 3c3-2 8 2 8 5 2 3 1 7-2 10-3 3-9 4-13 1-3-2-4-6-2-9 0-4 5-5 9-7zM7 12c1-2 3-3 5-3"/></svg><span>Arcilla libre</span></button>
               </div>
+              <details id="base-shortcuts" class="base-shortcuts">
+                <summary>Favoritos y recientes</summary>
+                <div class="base-shortcut-group" hidden><span>Favoritos</span><div data-quick-bases="favorites"></div></div>
+                <div class="base-shortcut-group" hidden><span>Recientes</span><div data-quick-bases="recent"></div></div>
+                <div class="base-favorite-edit"><select aria-label="Base favorita"></select><button id="base-favorite-toggle" type="button" aria-pressed="false">Añadir favorito</button></div>
+              </details>
               <details id="base-setup" class="sculpt-options base-setup">
                 <summary>Dimensiones y colocación</summary>
                 <div class="sculpt-form">
@@ -490,6 +496,12 @@
 
             <div id="sculpt-selection-bar" role="group" aria-label="Selección y montaje">
               <label class="field" id="sculpt-finish-field">Material <select id="sculpt-finish"><option value="authors">Autores</option><option value="clay">Arcilla</option><option value="plaster">Yeso</option><option value="ceramic">Cerámica</option></select></label><button id="sculpt-assembly-toggle" aria-expanded="false" type="button">Montaje</button>
+              <details id="sculpt-object-panel" class="sculpt-object-panel">
+                <summary>Objetos de la obra</summary>
+                <div class="object-rows" aria-label="Piezas de la escultura"></div>
+                <div class="object-panel-actions"><button type="button" data-object-frame>Encuadrar</button><button type="button" data-object-isolate aria-pressed="false">Aislar</button><button type="button" data-clear-flag="hidden">Mostrar todas</button><button type="button" data-clear-flag="locked">Desbloquear todas</button></div>
+                <div class="object-align-actions" role="group" aria-label="Alinear centros de objetos"><span>Alinear centros</span><button type="button" data-align-axis="0" aria-label="Alinear centros en X">X</button><button type="button" data-align-axis="1" aria-label="Alinear centros en Y">Y</button><button type="button" data-align-axis="2" aria-label="Alinear centros en Z">Z</button></div>
+              </details>
               <div id="mobile-piece-controls" class="mobile-piece-controls">
                 <label>Pieza activa <select id="mobile-piece" aria-label="Pieza activa"></select></label>
                 <div id="mobile-lift" hidden role="group" aria-label="Altura de la selección"><button type="button" data-mobile-lift="-1">↓ Bajar</button><button type="button" data-mobile-lift="1">↑ Subir</button></div>
@@ -547,6 +559,7 @@
               <button id="side-view">Lateral</button>
               <button id="top-view">Superior</button>
               <button id="compare" aria-pressed="false">Comparar A/B</button>
+              <details class="sculpt-gesture-help"><summary>Gestos del taller</summary><ul><li>Objetos: toca para seleccionar; mantén pulsado para abrir herramientas y toca dos veces para encuadrar.</li><li>Mover: arrastra una pieza; usa los ejes para precisión. Clic derecho o dos dedos para navegar.</li><li>Arcilla: arrastra sobre la superficie; usa Ajustes para cambiar el gesto o el pincel.</li></ul></details>
             </div>
             <div class="viewer-context">
               <span id="interaction-mode" class="mode-status" role="status">Moviendo cámara</span>

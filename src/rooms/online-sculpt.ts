@@ -50,6 +50,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
       status.textContent = loading ? 'Fusionando los aportes sellados…'
         : failure || revealError || result?.error || (result ? result.method==='integrated'?'Obra integrada · una sola superficie con transición entre los aportes.':'Encaje directo manual · consulta también los originales.' : 'Todos entregaron. Ya puedes fusionar.');
     }
+    get<HTMLButtonElement>('present').disabled=selected!==-1||!result?.surface||previewing;
     adjust.hidden=manual||!result?.placementDefaults||!canEdit||!shared;
     save.hidden=!manual||!canEdit||previewing||!result?.surface;
     save.disabled=loading;
@@ -314,6 +315,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     download(new Blob([source.project],{type:'application/json'}),'shadowverse-aporte-'+source.slot+'.json');
   };
   get('frame').onclick=()=>viewer?.frame();
+  get('present').onclick=()=>{if(selected===-1&&result?.surface&&!previewing)viewer?.present();};
   get('front').onclick=()=>viewer?.frame('front');
   get('side').onclick=()=>viewer?.frame('side');
 

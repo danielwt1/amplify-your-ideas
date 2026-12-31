@@ -864,3 +864,45 @@ summary:hover { color: var(--text); }
  #sculpt-live-pane[data-mobile-workspace=true] :is(#sculpt-primitives,#sculpt-toolbar):not([hidden]),#mobile-brush-settings:not([hidden]){animation:sculpt-sheet-in 130ms ease-out}
  @keyframes sculpt-sheet-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 }
+
+/* Objects are a compact hierarchy, not a second editing form. */
+.sculpt-object-panel{flex:1 1 100%;min-width:0;border:0;border-bottom:1px solid var(--rule);padding-bottom:6px}
+.sculpt-object-panel summary{font-size:13px;font-weight:600;color:var(--text);padding:5px 4px}
+.object-rows{display:grid;gap:3px;max-height:clamp(95px,24dvh,230px);overflow:auto;overscroll-behavior:contain}
+.object-row{display:flex;align-items:center;gap:3px;border-radius:7px;background:#24282a;min-width:0;border:1px solid transparent}
+.object-row[data-selected=true]{background:#2a3f38;border-color:#52766a}
+.object-row[data-hidden=true] .object-select{opacity:.56}
+.object-row .object-select{display:flex;align-items:center;gap:9px;flex:1 1 0;min-width:0;min-height:44px;padding:4px 7px;text-align:left;justify-content:flex-start}
+.object-thumb{width:34px;height:34px;background:#171b1c;display:grid;place-items:center;border-radius:5px;color:#c6b39f;flex:none}
+.object-row svg{height:22px;width:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.object-names{min-width:0;display:grid;gap:2px}.object-names strong{font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.object-names small{font-size:11px;color:#bfc8c3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.object-row .object-flag{min-width:44px;min-height:44px;padding:4px;display:grid;place-items:center;color:#bdc6c2;flex:none}
+.object-row .object-flag[aria-pressed=true]{background:#463b2c;color:#ffd79b;box-shadow:none}
+.object-panel-actions{display:flex;flex-wrap:wrap;gap:3px;padding-top:4px}
+.object-panel-actions button{font-size:12px;min-height:44px}
+.object-empty{font-size:12px;color:var(--secondary);margin:6px}
+#sculpt-live-pane[data-mobile-workspace=true] .object-row .object-select{border:0;min-width:0}
+#sculpt-live-pane[data-mobile-workspace=true] .object-row .object-flag{padding:4px;border:0}
+#sculpt-live-pane[data-mobile-workspace=true] .mobile-piece-controls>label{display:none}
+#sculpt-live-pane[data-mobile-workspace=true] .mobile-piece-controls:has(#mobile-lift[hidden]){display:none}
+#sculpt-present,#game-online-sculpt-present{color:#a2ecd4;border-color:#668b7d}
+@media(min-width:761px) and (pointer:fine){
+  #sculpt-live-pane:not([data-mobile-workspace=true]) .sculpt-object-panel{flex:1 1 100%;max-width:420px}
+  #sculpt-live-pane:not([data-mobile-workspace=true]) .object-rows{max-height:105px}
+}
+.object-thumb canvas{display:block;width:34px;height:34px;border-radius:5px;object-fit:cover}
+.object-align-actions{display:flex;align-items:center;flex-wrap:wrap;gap:3px;padding-top:4px}
+.object-align-actions span{font-size:12px;color:var(--secondary);margin-right:4px}
+.object-align-actions button{min-width:44px;min-height:44px}
+.sculpt-gesture-help{font-size:12px;max-width:360px;white-space:normal}
+.sculpt-gesture-help summary{cursor:pointer;padding:7px 5px}
+.sculpt-gesture-help ul{padding-left:18px;margin:4px 0;line-height:1.45;color:var(--secondary)}
+.base-shortcuts{flex:1 1 100%;min-width:0;border-bottom:1px solid var(--rule);padding:4px 0}
+.base-shortcuts summary{font-size:13px;cursor:pointer;padding:6px 2px}
+.base-shortcut-group{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
+.base-shortcut-group[hidden]{display:none}
+.base-shortcut-group>span{color:var(--secondary);font-size:12px}
+.base-shortcut-group>div{display:flex;flex-wrap:wrap;gap:4px}
+.base-favorite-edit{display:flex;gap:5px;align-items:center;margin:6px 0;flex-wrap:wrap}
+.base-favorite-edit select{max-width:100%;min-height:44px}

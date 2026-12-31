@@ -65,6 +65,7 @@ export function mountMobileSculptDock(root: HTMLElement, dock: HTMLElement) {
     for(const tab of tabs)tab.setAttribute('aria-expanded',String(tab.dataset.mobilePanel===panel));
     if(panel){setBrushOpen(false);}
     if(panel==='clay') (document.getElementById('sculpt-precision') as HTMLDetailsElement).open=true;
+    if(panel==='objects'){const objects=document.getElementById('sculpt-object-panel') as HTMLDetailsElement;objects.open=true;objects.dispatchEvent(new Event('sculpt-panel-open'));}
   }
   function update(active:boolean, label:string){
     enabled=active;
