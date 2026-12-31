@@ -186,3 +186,23 @@ El taller individual usa una barra inferior con Añadir, Objetos, Arcilla y Vist
 - Pendientes de una siguiente iteración: interfaz visual de miniaturas con bloqueo/ocultar, menú por pulsación prolongada, doble toque, imanes/alineación entre superficies, tutorial, favoritos, respuesta háptica. La barra móvil incorpora un selector de objetos, no un panel completo de capas. No se cambia el motor de fusión ni el backend.
 
 La opción «Más» recupera los controles completos también en móvil; se vuelve al taller táctil con el botón del visor. Los recorridos de regresión de geometría históricos abren `?sculptControls=full` explícitamente, mientras las pruebas de la barra y cámara táctil ejercitan la experiencia nueva.
+
+## Taller inmersivo · iteración de escultura (31/12/2026)
+
+El visor tiene prioridad sobre las listas y formularios. Activar por defecto en pantallas táctiles estrechas; en escritorio se activa con **Modo inmersivo**, y **Más** vuelve al taller completo (incluidos cortes, montaje preciso y operaciones de archivo). Un preview de corte, una operación booleana o la colocación explícita de una base suspende el modo compacto para que no se pierdan los controles de confirmación/cancelación.
+
+- Barra inferior única: Añadir, Objetos, Arcilla, Vista, Más; fila de acciones frecuentes con Mover/Girar/Escalar o Manos/Tallar/Alisar e historial fijo.
+- Navegar está siempre en el HUD del visor. El botón Ajustes aparece solo durante una herramienta de arcilla activa y muestra el gesto/contacto/sensibilidad de Manos o tamaño/intensidad/suavidad de pincel. No modifica la obra por sí mismo.
+- Las acciones delegan en los controles canónicos (sin duplicar el estado de selección, historial o motor), y las etiquetas y estados activos se sincronizan. Las fichas contextuales no cambian la geometría.
+- Calcular la altura útil desde la altura real de la cabecera y la barra, incluyendo el área segura. Si el dispositivo en horizontal no ofrece 160 px útiles, se permite desplazamiento; nunca se reduce el visor por debajo de ese mínimo.
+- Grafito neutro, jade como acento, rejilla menos dominante, iconos de trazo uniforme y animación de 130 ms solo si el usuario no solicita movimiento reducido. No cambiar material, malla ni iluminación física para obtener este efecto.
+- Objetivo de QA: 360/390/430 px y horizontal; desktop en modo completo e inmersivo; sala privada online con cabecera alta; sin solapamiento del visor con el dock en vertical, controles de 44 px, movimiento y deshacer, gestos de cámara, ajuste de pincel sin mutar obra. Véase [validación de esta iteración](validation/immersive-sculpt-workshop.md).
+
+### Objetos, gestos y presentación
+
+- Objetos incluye miniaturas reales obtenidas de las mallas ya renderizadas (solo filas visibles, una por frame, sin extraer geometría ni abrir otro contexto WebGL); los iconos de figura/arcilla son alternativa inmediata. Se preserva el nombre y estado de grupos. Seleccionar, encuadrar, aislar, mostrar y desbloquear son acciones explícitas.
+- Ocultar y bloquear son preferencias locales de la sesión de edición: abarcan el grupo completo, excluyen piezas de la selección y de nuevas operaciones directas, pero no cambian el historial de geometría, los archivos, las contribuciones ni la fusión. Para borrar todo o unir todo hay que mostrar y desbloquear primero. Deshacer/rehacer sigue representando la historia de la obra completa. Al cambiar de sala se reinician los estados para no mezclar participantes.
+- Mover acepta arrastre directo de un dedo o ratón, conservando el gizmo y la navegación secundaria. En Seleccionar, mantener 520 ms abre el menú de herramientas y el doble toque encuadra. El gesto se cancela al desplazarse o usar dos dedos; durante arcilla no se emplea el temporizador de menú. La vista con el botón «Navegar» mantiene el modelo intacto.
+- Alinear centros X/Y/Z es una transformación de historial única, mantiene las distancias internas de grupos y rechaza poses fuera de los límites. El ajuste a pasos existente sigue disponible; no se promete un imán de contacto entre superficies.
+- Favoritos (hasta cuatro, elegidos explícitamente) y recientes (hasta cuatro) reutilizan el comando de base original. Se guardan localmente como preferencias de herramientas y no como obras. «Gestos del taller» explica la interacción en Vista.
+- «Presentar obra» en la revelación local y «Presentar» en la online muestran la malla final válida con una órbita de 7,2 segundos, fondo neutro oscuro y contraluz. Movimiento reducido muestra una imagen estática; tocar, cambiar de vista o usar la rueda devuelve el control. No altera los originales, la geometría final, el STL ni el registro público. El estudio de luces existente sigue siendo independiente.

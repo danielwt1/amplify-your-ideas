@@ -11,7 +11,11 @@ const groups: Command[][] = [
   [{source: '#copy-piece'}, {source: '#paste-piece'}, {source: '#duplicate-piece'}, {source: '#sculpt-undo'}, {source: '#sculpt-redo'}],
 ];
 export function mountQuickTools(host: HTMLElement, trigger: HTMLButtonElement, menu: HTMLElement,
-    options: { active: () => boolean; selectAt: (x: number, y: number) => void; focus: () => void }) {
+    options: { active: () => boolean; selectAt: (x: number, y: number) => void; focus: () => void; touchContext?:()=>boolean; cancelGesture?:()=>void; frameSelection?:()=>void }) {
+  let touch: {id:number;x:number;y:number;timer:ReturnType<typeof setTimeout>;long:boolean}|undefined;
+  let lastTap:{x:number;y:number;time:number}|undefined;
+  const touchIds=new Set<number>();
+  function clearTouch(){if(touch)clearTimeout(touch.timer);touch=undefined;}
   let right: {x: number; y: number; moved: boolean} | undefined;
   let last: {x: number; y: number} | undefined;
   const find = (command: Command) => document.querySelector<HTMLButtonElement>(command.source)!;
@@ -67,20 +71,45 @@ export function mountQuickTools(host: HTMLElement, trigger: HTMLButtonElement, m
   trigger.onclick = () => menu.hidden ? openAtTrigger() : close(true);
   host.addEventListener('contextmenu', event => event.preventDefault());
   host.addEventListener('pointerdown', event => {
+    if(event.pointerType==='touch'){
+      touchIds.add(event.pointerId);
+      if(touchIds.size!==1||!options.touchContext?.()){clearTouch();lastTap=undefined;return;}
+      const {clientX:x,clientY:y,pointerId:id}=event;
+      const timer=setTimeout(()=>{
+        if(!touch||touch.id!==id||touchIds.size!==1||!scope()||!options.touchContext?.())return;
+        touch.long=true;lastTap=undefined;options.cancelGesture?.();open(x,y,true);
+      },520);
+      touch={id,x,y,timer,long:false};
+      return;
+    }
     if (event.button === 2) right = {x: event.clientX, y: event.clientY, moved: false};
   }, true);
   host.addEventListener('pointermove', event => {
+    if(touch?.id===event.pointerId&&Math.hypot(event.clientX-touch.x,event.clientY-touch.y)>9){clearTouch();lastTap=undefined;}
     last = {x: event.clientX, y: event.clientY};
     if (right && Math.hypot(right.x - event.clientX, right.y - event.clientY) > 6) right.moved = true;
   });
   host.addEventListener('pointerup', event => {
+    if(event.pointerType==='touch'){
+      const candidate=touch;touchIds.delete(event.pointerId);
+      if(candidate?.id!==event.pointerId)return;
+      clearTouch();
+      if(candidate.long||!options.touchContext?.())return;
+      const now=performance.now();
+      if(lastTap&&now-lastTap.time<320&&Math.hypot(event.clientX-lastTap.x,event.clientY-lastTap.y)<24){
+        lastTap=undefined;options.frameSelection?.();
+      }else lastTap={x:event.clientX,y:event.clientY,time:now};
+      return;
+    }
     if (event.button !== 2) return;
     const start = right; right = undefined;
     if (start && !start.moved && Math.hypot(start.x - event.clientX, start.y - event.clientY) <= 6) {
       open(event.clientX, event.clientY, true);
     }
   });
-  host.addEventListener('pointercancel', () => { right = undefined; });
+  host.addEventListener('pointercancel', event => {right=undefined;touchIds.delete(event.pointerId);clearTouch();lastTap=undefined;});
+  window.addEventListener('pointerup',event=>{if(event.pointerType==='touch'&&!host.contains(event.target as Node)){touchIds.delete(event.pointerId);clearTouch();lastTap=undefined;}});
+  window.addEventListener('pointercancel',event=>{touchIds.delete(event.pointerId);clearTouch();lastTap=undefined;});
   document.addEventListener('pointerdown', event => {
     if (!menu.hidden && !menu.contains(event.target as Node) && !trigger.contains(event.target as Node)) {
       // First click outside dismisses, without applying a brush behind the palette.
@@ -116,5 +145,5 @@ export function mountQuickTools(host: HTMLElement, trigger: HTMLButtonElement, m
     menu.style.left = `${Math.max(8, Math.min(menu.offsetLeft, innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.top = `${Math.max(8, Math.min(menu.offsetTop, innerHeight - menu.offsetHeight - 8))}px`;
   });
-  return {close, update: () => { trigger.hidden = !scope(); if (!scope()) close(); }};
+  return {close, update: () => { trigger.hidden = !scope(); if (!scope()) {close();clearTouch();lastTap=undefined;} }};
 }

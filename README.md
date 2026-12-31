@@ -51,6 +51,8 @@ Los pinceles lápiz, carbón, pastel, tinta y marcador responden a la inclinaci�
 
 ### Revelar la obra entre dos personas
 
+En pantallas táctiles, el taller inmersivo ofrece herramientas contextuales debajo del visor y ajustes rápidos de arcilla. En escritorio, activa **Modo inmersivo** para usar la misma distribución; **Más** recupera todos los controles. Objetos permite seleccionar, encuadrar, ocultar y bloquear piezas o grupos sin cambiar la obra; en una fusión válida, **Presentar obra** muestra una órbita de cámara sin alterar el STL. Consulta la [validación del taller inmersivo](docs/validation/immersive-sculpt-workshop.md).
+
 En la prueba local, cada participante trabaja en A o B. Después de mezclar las pinturas o fusionar las esculturas, la galería reúne los dos aportes y la obra conjunta. En móvil, cambia entre las tres vistas con los botones de la galería. Usa **Editar A** o **Editar B** para regresar al aporte y volver a componer la obra.
 
 La [validación de la beta](docs/validation/beta.md) incluye el STL de prueba y evidencia del laminado. La [fusión artística](docs/validation/artistic-fusion.md), la [regresión del taller](docs/validation/sculpt-workshop-browser.md) y la [medición del motor](docs/validation/clay-engine.md) documentan esta iteración y sus límites.

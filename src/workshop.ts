@@ -1,3 +1,6 @@
+import {mountSculptBaseShortcuts} from './sculpt-base-shortcuts.ts';
+import {SculptObjectState, alignObjectCenters, type ObjectFlag} from './sculpt-object-state.ts';
+import {mountObjectPanel} from './sculpt-object-panel.ts';
 import {mountMobileSculptDock} from './mobile-sculpt-dock.ts';
 import {makeTemplate,templates,type Template} from './sculpture-templates.ts';
 import {readDraftData,writeDraftData} from './rooms/private-draft-sync.ts';
@@ -92,6 +95,10 @@ export function startWorkshop() {
   let selections: Record<Participant, string[]> = { A: [], B: [] };
   let selection: Record<Participant, string | null> = { A: null, B: null };
   let participant: Participant = 'A';
+  let objectStates={A:new SculptObjectState(),B:new SculptObjectState()};
+  const objectState=()=>objectStates[participant];
+  const editableIds=()=>objectState().editableIds(pieces[participant]);
+  const protectedObjects=()=>pieces[participant].some(p=>!objectState().editable(p.id));
   let combined = false;
   let comparing = false;
   let isolated = false;
@@ -155,7 +162,7 @@ export function startWorkshop() {
   let fusionHistory = new WorkshopHistory(fusionSnapshot());
 
   function setSelected(ids: string[], primary?: string | null, remember = false) {
-    const validIds = new Set(pieces[participant].map(piece => piece.id));
+    const validIds = editableIds();
     selections[participant] = [...new Set(ids)].filter(id => validIds.has(id));
     selection[participant] = primary && selections[participant].includes(primary) ? primary : selections[participant].at(-1) ?? null;
     if (remember) histories[participant].setSelection(selections[participant]);
@@ -195,6 +202,7 @@ export function startWorkshop() {
 
   const viewer = mountViewer(host, (id, additive = false) => {
     if (!individual() || editingFusion || booleanActive) return;
+    if(id&&!editableIds().has(id)){status.textContent='La pieza está oculta o bloqueada. Puedes desbloquearla en Objetos.';return;}
     clearPreview();
     if (!id) {
       if (multiSelect || additive) return;
@@ -211,18 +219,41 @@ export function startWorkshop() {
     refresh();
   }, register);
 
+  function changeObjectFlag(id:string,flag:ObjectFlag){
+    if(!guardComponents())return;
+    objectState().toggle(pieces[participant],id,flag);
+    isolated=false;refresh();
+  }
+  const objectPanel=mountObjectPanel(get('sculpt-object-panel'),{
+    select:id=>{if(!guardComponents()||!editableIds().has(id))return;setSelected(groupIds(id),id,true);tool='select';useNavigation(false);refresh();},
+    flag:changeObjectFlag,
+    clear:flag=>{if(!guardComponents())return;objectState().clear(flag);refresh();},
+    align:axis=>{
+      if(!guardComponents()||!selection[participant])return;
+      const selected=selectedPieces(),plan=alignObjectCenters(selected,selection[participant]!,axis);
+      if(!plan.length){status.textContent='Selecciona dos objetos independientes dentro de los límites del taller.';return;}
+      for(const item of plan){const piece=selected.find(p=>p.id===item.id)!;piece.position[axis]=item.coordinate;}
+      register();refresh();
+    },
+    frame:()=>viewer.frame('orbit',true),preview:(canvas,id)=>viewer.previewObject(canvas,id),
+    isolate:()=>{if(!guardComponents())return;isolated=!isolated;refresh();viewer.frame();}
+  });
+  mountSculptBaseShortcuts(get('sculpt-primitives'));
   const mobileDock=mountMobileSculptDock(get('sculpt-live-pane'),get('sculpt-mobile-dock'));
   const quickTools = mountQuickTools(host, button('quick-tools-trigger'), get('quick-tools'), {
     active: () => (individual() || editingFusion) && !cutActive && !booleanActive && !pendingBase,
     selectAt: (x, y) => {
       if (!individual()) return;
       const id = viewer.pickAt(x, y);
-      if (id && !selections[participant].includes(id)) {
+      if (id && editableIds().has(id) && !selections[participant].includes(id)) {
         setSelected(groupIds(id), id, true);
         refresh();
       }
     },
     focus: viewer.focus,
+    touchContext:()=>individual()&&tool==='select'&&!navigating&&!cutActive&&!booleanActive&&!pendingBase,
+    cancelGesture:()=>viewer.cancelStroke(),
+    frameSelection:()=>{if(selection[participant])viewer.frame('orbit',true);},
   });
   const canvas = host.querySelector('canvas')!;
   // Hold Space for temporary camera control without losing the active brush.
@@ -318,7 +349,7 @@ export function startWorkshop() {
     }
     const history = editingFusion ? fusionHistory : histories[participant];
     button('sculpt-clear-all').hidden=!individual();
-    button('sculpt-clear-all').disabled=!canSelect||!pieces[participant].length;
+    button('sculpt-clear-all').disabled=!canSelect||!pieces[participant].length||protectedObjects();
     undoButton.disabled = !(editingFusion || editable) || !history.canUndo;
     redoButton.disabled = !(editingFusion || editable) || !history.canRedo;
     finishFusion.hidden = !editingFusion;
@@ -328,7 +359,7 @@ export function startWorkshop() {
     get('hand-two-finger-field').hidden=!hands;
     const twoFingerClay=hands&&input('hand-two-finger').checked;
     get('hand-multi-hint').textContent=twoFingerClay?'Dos dedos sobre la misma pieza moldean; fuera de ella, navegan.':'Un dedo moldea. Dos dedos giran o acercan la vista.';
-    get('sculpt-touch-guide').textContent=navigating||!editable&&!editingFusion||currentTool==='orbit'?'Un dedo gira · Dos dedos desplazan o acercan':twoFingerClay?'Dos dedos sobre la pieza moldean · Fuera de ella, navegan':currentTool==='place'?'Toca el suelo para colocar · Dos dedos: girar y zoom':currentTool==='select'?'Toca una pieza para seleccionar · Dos dedos: girar y zoom':['translate','rotate','scale'].includes(currentTool)?(currentTool==='translate'?'Arrastra la figura para mover · Ejes para precisión':'Arrastra los ejes para transformar · Dos dedos: girar y zoom'):'Un dedo sobre la pieza: editar · Dos dedos: girar y zoom';
+    get('sculpt-touch-guide').textContent=navigating||!editable&&!editingFusion||currentTool==='orbit'?'Un dedo gira · Dos dedos desplazan o acercan':twoFingerClay?'Dos dedos sobre la pieza moldean · Fuera de ella, navegan':currentTool==='place'?'Toca el suelo para colocar · Dos dedos: girar y zoom':currentTool==='select'?'Toca para seleccionar · Mantén para herramientas · Doble toque para encuadrar':['translate','rotate','scale'].includes(currentTool)?(currentTool==='translate'?'Arrastra la figura para mover · Ejes para precisión':'Arrastra los ejes para transformar · Dos dedos: girar y zoom'):'Un dedo sobre la pieza: editar · Dos dedos: girar y zoom';
     get('hand-mouse-hint').hidden=!hands;
     get('hand-sensitivity-field').hidden=!hands;
     get('hand-sensitivity-value').textContent=input('hand-sensitivity').valueAsNumber.toFixed(1).replace('.',',')+'×';
@@ -420,6 +451,7 @@ export function startWorkshop() {
     }
     if (histories[participant].record(next)) invalidateFusion();
     syncViewerTools();
+    objectPanel.update(pieces[participant],selections[participant],objectState(),pieceLabel,individual()&&!cutActive&&!booleanActive&&!pendingBase,isolated);
     save(participant);
     syncPoseInputs();
     return true;
@@ -455,6 +487,8 @@ export function startWorkshop() {
       viewer.frame();
     } else viewer.showSeparated(composedParts());
   }
+  const presentButton=button('sculpt-present');
+  presentButton.onclick=()=>{if(combined&&!editingFusion&&!presentButton.disabled)viewer.present();};
   const lightOpen=button('light-open'),lightPanel=get('light-studio');
   let lighting:ReturnType<typeof mountLightStudio>|undefined,lightData:(()=>{surface:Surface;colors?:number[]})|undefined,openingLight=false;
   function closeLighting(){
@@ -477,7 +511,7 @@ export function startWorkshop() {
     finally{openingLight=false;}
   };
   function refreshFusion() {
-    closeLighting();lightData=undefined;lightOpen.disabled=true;
+    closeLighting();lightData=undefined;lightOpen.disabled=true;presentButton.disabled=true;
     fusedSurface = undefined;
     syncViewerTools();
     stlButton.disabled = true;
@@ -573,7 +607,7 @@ export function startWorkshop() {
       if (connected && checkSurface(surface)) {
         fusedSurface = surface;
         lightData=()=>({surface:displaySurface(surface,pitch,origin),colors:available&&tagVolume&&tags?colors??surfaceProvenance(surface,tagVolume,tags):undefined});
-        lightOpen.disabled=false;
+        lightOpen.disabled=false;presentButton.disabled=false;
         stlButton.disabled = false;
         printButton.disabled=false;
         status.textContent = editedFusion
@@ -656,13 +690,15 @@ export function startWorkshop() {
     const id = selection[participant];
     const selected = selectedPieces();
     const active = selectedPiece();
+    const allowed=editableIds();
+    objectPanel.update(pieces[participant],selections[participant],objectState(),pieceLabel,individual()&&!cutActive&&!booleanActive&&!pendingBase,isolated);
     chooser.replaceChildren(new Option('Selecciona una pieza', ''));
     pieceList.replaceChildren();
     pieces[participant].forEach((piece, i) => {
       const label = pieceLabel(piece, i);
-      chooser.add(new Option(label, piece.id));
+      const choice=new Option(label,piece.id);choice.disabled=!allowed.has(piece.id);chooser.add(choice);
       const opt = new Option(piece.group ? `${label} · Grupo` : label, piece.id);
-      opt.selected = selections[participant].includes(piece.id);
+      opt.selected = selections[participant].includes(piece.id);opt.disabled=!allowed.has(piece.id);
       pieceList.add(opt);
     });
     chooser.value = id ?? '';
@@ -673,7 +709,7 @@ export function startWorkshop() {
     pieceName.disabled = !active || selected.length !== 1 || cutActive || booleanActive;
     const disabled = !individual() || booleanActive || cutActive;
     chooser.disabled = pieceList.disabled = !individual() || booleanActive || cutActive;
-    button('sculpt-select-all').disabled = disabled || Boolean(pendingBase) || !pieces[participant].length;
+    button('sculpt-select-all').disabled = disabled || Boolean(pendingBase) || !allowed.size;
     button('sculpt-clear-selection').disabled = disabled || Boolean(pendingBase) || !selected.length;
     get('sculpt-selection-count').textContent = selected.length === 1 ? '1 pieza' : `${selected.length} piezas`;
     const group = selected[0]?.group;
@@ -692,7 +728,7 @@ export function startWorkshop() {
     removeButton.setAttribute('aria-label',selected.length>1?`Eliminar ${selected.length} piezas seleccionadas`:'Eliminar pieza seleccionada');
     isolateToggle.setAttribute('aria-pressed', String(isolated));
     saveButton.disabled = !pieces[participant].length;
-    joinWorkshop.disabled = pieces[participant].length < 2 || disabled;
+    joinWorkshop.disabled = pieces[participant].length < 2 || disabled || (selected.length<2&&protectedObjects());
     for (const btn of toolButtons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.tool === tool));
       btn.disabled = !id || disabled;
@@ -707,8 +743,11 @@ export function startWorkshop() {
     button('boolean-preview').setAttribute('aria-pressed', String(booleanActive));
   }
   function refresh() {
-    const id = selection[participant];
-    const entries = pieces[participant].filter(piece => !isolated || selections[participant].includes(piece.id))
+    objectState().prune(pieces[participant]);
+    setSelected(selections[participant],selection[participant]);
+    const id=selection[participant];
+    if(!id){isolated=false;if(isBrush(tool)||['translate','rotate','scale'].includes(tool))tool='select';}
+    const entries = pieces[participant].filter(piece => !objectState().has(piece.id,'hidden') && (!isolated || selections[participant].includes(piece.id)))
       .map(piece => ({participant, piece, offset: 0}));
     get('sculpt-edit').hidden = !individual();
     get('sculpt-primitives').hidden = !individual();
@@ -722,7 +761,7 @@ export function startWorkshop() {
     syncSelectionControls();
     syncPoseInputs();
     syncViewerTools();
-    if (!combined) {get('fusion-recovery').hidden=true;closeLighting();lightData=undefined;lightOpen.disabled=true;}
+    if (!combined) {get('fusion-recovery').hidden=true;closeLighting();lightData=undefined;lightOpen.disabled=true;presentButton.disabled=true;}
     if (combined) refreshFusion();
     else if (comparing) {
       const comparison = participants.flatMap(owner => pieces[owner].map(piece => ({participant: owner, piece, offset: owner === 'A' ? -2 : 2})));
@@ -751,6 +790,7 @@ export function startWorkshop() {
     quickTools.close();
     endTemporaryNavigation();
     participant = id;
+    objectPanel.reset();
     discardPendingFusion();
     combined = comparing = isolated = editingFusion = false;
     clearPreview();
@@ -875,6 +915,7 @@ export function startWorkshop() {
     const project = pieces[participant];
     const selected = selectedPieces();
     const source = selected.length > 1 ? selected : [...project];
+    if(source.some(p=>!editableIds().has(p.id))){status.textContent='Muestra y desbloquea las piezas antes de unirlas.';return;}
     try {
       const {volume, origin, pitch} = assemble(source.map(piece => ({piece, offset: 0})));
       const piece = joinedPiece(volume, origin, pitch);
@@ -1108,7 +1149,7 @@ export function startWorkshop() {
   // return to the exact frames from before clearing the workshop.
   let clearedFusion: {A: WorkshopSnapshot; B: WorkshopSnapshot; encoded: string}|undefined;
   button('sculpt-clear-all').onclick=()=>{
-    if(!individual()||pendingBase||cutActive||booleanActive||!pieces[participant].length)return;
+    if(!individual()||pendingBase||cutActive||booleanActive||!pieces[participant].length||protectedObjects())return;
     const warning=!onlineKey&&editedFusion?' También se quitarán los retoques de la unión.':'';
     const owner = onlineKey ? 'de tu escultura' : 'del escultor '+participant;
     if(!confirm('¿Borrar todas las piezas '+owner+'? Puedes deshacer el borrado de las piezas.'+warning))return;
@@ -1313,6 +1354,7 @@ export function startWorkshop() {
     const project = key && onlineProjects ? onlineProjects.data : localProjects;
     ({ pieces, selections, selection, histories } = project);
     onlineKey = key;
+    objectStates={A:new SculptObjectState(),B:new SculptObjectState()};
     clipboard = key ? [] : localClipboard;
     open(key ? 'A' : localParticipant);
   }
