@@ -475,13 +475,15 @@
               <button id="paste-piece-in-place" title="Pegar en la posición original (Ctrl/Cmd+Shift+V)" disabled>Pegar en su sitio</button>
               <button id="join-workshop">Unir piezas del taller</button>
           </div>
-          <nav id="sculpt-mobile-dock" aria-label="Herramientas del taller móvil" hidden>
-            <div class="mobile-dock-status"><span id="mobile-active-tool" aria-live="polite">Navegar</span><div class="mobile-history"><button id="mobile-full-tools" type="button" aria-label="Mostrar todos los controles">Más</button><button type="button" data-mobile-command="#sculpt-undo" aria-label="Deshacer">↶</button><button type="button" data-mobile-command="#sculpt-redo" aria-label="Rehacer">↷</button></div></div>
-            <div class="mobile-dock-actions">
-              <button type="button" data-mobile-panel="add" aria-expanded="false" aria-controls="sculpt-primitives"><span aria-hidden="true">＋</span>Añadir</button>
-              <button type="button" data-mobile-panel="objects" aria-expanded="false" aria-controls="sculpt-toolbar"><span aria-hidden="true">◇</span>Objetos</button>
-              <button type="button" data-mobile-panel="clay" aria-expanded="false" aria-controls="sculpt-toolbar"><span aria-hidden="true">◉</span>Arcilla</button>
-              <button type="button" data-mobile-panel="view" aria-expanded="false" aria-controls="sculpt-toolbar"><span aria-hidden="true">◎</span>Vista</button>
+          <nav id="sculpt-mobile-dock" aria-label="Herramientas del taller inmersivo" hidden>
+            <div class="mobile-dock-status">
+              <div class="mobile-quick-actions" role="group" aria-label="Acciones directas">
+                <div id="mobile-object-quick" class="mobile-quick-group"><button type="button" data-mobile-command='[data-tool="translate"]' aria-label="Mover" title="Mover"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg><span>Mover</span></button><button type="button" data-mobile-command='[data-tool="rotate"]' aria-label="Girar" title="Girar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7a9 9 0 1 0 1 8M20 2v6h-6"/></svg><span>Girar</span></button><button type="button" data-mobile-command='[data-tool="scale"]' aria-label="Escalar" title="Escalar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5m-11 5H4v-5m3 2L17 7"/></svg><span>Escalar</span></button></div>
+                <div id="mobile-clay-quick" class="mobile-quick-group" hidden><button type="button" data-mobile-command='#sculpt-hands' aria-label="Manos" title="Manos"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg><span>Manos</span></button><button type="button" data-mobile-command='#sculpt-carve' aria-label="Tallar" title="Tallar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 16 9-12 3 2-9 12-4 2 1-4ZM3 21h7"/></svg><span>Tallar</span></button><button type="button" data-mobile-command='#sculpt-smooth' aria-label="Alisar" title="Alisar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 8c4-6 6 6 10 0s6 6 10 0M2 16c6-3 14-3 20 0"/></svg><span>Alisar</span></button></div>
+              </div>
+              <div class="mobile-history"><button type="button" data-mobile-command='#sculpt-undo' aria-label="Deshacer" title="Deshacer"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5 3 11l6 6M3 11h12a6 6 0 0 1 6 6"/></svg></button><button type="button" data-mobile-command='#sculpt-redo' aria-label="Rehacer" title="Rehacer"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5 6 6-6 6m6-6H9a6 6 0 0 0-6 6"/></svg></button></div>
+            </div>
+            <div class="mobile-dock-actions"><button type="button" data-mobile-panel="add" aria-expanded="false" aria-controls="sculpt-primitives"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v16M4 12h16"/></svg><span>Añadir</span></button><button type="button" data-mobile-panel="objects" aria-expanded="false" aria-controls="sculpt-toolbar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 22 7v10l-10 5L2 17V7Zm0 10L2 7m10 5 10-5M12 12v10"/></svg><span>Objetos</span></button><button type="button" data-mobile-panel="clay" aria-expanded="false" aria-controls="sculpt-toolbar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg><span>Arcilla</span></button><button type="button" data-mobile-panel="view" aria-expanded="false" aria-controls="sculpt-toolbar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg><span>Vista</span></button><button id="mobile-full-tools" type="button" aria-label="Mostrar todos los controles"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h1m6 0h2m6 0h1"/></svg><span>Más</span></button>
             </div>
           </nav>
           <div id="sculpt-toolbar" class="viewer-toolbar">
@@ -571,7 +573,22 @@
           </div>
           <div class="sculpt-stage">
             <div id="viewer" class="viewer" aria-label="Visor de la escultura"></div><div id="sculpt-touch-guide" class="sculpt-touch-guide">Arrastra fuera de la pieza para girar · Pellizca para acercar</div>
-            <button id="mobile-compact-tools" type="button" hidden>Volver a herramientas táctiles</button>
+            <button id="mobile-compact-tools" type="button" hidden>Modo inmersivo</button>
+            <div id="sculpt-hud" hidden>
+              <span id="mobile-active-tool" role="status" aria-live="polite">Navegar</span>
+              <div class="sculpt-hud-actions">
+              <button type="button" data-mobile-command="#navigate" aria-label="Navegar" title="Navegar"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="11" ry="5" transform="rotate(-35 12 12)"/></svg></button>
+              <button id="mobile-brush-toggle" type="button" aria-expanded="false" aria-controls="mobile-brush-settings" hidden><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16M8 4v6m8-1v6m-6-1v6"/></svg>Ajustes</button>
+              </div>
+              <div id="mobile-brush-settings" hidden aria-label="Ajustes rápidos de arcilla">
+                <label data-brush-kind="hands">Gesto <select id="mobile-hand-mode" aria-label="Gesto de manos"></select></label>
+                <label data-brush-kind="hands">Contacto <input type="range" data-brush-source="hand-radius" aria-label="Zona de contacto"></label>
+                <label data-brush-kind="hands">Sensibilidad <input type="range" data-brush-source="hand-sensitivity" aria-label="Sensibilidad"></label>
+                <label data-brush-kind="precision">Tamaño <input type="range" data-brush-source="clay-radius" aria-label="Tamaño del pincel"></label>
+                <label data-brush-kind="precision">Intensidad <input type="range" data-brush-source="clay-strength" aria-label="Intensidad"></label>
+                <label data-brush-kind="precision">Suavidad <input type="range" data-brush-source="clay-falloff" aria-label="Suavidad"></label>
+              </div>
+            </div>
             <button id="quick-tools-trigger" type="button" aria-controls="quick-tools" aria-expanded="false" title="Herramientas rápidas (Q)"><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/></svg>Herramientas <kbd>Q</kbd></button>
             <div id="quick-tools" role="group" aria-label="Herramientas rápidas de escultura" hidden></div>
             <div id="sculpt-empty" class="sculpt-empty" hidden>

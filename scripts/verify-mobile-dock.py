@@ -19,10 +19,16 @@ with sync_playwright() as w:
         def tap(selector,name):
             drawer(name);page.locator(selector).tap()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        for ctrl in dock.locator('button').all():
+        page.wait_for_function("document.querySelector('#sculpt-live-pane').style.getPropertyValue('--sculpt-viewport-height') !== ''")
+        if height>=800:
+            assert canvas.bounding_box()['y']+canvas.bounding_box()['height'] <= dock.bounding_box()['y']+2
+
+        for ctrl in dock.locator('button:visible').all():
             box=ctrl.bounding_box();assert box['width']>=44 and box['height']>=44
         tap('[data-shape=cube]','add');tap('#front-view','view')
-        tap('[data-tool=translate]','objects')
+        drawer('objects')
+        dock.get_by_role('button',name='Mover',exact=True).tap()
+        assert page.locator('[data-tool=translate]').get_attribute('aria-pressed')=='true'
         saved=lambda:json.loads(page.evaluate("localStorage.getItem('shadowverse-sculptor-A-v1')"))
         original=saved()
         canvas.scroll_into_view_if_needed()
@@ -41,10 +47,22 @@ with sync_playwright() as w:
         assert saved()!=original,'direct translation did not change persisted pose'
         dock.locator('[data-mobile-command="#sculpt-undo"]').tap()
         assert saved()==original,'undo must restore the full pre-gesture project'
-        tap('#sculpt-carve','clay')
+        drawer('clay')
+        dock.get_by_role('button',name='Tallar',exact=True).tap()
+        page.locator('#mobile-brush-toggle').tap()
+        slider=page.locator('[data-brush-source=clay-strength]')
+        slider.fill('0.55')
+        assert page.locator('#clay-strength').input_value()=='0.55'
+        assert saved()==original,'brush settings must not edit geometry'
+        page.locator('#mobile-brush-toggle').tap()
         assert page.locator('#sculpt-toolbar').is_hidden()
         drawer('clay')
         assert page.locator('#clay-radius').is_visible()
+        dock.locator('#mobile-full-tools').tap()
+        assert dock.is_hidden()
+        assert page.locator('#sculpt-toolbar').is_visible()
+        page.locator('#mobile-compact-tools').tap()
+        assert dock.is_visible()
         assert not errors,errors
         print('OK',width,height,flush=True)
         page.close()

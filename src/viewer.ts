@@ -131,8 +131,8 @@ function meshOf({ participant, piece, offset }: Entry, selected = false, preview
 
 export function mountViewer(host: HTMLElement, onSelect: (id: string | null, additive?: boolean) => void, onEdit: (undo: () => void, redo?: () => void) => void) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#222723');
-  scene.fog = new THREE.Fog('#222723', 10, 32);
+  scene.background = new THREE.Color('#252727');
+  scene.fog = new THREE.Fog('#252727', 10, 32);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.domElement.setAttribute('aria-label', 'Área de trabajo 3D');
@@ -176,7 +176,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   transform.setSize(window.matchMedia('(any-pointer: coarse)').matches?1:.78);
   scene.add(transform.getHelper());
   const area = new THREE.Group();
-  scene.add(area, new THREE.GridHelper(30, 30, '#68746c', '#373f39'));
+  scene.add(area, new THREE.GridHelper(30, 30, '#5a625f', '#383c3b'));
   // A separate, non-raycastable guide for the plane used by the local brush.
   const symmetryPlane = new THREE.Group();
   symmetryPlane.matrixAutoUpdate = false;
