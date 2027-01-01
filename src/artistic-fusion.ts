@@ -1,3 +1,4 @@
+import {activationWidth,budgetedSeamWidth,integratedMaterialBudget} from './fusion-seam-budget.ts';
 import { contactCandidates, integratedContactCandidates, placeContact, type Placement } from './fusion-placement.ts';
 import { source as sourceTag } from './provenance.ts';
 import { occupiedBounds } from './assembly.ts';
@@ -71,9 +72,10 @@ function connect(v: Volume,radius: number,maxDistance: number): number {
 /** Compose complete shapes, not an average of incompatible signed fields.
  * Hybrid changes relative scale moderately and blends a wider local seam;
  * organic retains source scale. Neither removes sampled source material. */
-export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: ArtisticMode, balance=.5, strength=.65) {
+export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: ArtisticMode, balance=.5, strength=.65, materialBudget=integratedMaterialBudget) {
   if(!aPieces.length||!bPieces.length) throw new Error('Cada escultor necesita aportar material.');
   if(!Number.isFinite(balance)||balance<.2||balance>.8||!Number.isFinite(strength)||strength<.2||strength>1) throw new Error('Ajustes de fusión inválidos.');
+  if(!Number.isFinite(materialBudget)||materialBudget<0||materialBudget>integratedMaterialBudget)throw Error('Presupuesto de transición inválido.');
   const sources=[groupField(aPieces),groupField(bPieces)];
   const scales=mode==='hybrid'?[1+(.5-balance)*.6,1+(balance-.5)*.6]:[1,1];
   const sizes=sources.map((s,i)=>s.size.map(n=>n*scales[i]) as XYZ);
@@ -105,30 +107,51 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   // connect along another axis. Try the remaining ranked candidates only
   // on failure, without changing source material or extending bridges.
   const candidates=mode==='integrated'?integratedContactCandidates(centered[0],centered[1]):contactCandidates(centered[0],centered[1]);
-  // Edited clay carries fine surface details and cavities. Prefer a narrower
-  // transition and use the former wider seam only if that candidate cannot
-  // form one closed body within the material budget.
-  const hasEditedClay=sources[0].analyticCount<aPieces.length||sources[1].analyticCount<bPieces.length;
-  const widths=mode==='integrated'&&hasEditedClay?[...new Set([Math.min(wideK,pitch*4*strength),wideK])]:[wideK];
   let failure:unknown;
-  for(const placement of candidates)for(const k of widths){
-    try{return finishPlacement(placement,k);}
+  for(const placement of candidates){
+    try{return finishPlacement(placement);}
     catch(error){failure??=error;}
   }
   throw failure??new Error('No se encontró un solapamiento que conserve ambos aportes. Ajusta el encaje manualmente.');
-  function finishPlacement(placement:Placement,k:number){
+  function finishPlacement(placement:Placement){
   const {volumes:[a,b],offset}=placeContact(centered[0],centered[1],placement,4);
+  // Preserve a useful transition, but bound the number of exterior cells
+  // before meshing. A/B distances are cached for the final occupancy pass.
+  let k=wideK;
+  let fields:{minimum:Float64Array;difference:Float64Array}|undefined;
+  if(mode==='integrated'){
+    const minimum=new Float64Array(a.cells.length),difference=new Float64Array(a.cells.length);
+    const thresholds:number[]=[];let unionCells=0;
+    for(let i=0;i<a.cells.length;i++){
+      const [x,y,z]=location(a,i).map((n,j)=>n+offset[j]);
+      const da=sample(0,x,y,z),db=sample(1,x-placement.shift[0],y-placement.shift[1],z-placement.shift[2]);
+      minimum[i]=Math.min(da,db);difference[i]=Math.abs(da-db);
+      if(a.cells[i]||b.cells[i])unionCells++;
+      else if(minimum[i]<wideK/4){
+        const threshold=activationWidth(da,db);
+        if(threshold<=wideK)thresholds.push(threshold);
+      }
+    }
+    const hasEditedClay=sources[0].analyticCount<aPieces.length||sources[1].analyticCount<bPieces.length;
+    k=budgetedSeamWidth(hasEditedClay?Math.min(wideK,pitch*4*strength):wideK,thresholds,unionCells,materialBudget);
+    fields={minimum,difference};
+  }
   let volume: Volume={width:a.width,height:a.height,depth:a.depth,cells:new Uint8Array(a.cells.length)};
   let provenance = new Uint8Array(volume.cells.length);
   let signed=new Float32Array(volume.cells.length);
   let contributionA=0,contributionB=0,shared=0;
   for(let i=0;i<volume.cells.length;i++) {
     const va=a.cells[i],vb=b.cells[i];
-    const [x,y,z]=location(volume,i).map((n,j)=>n+offset[j]);
-    const da=sample(0,x,y,z),db=sample(1,x-placement.shift[0],y-placement.shift[1],z-placement.shift[2]);
-    const h=Math.max(k-Math.abs(da-db),0);
+    let minimum:number,difference:number;
+    if(fields){minimum=fields.minimum[i];difference=fields.difference[i];}
+    else{
+      const [x,y,z]=location(volume,i).map((n,j)=>n+offset[j]);
+      const da=sample(0,x,y,z),db=sample(1,x-placement.shift[0],y-placement.shift[1],z-placement.shift[2]);
+      minimum=Math.min(da,db);difference=Math.abs(da-db);
+    }
+    const h=Math.max(k-difference,0);
     // No global averaging. Exact source field away from the narrow seam.
-    const d=Math.min(da,db)-(k>0?h*h/(4*k):0);
+    const d=minimum-(k>0?h*h/(4*k):0);
     const tag=va|(vb<<1);
     signed[i]=d;
     if(tag||d<0) {
@@ -153,7 +176,7 @@ export function artisticFusion(aPieces: Piece[], bPieces: Piece[], mode: Artisti
   // Never return a technically connected mesh if the seam invented a
   // disproportionate amount of material. Retry a different contact, then
   // report a failed integration rather than publishing an unrecognizable work.
-  if(mode==='integrated'&&added>.12*(contributionA+contributionB+shared))
+  if(mode==='integrated'&&added>Math.floor(materialBudget*(contributionA+contributionB+shared)))
     throw new Error('La transición añade demasiado material nuevo. Ajusta el encaje manualmente.');
   const components=countComponents(volume);
   // Remove unused working padding so the editor can import the same lattice.

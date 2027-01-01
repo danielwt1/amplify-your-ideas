@@ -1,3 +1,4 @@
+import {integratedMaterialBudget} from '../fusion-seam-budget.ts';
 import { defaultRoundPlacement, fusePlacedRound } from './manual-sculpt-placement.ts';
 import type { RoundPlacement } from './manual-placement-pose.ts';
 import { artisticFusion } from '../artistic-fusion.ts';
@@ -18,6 +19,8 @@ export type SculptRoundResult = {
   error?: string;
   method?: 'integrated'|'direct';
   placementDefaults?: RoundPlacement[];
+  /** Sampled material metrics for automatic pairwise stages, not a final physical volume. */
+  materialStages?: {sourceUnion:number;generated:number;pitch:number;ratio:number}[];
 };
 
 export function decodeOnlineSculpture(project: string): Piece[] {
@@ -71,12 +74,15 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
   catch { return { originals, error:'No se pueden preparar los límites de los aportes.' }; }
   try {
     if(placement)return { originals, placementDefaults, surface:fusePlacedRound(originals,placement),method:'direct' };
+    const materialStages:NonNullable<SculptRoundResult['materialStages']>=[];
     let accumulated = originals[0].pieces;
     let surface: Surface | undefined;
     for (let i = 1; i < originals.length; i++) {
       // At balance=.5 no uniform scaling is applied. A local transition may
       // be generated. Existing bounds/connectedness checks still govern it.
-      const joined = artisticFusion(accumulated, originals[i].pieces, 'integrated', .5, .95);
+      const joined = artisticFusion(accumulated, originals[i].pieces, 'integrated', .5, .95,integratedMaterialBudget/(originals.length-1));
+      const sourceUnion=joined.contributionA+joined.contributionB+joined.shared;
+      materialStages.push({sourceUnion,generated:joined.added,pitch:joined.pitch,ratio:joined.added/sourceUnion});
       if (joined.components !== 1 || !checkSurface(joined.surface)) throw new Error('El encuentro no forma un solo cuerpo cerrado.');
       surface = {
         positions: joined.surface.positions.map((n,axis) => n * joined.pitch + joined.origin[axis % 3]),
@@ -91,7 +97,7 @@ export function composeSculptureRound(contributions: readonly SculptureContribut
     }
     if (!surface || !inspectPrint(surface,65).ok) throw new Error('La malla conjunta no pasa la comprobación STL de 65 mm.');
     if(surface.positions.length/3>100000||surface.indices.length/3>200000)throw Error('La unión excede el presupuesto del museo.');
-    return { originals, surface, placementDefaults,method:'integrated' };
+    return { originals, surface, placementDefaults,method:'integrated',materialStages };
   } catch (error) {
     return { originals, placementDefaults, error: error instanceof Error ? error.message : 'No se pudo producir una fusión válida.' };
   }

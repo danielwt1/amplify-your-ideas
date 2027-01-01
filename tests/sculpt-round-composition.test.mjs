@@ -14,6 +14,9 @@ for (const n of [2,3,4]) test('Escultura online: composición determinista y STL
   const result = composeSculptureRound(contributions, expected);
   assert.ok(result.surface, result.error);
   assert.equal(result.method,"integrated");
+  assert.equal(result.materialStages.length,n-1);
+  assert.ok(result.materialStages.reduce((sum,stage)=>sum+stage.ratio,0)<.01);
+  assert.ok(result.materialStages.every(stage=>stage.ratio<=.009/(n-1)));
   assert.ok(checkSurface(result.surface));
   assert.equal(result.originals.length,n);
   const ordered = composeSculptureRound([...contributions].reverse(), [...expected].reverse());
