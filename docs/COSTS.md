@@ -14,3 +14,20 @@ Estado — estimación para el preview del PR #74. Uso real y plan de la cuenta 
 Pro y Pro Plus tienen precios base de USD 20 y USD 45 al mes por cuenta. Los excedentes son opcionales en esos planes. Este escenario presupone Basic y no contempla un cambio de plan. [Tarifas y límites](https://aws.amazon.com/amplify/pricing/).
 
 La prueba de este PR corrió en Docker local. Tras el primer preview, registrar el uso de compilación, capacidad de base de datos, almacenamiento, solicitudes y transferencia para reemplazar los supuestos. Enlazar los costos observados en [el artículo](SUBMISSION.md#artículo).
+
+
+## Evidencia de cuenta antes de la entrega
+
+Completar desde la consola real, sin publicar datos de facturación sensibles ni identificadores de cuenta. No extrapolar los supuestos del preview a consumo observado.
+
+| Dato | Valor observado |
+| --- | --- |
+| Fecha y región | Pendiente |
+| Plan Basic/free tier confirmado | Pendiente |
+| Consumo de hosting/build | Pendiente |
+| Capacidad y almacenamiento de backend | Pendiente |
+| Solicitudes y transferencia | Pendiente |
+| Costo equivalente mensual y cargos reales acumulados | Pendiente |
+| Cuotas restantes durante evaluación | Pendiente |
+
+Si se confirma el escenario Basic y sus cuotas, reportar el costo observado por separado de la estimación USD 0/mes. Si hubo cargos, incluirlos con explicación. No activar recortes automáticos de obras para el concurso.
