@@ -34,11 +34,14 @@ test('online reveal: human figure + edited clay versus handled cup does not inve
   const a=decodePieces(inputs[0].project),b=decodePieces(inputs[1].project);
   const f=artisticFusion(a,b,'integrated',.5,.95);
   const ratio=f.added/f.sourceCounts.reduce((sum,n)=>sum+n,0);
-  assert.ok(ratio<.12,'oversized invented transition: '+ratio);
+  assert.ok(ratio<.01,'oversized invented transition: '+ratio);
+  assert.ok(f.added/(f.contributionA+f.contributionB+f.shared)<.01);
+  console.log('human and handled cup material ratio', {sum:ratio,union:f.added/(f.contributionA+f.contributionB+f.shared),added:f.added,sourceCounts:f.sourceCounts,seamWidth:f.seamWidth});
   assert.equal(f.removed,0);assert.equal(f.connectors,0);
   assert.equal(f.components,1);assert.ok(checkSurface(f.surface));
   const result=composeSculptureRound(inputs,['A','B']);
   assert.ok(result.surface,result.error);assert.equal(result.method,'integrated');
+  assert.ok(result.materialStages[0].ratio<.01);
   assert.ok(checkSurface(result.surface));assert.ok(stlOf(result.surface,65).byteLength>84);
   assert.deepEqual(result.originals.map(x=>x.project),inputs.map(x=>x.project));
   assert.equal(JSON.stringify(inputs),before);
