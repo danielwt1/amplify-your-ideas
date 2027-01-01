@@ -24,7 +24,17 @@ function claySampler(piece:Piece,preserved?:Float32Array) {
   const values=Float32Array.from(padded.cells,(c,i)=>(c?.5-Math.sqrt(inside[i]):Math.sqrt(outside[i])-.5)*grid.pitch);
   if(preserved)for(let y=0;y<v.height;y++)for(let z=0;z<v.depth;z++){
     const start=voxelIndex(v,0,y,z),target=voxelIndex(padded,1,y+1,z+1);
-    for(let x=0;x<v.width;x++) values[target+x]=preserved[start+x]*grid.pitch;
+    for(let x=0;x<v.width;x++){
+      // The preserved field is a narrow band, not a global distance field.
+      // Beyond two cells it may be saturated (including empty grid padding).
+      // A smooth union interprets those flat magnitudes as nearby material
+      // and may fill a large rectangular region. Preserve crossing samples
+      // and transition back to the Euclidean occupancy distance away from
+      // the surface; do not modify the saved clay or its render reference.
+      const exact=values[target+x],cached=preserved[start+x]*grid.pitch;
+      const weight=Math.max(0,Math.min(1,2.5-Math.abs(exact)/grid.pitch));
+      values[target+x]=exact+(cached-exact)*weight;
+    }
   }
   return (x:number,y:number,z:number)=>{
     const fx=(x-grid.origin[0])/grid.pitch+.5,fy=(y-grid.origin[1])/grid.pitch+.5,fz=(z-grid.origin[2])/grid.pitch+.5;
