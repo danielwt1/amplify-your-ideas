@@ -4,6 +4,7 @@ import type { LobbyRoom, SculptureContribution, SharedPlacement } from './amplif
 import type { SculptRoundResult } from './sculpt-round-composition.ts';
 import { stlOf,type Surface } from '../mesh.ts';
 import { inspectPrint } from '../print-check.ts';
+import {mountSurfaceRaster} from '../gallery/surface-raster.ts';
 
 /** A real room's revealed sculptures. This viewer never mutates the submitted projects. */
 export function mountSculptureRound(resultForRoom: () => Promise<SculptureContribution[]>,artifactChanged:(room:LobbyRoom,artifact?:{kind:'sculpture';surface:Surface})=>void, sharedApi:{get:(room:LobbyRoom)=>Promise<SharedPlacement>;put:(room:LobbyRoom,expected:number,positions:RoundPlacement[]|null)=>Promise<SharedPlacement>}) {
@@ -14,6 +15,9 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   const exportButton = get<HTMLButtonElement>('export'), originalButton = get<HTMLButtonElement>('original');
   const camera = get('camera');
   const compare=document.createElement('div');compare.className='sculpt-reveal-comparison';compare.hidden=true;host.after(compare);
+  const raster=document.createElement('div');raster.className='sculpt-reveal-raster';raster.hidden=true;host.after(raster);
+  let disposeRaster=()=>{};
+  const clearRaster=()=>{disposeRaster();disposeRaster=()=>{};raster.hidden=true;};
   const adjust=get<HTMLButtonElement>('adjust'), panel=get('placement'), offsets=get('offsets');
   const fuse=get<HTMLButtonElement>('manual-fuse'), reset=get<HTMLButtonElement>('manual-reset'), auto=get<HTMLButtonElement>('auto');
   const save=document.createElement('button'),setAutomatic=document.createElement('button');
@@ -26,6 +30,12 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   let contributionsCache:SculptureContribution[]|undefined, automatic:SculptRoundResult|undefined;
   let previewRevision=0;
   let viewer: ReturnType<typeof mountViewer> | undefined;
+  let viewerPending:Promise<ReturnType<typeof mountViewer>>|undefined;
+  let renderRevision=0;
+  function getViewer(){
+    if(viewer)return Promise.resolve(viewer);
+    return viewerPending??=(import('../viewer.ts').then(module=>viewer=module.mountViewer(host,()=>{},()=>{})).finally(()=>{viewerPending=undefined;}));
+  }
   let activeRound = '';
   let room: LobbyRoom | undefined;
   let result: SculptRoundResult | undefined;
@@ -48,7 +58,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     } else {
       title.textContent = result ? 'Revelación' : 'Esculturas listas';
       status.textContent = loading ? 'Fusionando los aportes sellados…'
-        : failure || revealError || result?.error || (result ? result.method==='integrated'?'Obra integrada · una sola superficie con transición entre los aportes.':'Encaje directo manual · consulta también los originales.' : 'Todos entregaron. Ya puedes fusionar.');
+        : failure || result?.error || revealError || (result ? result.method==='integrated'?'Obra integrada · una sola superficie con transición entre los aportes.':'Encaje directo manual · consulta también los originales.' : 'Todos entregaron. Ya puedes fusionar.');
     }
     get<HTMLButtonElement>('present').disabled=selected!==-1||!result?.surface||previewing;
     adjust.hidden=manual||!result?.placementDefaults||!canEdit||!shared;
@@ -61,7 +71,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     panel.hidden=!manual;
     fuse.disabled=reset.disabled=auto.disabled=loading;
     for(const control of offsets.querySelectorAll('input'))control.disabled=loading;
-    if(manual&&!loading)status.textContent=failure||revealError||result?.error||(previewing?'Montaje sin fusionar. Ajusta los aportes y confirma la unión.':'Encaje válido. Guarda los ajustes para que toda la sala vea la misma obra.');
+    if(manual&&!loading)status.textContent=failure||result?.error||revealError||(previewing?'Montaje sin fusionar. Ajusta los aportes y confirma la unión.':'Encaje válido. Guarda los ajustes para que toda la sala vea la misma obra.');
     if(!manual&&!loading&&!failure&&!revealError&&shared?.positions&&result?.surface)status.textContent='Encaje compartido · versión '+shared.version;
     exportButton.hidden = Boolean(failure) || loading || manual || previewing || !result?.surface || selected !== -1;
     originalButton.hidden = selected < 0 || !result?.originals[selected];
@@ -69,14 +79,16 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
   }
 
   async function renderSelected(key: string) {
+    const revision=++renderRevision;clearRaster();
     if(previewing&&selected===-2){await renderPlacement(key);return;}
     const snapshot = result;
     if (!snapshot || key !== activeRound) return;
     drawReveal(); // WebGL canvas must be visible when it receives its first size.
     try {
       host.hidden=false;compare.hidden=true;
-      viewer ??= (await import('../viewer.ts')).mountViewer(host, () => {}, () => {});
-      if (key !== activeRound || snapshot !== result || previewing&&selected===-2) return;
+      const activeViewer=await getViewer();
+      if (key !== activeRound || revision!==renderRevision || snapshot !== result || previewing&&selected===-2) return;
+      viewer=activeViewer;
       if(selected===-3){
         const cards=snapshot.originals.map((original,index)=>{
           const card=document.createElement('figure'),label=document.createElement('figcaption'),canvas=document.createElement('canvas');
@@ -97,8 +109,18 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
       revealError = '';
       camera.hidden = false;
     } catch {
+      if(key!==activeRound||revision!==renderRevision||snapshot!==result)return;
+      camera.hidden = true;host.hidden=true;compare.hidden=true;
       revealError = 'No se pudo abrir este visor 3D. Puedes descargar la geometría validada o guardar los originales disponibles.';
-      camera.hidden = true;
+      // Only the actual validated joint surface can be shown as the result.
+      // An invalid/manual montage never gets a misleading fallback image.
+      if(selected===-1&&snapshot.surface&&!previewing){
+        try{
+          disposeRaster=mountSurfaceRaster(raster,snapshot.surface,'studio',()=>void renderSelected(key));
+          raster.hidden=false;
+          revealError='Vista alternativa · puedes girar la escultura y descargar su STL validado.';
+        }catch{/* preserve download / original recovery if 2D is unavailable too */}
+      }
     }
     drawReveal();
   }
@@ -228,12 +250,13 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     host.hidden=false;compare.hidden=true;
     try{
       const placed=placedRoundPieces(result.originals,placement);
-      viewer??=(await import('../viewer.ts')).mountViewer(host,()=>{},()=>{});
+      const activeViewer=await getViewer();
       if(key!==activeRound||revision!==previewRevision||!previewing||selected!==-2)return;
+      viewer=activeViewer;
       viewer.update({entries:placed.flatMap(({pieces})=>pieces.map(piece=>({participant:'A' as const,piece,offset:0}))),
         selected:null,combined:true,tool:'orbit',radius:.3});
       viewer.frame();camera.hidden=false;revealError='';
-    }catch(error){revealError=error instanceof Error?error.message:'No se puede mostrar el montaje.';}
+    }catch(error){if(key!==activeRound||revision!==previewRevision||!previewing||selected!==-2)return;revealError=error instanceof Error?error.message:'No se puede mostrar el montaje.';camera.hidden=true;host.hidden=true;}
     drawReveal();
   }
   function clonePlacement(source:RoundPlacement[]):RoundPlacement[]{
@@ -323,7 +346,7 @@ export function mountSculptureRound(resultForRoom: () => Promise<SculptureContri
     room=next;canEdit=editable&&next.isHost;
     const key=`shadowverse-sculpt-round:${room.id}:${room.round}:${room.me}`;
     if (key!==activeRound) {
-      activeRound=key;
+      activeRound=key;renderRevision++;clearRaster();
       cancelWorker?.();
       loading=false;result=undefined;failure='';revealError='';selected=-1;
       shared=undefined;confirmed=undefined;checkedRevision=-1;automatic=undefined;contributionsCache=undefined;manual=false;previewing=false;placement=undefined;previewRevision++;offsets.replaceChildren();

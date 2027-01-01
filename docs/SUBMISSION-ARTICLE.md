@@ -32,7 +32,7 @@ This was an important lesson: an image can look plausible while the underlying m
 
 The resulting mesh can be explored and exported to STL when its digital validation passes. A group can choose to make an artwork public with the consent of its authors. The public museum introduces a second creative activity: discovering what other groups made, viewing credits and participating in exhibitions. A software-raster fallback keeps public sculpture details accessible even when a WebGL context cannot be created.
 
-[Insert verified evidence of physical printing here only after printing and measuring the exported part. Otherwise state that the digital preflight is complete but fabrication is still pending.]
+For this submission, the digital preflight and STL export are verified on a reproducible integrated fusion sample. Physical fabrication has not been tested because a printer is not currently available. A closed mesh is not enough to guarantee manufacturability: wall thickness, supports, build orientation and the actual print still need verification.
 
 My advice to builders is to test the product's distinctive interaction before investing heavily in the surrounding platform. For Shadowverse, geometry and the reveal mattered more than adding another feature to a gallery. The official Amplify documentation and the ability to validate backend behavior locally were useful resources: both helped separate the creative engine from identity and shared state. If I started again, I would establish physical-device performance and a printer-specific test fixture earlier, because a simulator or a successful mesh check cannot tell us how a real artist's hands experience latency or how a part prints.
 

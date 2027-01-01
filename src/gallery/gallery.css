@@ -60,3 +60,5 @@
 .museum-lighting input[type=range]{width:clamp(80px,14vw,150px);accent-color:#a6cfb8}
 .museum-lighting label{font-size:13px;color:#d6e3d9}
 .museum-visit-status{flex-basis:100%;font-size:12px;color:#fff0d9;text-align:right;text-shadow:0 1px 4px #000;background:#17241fb8;padding:4px 7px;border-radius:3px}
+
+.surface-raster-controls{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:100%}.surface-raster-controls button{min-height:44px}

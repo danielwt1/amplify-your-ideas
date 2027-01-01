@@ -1,6 +1,7 @@
 import {presentationStyle} from './presentation.ts';
 import type { Artwork } from './publication-client.ts';
-import { decodeSurface,pngUrl,drawSurface } from './artifacts.ts';
+import { decodeSurface,pngUrl } from './artifacts.ts';
+import {mountSurfaceRaster} from './surface-raster.ts';
 
 /** Exact stored content; thumbnails are never used for private approval. */
 export async function previewArtwork(target:HTMLElement, artwork:Artwork,options:{visitorLighting?:boolean}={}):Promise<()=>void>{
@@ -17,14 +18,7 @@ export async function previewArtwork(target:HTMLElement, artwork:Artwork,options
   // Draw the exact mesh in software only when WebGL is unavailable.
   // Eagerly rasterizing up to 200,000 triangles before initializing WebGL
   // blocks the main thread even on devices that can render them directly.
-  const fallback=()=>{
-    const raster=document.createElement('canvas');raster.width=raster.height=512;
-    raster.setAttribute('aria-label','Vista de la escultura');
-    let yaw=.65;drawSurface(raster,surface,yaw,.28,artwork.presentation);
-    const turn=document.createElement('button');turn.type='button';turn.textContent='Girar escultura';
-    turn.className='game-room-secondary';turn.onclick=()=>{yaw+=Math.PI/4;drawSurface(raster,surface,yaw,.28,artwork.presentation);};
-    const box=document.createElement('div');box.className='publication-raster';box.append(raster,turn);target.replaceChildren(box);return ()=>box.remove();
-  };
+  const fallback=()=>mountSurfaceRaster(target,surface,artwork.presentation);
   const cleanups:(()=>void)[]=[];
   const disposeWebGL=()=>{for(const cleanup of cleanups.splice(0).reverse()){try{cleanup();}catch{/* dispose remaining resources */}}};
   try {

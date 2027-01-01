@@ -30,11 +30,15 @@ test('public exact sculpture falls back once when WebGL cannot initialize; rotat
   assert.equal(triangles,4);
   const [box]=target.children;
   assert.equal(box.className,'publication-raster');
-  const [,turn]=box.children;
+  const [,controls]=box.children;
+  const [turn,front,side]=controls.children;
   turn.onclick();
   assert.equal(filled,2);
   assert.equal(triangles,8);
+  front.onclick();side.onclick();
+  assert.equal(filled,4);assert.equal(triangles,16);
   cleanup();
+  turn.onclick();assert.equal(filled,4);
   assert.equal(box.removed,true);
   assert.equal(artifact,encodeSurface(surface));
 });

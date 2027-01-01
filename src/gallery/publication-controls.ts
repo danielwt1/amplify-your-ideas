@@ -22,7 +22,7 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
   const link=document.createElement('a');link.textContent='Ver mi obra pública';link.hidden=true;
   const museumLink=document.createElement('a');museumLink.textContent='Abrir museo';museumLink.href='#museo';museumLink.hidden=true;
   panel.append(heading,message,errorMessage,preview,title,storyLabel,presentationLabel,finalize,propose,complete,refresh,consent,withdraw,link,museumLink);
-  let current:LobbyRoom|undefined,draft:PublicationDraftArtifact|undefined,proposal:Publication|null|undefined,scope='',generation=0,actionEpoch=0,busy=false,polling=false,operationError='',seen='',dispose=()=>{};
+  let current:LobbyRoom|undefined,draft:PublicationDraftArtifact|undefined,proposal:Publication|null|undefined,scope='',generation=0,actionEpoch=0,previewEpoch=0,busy=false,polling=false,operationError='',seen='',dispose=()=>{};
   const identity=()=>({roomId:current?.id,secret:secret()});
   function draw(){
     errorMessage.textContent=operationError;errorMessage.hidden=!operationError;
@@ -39,9 +39,13 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
   }
   async function show(p:Publication|null,t:number){
     if(t!==generation)return;proposal=p;draw();
-    if(!p||p.state==='withdrawn'){dispose();preview.hidden=true;seen='';return;}
+    if(!p||p.state==='withdrawn'){previewEpoch++;dispose();dispose=()=>{};preview.hidden=true;seen='';return;}
     if(seen===p.digest)return;
-    dispose();preview.replaceChildren();preview.hidden=false;
+    // A manual refresh may supersede a polling preview even when both
+    // responses describe the same immutable digest. Only the latest preview
+    // may enable consent, report a decoding failure or retain GPU resources.
+    const revision=++previewEpoch;
+    dispose();dispose=()=>{};seen='';preview.replaceChildren();preview.hidden=false;
     const holder=document.createElement('div');holder.className='publication-artifact';
     const thumb=document.createElement('img');thumb.alt='Miniatura pública de la propuesta';thumb.className='publication-thumbnail';
     const thumbLabel=document.createElement('p');thumbLabel.textContent='Miniatura pública';
@@ -49,8 +53,8 @@ export function mountPublicationControls(rpc:Rpc,secret:()=>string|undefined){
     const dedication=document.createElement('p');dedication.className='museum-story';dedication.textContent=p.story??'';dedication.hidden=!p.story;
     const layout=document.createElement('p');layout.textContent='Presentación: '+presentationLabels[p.presentation??'studio'];
     preview.replaceChildren(holder,thumbLabel,thumb,credits,dedication,layout);
-    try{thumb.src=pngUrl(p.thumbnail,128);await thumb.decode();if(thumb.naturalWidth!==128||thumb.naturalHeight!==128)throw Error('Miniatura inválida');const cleanup=await previewArtwork(holder,p);if(t!==generation||proposal?.digest!==p.digest){cleanup();return;}dispose=cleanup;seen=p.digest;draw();}
-    catch{if(t===generation){seen='';operationError=p.state==='published'?'La obra está publicada, pero no se pudo abrir la vista previa en este dispositivo.':'No se pudo verificar la obra; actualiza para volver a intentar la vista previa.';draw();}}
+    try{thumb.src=pngUrl(p.thumbnail,128);await thumb.decode();if(t!==generation||revision!==previewEpoch)return;if(thumb.naturalWidth!==128||thumb.naturalHeight!==128)throw Error('Miniatura inválida');const cleanup=await previewArtwork(holder,p);if(t!==generation||revision!==previewEpoch||proposal?.digest!==p.digest){cleanup();return;}dispose=cleanup;seen=p.digest;draw();}
+    catch{if(t===generation&&revision===previewEpoch){seen='';operationError=p.state==='published'?'La obra está publicada, pero no se pudo abrir la vista previa en este dispositivo.':'No se pudo verificar la obra; actualiza para volver a intentar la vista previa.';draw();}}
   }
   async function action(task:()=>Promise<Publication|null>){
     if(busy||!current)return;const t=generation;actionEpoch++;operationError='';busy=true;draw();
