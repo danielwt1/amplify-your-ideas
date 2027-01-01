@@ -14,21 +14,27 @@ export async function previewArtwork(target:HTMLElement, artwork:Artwork,options
     frame.append(image);target.replaceChildren(frame);return ()=>frame.remove();
   }
   const surface=decodeSurface(artwork.artifact);
-  // Make a validated exact-mesh fallback available even without WebGL.
-  const raster=document.createElement('canvas');raster.width=raster.height=512;raster.setAttribute('aria-label','Vista de la escultura');drawSurface(raster,surface,.65,.28,artwork.presentation);
+  // Draw the exact mesh in software only when WebGL is unavailable.
+  // Eagerly rasterizing up to 200,000 triangles before initializing WebGL
+  // blocks the main thread even on devices that can render them directly.
   const fallback=()=>{
-    let yaw=.65;const turn=document.createElement('button');turn.type='button';turn.textContent='Girar escultura';
+    const raster=document.createElement('canvas');raster.width=raster.height=512;
+    raster.setAttribute('aria-label','Vista de la escultura');
+    let yaw=.65;drawSurface(raster,surface,yaw,.28,artwork.presentation);
+    const turn=document.createElement('button');turn.type='button';turn.textContent='Girar escultura';
     turn.className='game-room-secondary';turn.onclick=()=>{yaw+=Math.PI/4;drawSurface(raster,surface,yaw,.28,artwork.presentation);};
     const box=document.createElement('div');box.className='publication-raster';box.append(raster,turn);target.replaceChildren(box);return ()=>box.remove();
   };
-  let dispose=fallback();
+  const cleanups:(()=>void)[]=[];
+  const disposeWebGL=()=>{for(const cleanup of cleanups.splice(0).reverse()){try{cleanup();}catch{/* dispose remaining resources */}}};
   try {
     const THREE=await import('three');
     const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
     const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
-    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(surface.positions,3));
+    cleanups.push(()=>{renderer.dispose();renderer.domElement.remove();});
+    const geo=new THREE.BufferGeometry();cleanups.push(()=>geo.dispose());geo.setAttribute('position',new THREE.Float32BufferAttribute(surface.positions,3));
     geo.setIndex(surface.indices);geo.computeVertexNormals();geo.computeBoundingSphere();
-    const material=new THREE.MeshStandardMaterial({color:style.material,roughness:.65});
+    const material=new THREE.MeshStandardMaterial({color:style.material,roughness:.65});cleanups.push(()=>material.dispose());
     const mesh=new THREE.Mesh(geo,material),scene=new THREE.Scene();scene.background=new THREE.Color(style.background);scene.add(mesh);
     const ambient=new THREE.HemisphereLight(0xffeee0,0x606978,style.ambient);scene.add(ambient);
     const key=new THREE.DirectionalLight(0xffe9d4,style.key);key.position.set(style.direction[0],style.direction[1],style.direction[2]);scene.add(key);
@@ -36,12 +42,12 @@ export async function previewArtwork(target:HTMLElement, artwork:Artwork,options
     mesh.position.copy(center).multiplyScalar(-1);
     const camera=new THREE.PerspectiveCamera(36,1,Math.max(radius*.001,.000001),radius*100);
     camera.position.set(radius*2,radius*1.4,radius*3.2);
-    const controls=new OrbitControls(camera,renderer.domElement);controls.minDistance=radius*.5;controls.maxDistance=radius*12;
+    const controls=new OrbitControls(camera,renderer.domElement);cleanups.push(()=>controls.dispose());controls.minDistance=radius*.5;controls.maxDistance=radius*12;
     const render=()=>renderer.render(scene,camera);controls.addEventListener('change',render);
     const resize=()=>{const w=Math.max(1,target.clientWidth),h=Math.max(1,target.clientHeight);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);render();};
     renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.domElement.setAttribute('aria-label','Escultura interactiva: arrastra para girar y usa la rueda para acercar');
-    const observer=new ResizeObserver(resize);
-    const lighting=document.createElement('div');lighting.className='museum-lighting museum-actions';
+    const observer=new ResizeObserver(resize);cleanups.push(()=>observer.disconnect());
+    const lighting=document.createElement('div');cleanups.push(()=>lighting.remove());lighting.className='museum-lighting museum-actions';
     if(options.visitorLighting){
       const label=document.createElement('label');label.textContent='Luz de visita';label.htmlFor='artwork-visitor-light';
       const preset=document.createElement('select');preset.id=label.htmlFor;
@@ -68,10 +74,10 @@ export async function previewArtwork(target:HTMLElement, artwork:Artwork,options
       lighting.append(label,preset,angleLabel,angle,intensityLabel,intensity,reset);
       target.after(lighting);
     }
-    dispose=()=>{lighting.remove();observer.disconnect();controls.dispose();geo.dispose();material.dispose();renderer.dispose();renderer.domElement.remove();};
     target.replaceChildren(renderer.domElement);observer.observe(target);resize();
+    return disposeWebGL;
   }catch{
-    dispose();dispose=fallback();
+    disposeWebGL();
+    return fallback();
   }
-  return dispose;
 }
