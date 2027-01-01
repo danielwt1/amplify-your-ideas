@@ -10,3 +10,5 @@
 .sculpt-public-permission{display:flex;align-items:center;gap:8px;max-width:350px;font-size:12px;line-height:1.4}.sculpt-public-permission input{flex:0 0 auto}.museum-vote-hint{color:#91d4c9;font-weight:600}
 
 .publication-panel [role=alert]:not([hidden]){color:#ffe0ab;background:#493425;padding:10px 12px;border-radius:6px;font-size:14px;line-height:1.4}
+
+.sculpt-reveal-raster:not([hidden]){display:grid;place-items:center;margin:12px 0;background:#222723;border-radius:6px;padding:8px}.sculpt-reveal-raster canvas{max-width:100%;max-height:clamp(220px,50vh,500px);width:auto;height:auto;object-fit:contain;display:block}.sculpt-reveal-raster .publication-raster{overflow:visible;max-width:100%;width:100%}

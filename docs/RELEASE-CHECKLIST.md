@@ -4,7 +4,7 @@ Owner: Daniel / engineering collaboration. Category: Personal Expression. Target
 
 ## Scope freeze
 
-Sculpture is the only entry mode. Preserve legacy painting data without advertising the old mode. No new SQL migration, destructive retention job, new paid service, AR or redesign at this stage. Keep #117 as post-release work. Prioritize bugs in the sculpture journey, reliable reveal, publication and the public experience. The existing finish and workshop enhancements can be used if they pass acceptance; do not promise shared surface painting or physically printed results before evidence exists.
+Sculpture is the only entry mode. Preserve legacy painting data without advertising the old mode. No new SQL migration, destructive retention job, new paid service, AR or redesign at this stage. Keep #117 as post-release work. Prioritize bugs in the sculpture journey, reliable reveal, publication and the public experience. The existing finish and workshop enhancements can be used if they pass acceptance; do not promise shared surface painting or physically printed results before evidence exists. Daniel confirmed that a printer is not available; physical fabrication is deferred to a later milestone and is not a submission gate. Preserve #5 for that follow-up. Show digital preflight and export in the demo instead.
 
 ## Release gates
 
@@ -17,7 +17,7 @@ Sculpture is the only entry mode. Preserve legacy painting data without advertis
 | R5 | Consent explicitly to a QA work in a real room; complete all author approvals. Open public URL without session, recent list and 3D museum, rotate and compare title/credits, vote with unrelated authenticated account. Remove QA work only after evidence, confirm no access. | #118 #43 #100 | Existing public work visible; fresh release E2E pending |
 | R6 | Finish/lighting controls do not change geometry, originals or STL; confirm shared public preset from another session, no unsupported claim of synchronized free-form finish. | #115 #124 | Code available; device QA pending |
 | R7 | Generate and decode artwork video; measure actual duration/cadence. Optional to release if disabled cleanly on unsupported devices, not a substitute for hackathon video. | #93 | Pending browser verification |
-| R8 | Open release STL in printer-specific slicer, verify layers, walls, seams and supports; print, measure and photograph under real light. | #5 | STL/preflight available; physical print pending |
+| R8 (optional follow-up) | Keep the reproducible STL and digital preflight. When a printer is available, verify layers, walls, seams and supports in its slicer, then print and document. | #5 | Digital evidence complete; physical fabrication deferred, not a submission blocker |
 | R9 | Confirm Basic/free plan, deployed commit and public anonymous access; keep app reachable for judging. Publish English article, demo under 3 minutes, repo link, correct category and evidence of official skill. | Submission | Pending owner verification/publication |
 
 Never close a hardware or deployed-backend issue solely on unit tests. A missing museum WebGL context is not by itself a backend failure. If 3D is unavailable, gallery and exact mesh raster must remain usable, and this limitation must be recorded.
@@ -31,7 +31,7 @@ npm run build
 node scripts/prepare-release-sample.mjs /tmp/shadowverse-release-sample
 ```
 
-The release sample uses the actual online composition function and the actual public mesh codec; exports two originals, one STL, the public mesh and a JSON report. No AWS requests. The fixture is a cylinder/cone; it is not a reproduction of Daniel's exact phone scene. Follow [device QA](validation/sculpture-real-device.md) and [physical printing](validation/print-sample.md) for the remaining work.
+The release sample uses the actual online composition function and the actual public mesh codec; exports two originals, one STL, the public mesh and a JSON report. No AWS requests. The fixture is a cylinder/cone; it is not a reproduction of Daniel's exact phone scene. Follow [device QA](validation/sculpture-real-device.md) for release acceptance. The [physical printing protocol](validation/print-sample.md) remains available for a later milestone.
 
 Browser scripts should use an installed Chromium binary and the local Vite server with WebGL. In this executor the Chromium launcher is present but the real binary is missing; do not claim those tests passed. The remote browser can test public listing and fallback but not establish physical-device/GPU performance.
 
@@ -83,3 +83,11 @@ This integrated result has an estimated downward surface ratio of 18.67%; do not
 | Large clay | 176,036 | 545.856 ms | 1.301 ms |
 
 Shared CPU environment, concurrent processes, no GPU, no real finger or mouse and no full surface-remeshing latency. These are diagnostic timings, not device FPS claims. Keep #31 open until the real browser benchmark and continuous stroke acceptance pass.
+
+### R4 / R5 — Recovery without WebGL and publication preview consistency
+
+- The online reveal uses a read-only raster of the **actual** valid joint mesh if the WebGL viewer cannot initialize. Rotation, frontal and lateral views are available, with an explicit retry. Switching away or starting a new round disposes the fallback; a failed fusion never gets a fake joint image. Individual originals can still be downloaded when WebGL is unavailable. STL and the publication artifact are unchanged.
+- Public artwork details and the round reveal reuse the same exact-mesh raster. The original approval artifact is not substituted by a thumbnail.
+- Concurrent publication polling and manual refresh no longer let an obsolete preview failure disable consent after a newer exact preview succeeds. Stale successful previews release their resources.
+- Focused regression commands: `node --test tests/artwork-preview-fallback.test.mjs tests/online-reveal-fallback.test.mjs tests/publication-preview-race.test.mjs`. Simulated unavailable WebGL and image-decoding race; mock DOM/worker/RPC, no hosted backend or hardware claimed. Build validated. The fallback controls use wrapping and a 44 px minimum target; real viewport screenshots and device QA remain pending.
+- Fabrication is explicitly deferred (no printer available). The digital sample report and the post-submission physical protocol remain; the demo and article do not present an unverified print.
