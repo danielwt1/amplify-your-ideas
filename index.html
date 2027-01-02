@@ -400,6 +400,21 @@
             <div id="sculpt-live-pane" class="sculpt-live-pane" data-reveal-pane="result">
             <div id="sculpt-provenance-legend" class="provenance-legend" hidden><span data-source="a">Aporte A</span><span data-source="b">Aporte B</span><span data-source="shared">Compartido</span><span data-source="generated">Transición nueva</span></div>
           <aside id="sculpt-tool-rail" aria-label="Herramientas de escultura">
+            <div id="face-editor" class="region-tools" role="group" aria-label="Edición de caras de malla">
+              <button type="button" data-tool="region" aria-pressed="false" title="Seleccionar triángulos de la malla" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3zM3 3l18 18M3 21l9-9 9-9"/></svg>Editar caras</button>
+              <div id="region-controls" hidden>
+                <label class="field">Selección <select id="region-width"><option value="1" selected>Un triángulo</option><option value="2">Vecinos inmediatos</option><option value="3">Zona mediana</option><option value="5">Zona amplia</option></select></label>
+                <label class="field"><input id="region-multiple" type="checkbox"> Sumar / quitar caras</label>
+                <div class="region-operation-grid" role="group" aria-label="Operación de caras">
+                  <button type="button" data-region-mode="move" aria-pressed="true">Mover</button><button type="button" data-region-mode="stretch" aria-pressed="false">Estirar</button><button type="button" data-region-mode="scale" aria-pressed="false">Escalar</button><button type="button" data-region-mode="rotate" aria-pressed="false">Girar</button><button type="button" data-region-mode="extrude" aria-pressed="false">Extraer / hundir</button>
+                </div>
+                <div id="region-axis-controls" class="tool-group" role="group" aria-label="Eje local"><span>Eje</span><button type="button" data-region-axis="-1" aria-pressed="true">Normal</button><button type="button" data-region-axis="0" aria-pressed="false">X</button><button type="button" data-region-axis="1" aria-pressed="false">Y</button><button type="button" data-region-axis="2" aria-pressed="false">Z</button></div>
+                <label class="field" id="region-smooth-field"><input id="region-smooth" type="checkbox" checked> Transición suave</label>
+                <label class="field">Paso <input id="region-depth" type="number" min="1" max="4" step="1" value="1" aria-label="Magnitud de edición"></label>
+                <div class="tool-group"><button type="button" id="region-pull" disabled>+ Mover</button><button type="button" id="region-push" disabled>− Mover</button><button id="region-clear" type="button" disabled>Limpiar</button></div>
+                <p id="region-status" class="tool-hint" role="status">Toca un triángulo. Arrastra arriba/abajo o usa +/−.</p>
+              </div>
+            </div>
           <div id="sculpt-primitives" class="sculpt-primitives" role="group" aria-label="Añadir figura">
               <div class="button-grid primitive-grid">
                 <button data-shape="sphere"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Esfera</span></button><button data-shape="cube"><svg aria-hidden="true" focusable="false" class="tool-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm-9 5 9 5 9-5m-9 5v10"/></svg><span>Cubo</span></button>
@@ -477,16 +492,6 @@
             </details>
             </div>
             <div class="tool-group sculpt-brushes" role="group" aria-label="Herramientas de arcilla">
-              <div class="region-tools" role="group" aria-label="Edición de regiones de malla">
-                <button type="button" data-tool="region" aria-pressed="false" title="Seleccionar celdas de superficie" disabled>Editar regiones</button>
-                <div id="region-controls" hidden>
-                  <label class="field">Área <select id="region-width"><option value="1">1 × 1</option><option value="3" selected>3 × 3</option><option value="5">5 × 5</option><option value="7">7 × 7</option><option value="9">9 × 9</option></select></label>
-                  <label class="field"><input id="region-multiple" type="checkbox"> Varias regiones</label>
-                  <label class="field">Profundidad <input id="region-depth" type="number" min="1" max="20" step="1" value="3" aria-label="Profundidad en celdas"></label>
-                  <div class="tool-group"><button type="button" id="region-pull" disabled>Extraer ↑</button><button type="button" id="region-push" disabled>Hundir ↓</button><button id="region-clear" type="button" disabled>Deseleccionar región</button></div>
-                  <p id="region-status" class="tool-hint" role="status">Toca una región. Arrastra arriba para extraer o abajo para hundir.</p>
-                </div>
-              </div>
               <button id="sculpt-hands" data-clay-tool="hands" aria-pressed="false" title="Manos (M)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg>Manos</button>
               <div class="sculpt-hand-shortcuts" role="group" aria-label="Gestos de modelado"><button type="button" data-hand-mode="grab" aria-pressed="false">Agarrar</button><button type="button" data-hand-mode="press" aria-pressed="false">Aplastar</button><button type="button" data-hand-mode="stretch" aria-pressed="false">Estirar con manos</button><button type="button" data-hand-mode="bend" aria-pressed="false">Doblar</button><button type="button" data-hand-mode="squeeze" aria-pressed="false">Comprimir</button><button type="button" data-hand-mode="twist" aria-pressed="false">Retorcer</button></div>
               <label id="sculpt-hand-mode-field" class="field" hidden>Gesto <select id="sculpt-hand-mode"><option value="grab">Agarrar</option><option value="press">Aplastar</option><option value="stretch">Estirar</option><option value="bend">Doblar</option><option value="squeeze">Comprimir</option><option value="twist">Retorcer</option></select></label>

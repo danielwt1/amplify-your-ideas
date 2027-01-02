@@ -3,7 +3,7 @@ import {preservedClayData} from './preserved-clay.ts';
 import {squaredDistances} from './distance-field.ts';
 import {handWarp,reflectHandGesture,type HandGesture} from './hand-deformation.ts';
 import {encodeSurfaceField,quantizeSurfaceField,editedReferenceTags,encodeReferenceTags,decodeSurfaceField,decodeReferenceTags,decodeEdgeRoots,encodeEdgeRoots,edgeRootKey,referenceOffset,type SurfaceReference} from './surface-reference.ts';
-import { occupied, voxelIndex, type Volume } from './geometry.ts';
+import { occupied, voxelIndex, countComponents, type Volume } from './geometry.ts';
 
 export type Shape = 'sphere' | 'cube' | 'cylinder' | 'cone' | 'torus';
 export type XYZ = [number, number, number];
@@ -729,10 +729,10 @@ export function regionFaceKey(face:RegionFace):string {
 
 /** Pick exposed square faces near the visible ray contact, not arbitrary
  * triangle IDs (which are unstable after clay is remeshed). */
-export function selectRegionFaces(piece:Piece,point:XYZ,normal:XYZ,width:number):RegionFace[] {
+export function selectRegionFaces(piece:Piece,point:XYZ,normal:XYZ,width:number,prepared?:Field):RegionFace[] {
   if(!point.every(Number.isFinite)||!normal.every(Number.isFinite)||!Number.isInteger(width)||width<1||width>9||width%2===0)
     throw new Error('Región inválida.');
-  const {grid,clay}=editableField(piece), volume=clayVolume(clay,grid);
+  const {grid,clay}=prepared??editableField(piece), volume=clayVolume(clay,grid);
   const axis=normal.reduce<number>((best,n,i)=>Math.abs(n)>Math.abs(normal[best])?i:best,0) as 0|1|2;
   const sign=normal[axis]>=0?1:-1;
   const ids=[0,1,2].filter(i=>i!==axis);
@@ -800,4 +800,77 @@ export function extrudeRegionFaces(piece:Piece,faces:readonly RegionFace[],steps
   if(!result.includes(1))throw new Error('La operación eliminaría toda la pieza.');
   piece.grid=grid;piece.clay=result;
   return true;
+}
+
+export type RegionOperation='extrude'|'move'|'stretch'|'scale'|'rotate';
+export function regionFacesFromTriangles(piece:Piece,triangles:{points:XYZ[];normal:XYZ}[]):RegionFace[]{
+  const field=editableField(piece),faces=new Map<string,RegionFace>();
+  const seen=new Set<string>();
+  for(const {points,normal} of triangles)for(const point of points){
+    const key=point.map((n,i)=>Math.round((n-field.grid.origin[i])/field.grid.pitch)).join(':')+':'+normal.map(n=>Math.round(n)).join(':');
+    if(seen.has(key))continue;seen.add(key);
+    for(const face of selectRegionFaces(piece,point,normal,1,field))faces.set(regionFaceKey(face),face);
+    if(faces.size>1024)throw Error('Selecciona una zona más pequeña para editarla.');
+  }
+  return [...faces.values()];
+}
+
+/** Local inverse deformation. One bounded calculation per finished gesture;
+ * the weights are fixed to the chosen surface columns, not a global brush. */
+export function transformRegionFaces(piece:Piece,faces:readonly RegionFace[],kind:Exclude<RegionOperation,'extrude'>,axis:0|1|2,amount:number,smooth:boolean):boolean{
+  if(!faces.length||faces.length>1024||!Number.isFinite(amount)||!amount||![0,1,2].includes(axis))return false;
+  if(!['move','stretch','scale','rotate'].includes(kind))return false;
+  let field=editableField(piece);
+  const pitch=field.grid.pitch;
+  if(faces.some(f=>f.pitch!==pitch||!f.center.every(Number.isFinite)))return false;
+  const pivot=faces.reduce((p,f)=>p.map((n,i)=>n+f.center[i]/faces.length) as XYZ,[0,0,0] as XYZ);
+  const other=[0,1,2].filter(i=>i!==axis);
+  const delta=clamp(amount,-4,4)*pitch, factor=1+clamp(amount*.12,-.36,.48), angle=clamp(amount*8,-32,32)*Math.PI/180;
+  function affine(p:XYZ,reverse=false):XYZ{
+    const q=p.map((n,i)=>n-pivot[i]) as XYZ;
+    if(kind==='move')q[axis]+=reverse?-delta:delta;
+    else if(kind==='rotate'){
+      const [a,b]=other,c=Math.cos(angle),s=Math.sin(reverse?-angle:angle),u=q[a],v=q[b];q[a]=u*c-v*s;q[b]=u*s+v*c;
+    }else for(let i=0;i<3;i++)if(kind==='scale'||i===axis)q[i]*=reverse?1/factor:factor;
+    return q.map((n,i)=>n+pivot[i]) as XYZ;
+  }
+  const reach=smooth?6:4;
+  const lo=pivot.map((_,i)=>Math.min(...faces.map(f=>f.center[i]))-reach*pitch) as XYZ;
+  const hi=pivot.map((_,i)=>Math.max(...faces.map(f=>f.center[i]))+reach*pitch) as XYZ;
+  const corners:XYZ[]=[];
+  for(const x of [lo[0],hi[0]])for(const y of [lo[1],hi[1]])for(const z of [lo[2],hi[2]])corners.push([x,y,z],affine([x,y,z]));
+  const low=lo.map((_,i)=>Math.min(...corners.map(p=>p[i]))-pitch) as XYZ;
+  const high=hi.map((_,i)=>Math.max(...corners.map(p=>p[i]))+pitch) as XYZ;
+  field=extendField(field,low,high);
+  const {grid,clay}=field,volume=clayVolume(clay,grid),result=clay.slice();
+  const weights=new Float32Array(clay.length);
+  const radius=smooth?3:0;
+  for(const f of faces){
+    const center=f.center.map((n,i)=>Math.round((n-grid.origin[i])/pitch-.5));
+    for(let a=-radius;a<=radius;a++)for(let b=-radius;b<=radius;b++)for(let d=-reach;d<=reach;d++){
+      const ids=[0,1,2].filter(i=>i!==f.axis),q=[...center] as XYZ;q[ids[0]]+=a;q[ids[1]]+=b;q[f.axis]+=d;
+      if(q.some((n,i)=>n<0||n>=grid.dimensions[i]))continue;
+      const t=radius?Math.max(0,1-Math.hypot(a,b)/(radius+1)):1;
+      const depth=Math.max(0,1-Math.max(0,Math.abs(d)-1)/reach);
+      const w=t*t*(3-2*t)*depth*depth*(3-2*depth),i=voxelIndex(volume,...q);
+      if(w>weights[i])weights[i]=w;
+    }
+  }
+  function weight(p:XYZ){
+    const q=p.map((n,i)=>Math.round((n-grid.origin[i])/pitch-.5)) as XYZ;
+    return q.some((n,i)=>n<0||n>=grid.dimensions[i])?0:weights[voxelIndex(volume,...q)];
+  }
+  const lower=low.map((n,i)=>Math.max(0,Math.floor((n-grid.origin[i])/pitch)));
+  const upper=high.map((n,i)=>Math.min(grid.dimensions[i]-1,Math.ceil((n-grid.origin[i])/pitch)));
+  let changed=false;
+  for(let y=lower[1];y<=upper[1];y++)for(let z=lower[2];z<=upper[2];z++)for(let x=lower[0];x<=upper[0];x++){
+    const i=voxelIndex(volume,x,y,z),p:XYZ=[x,y,z].map((n,a)=>grid.origin[a]+(n+.5)*pitch) as XYZ;
+    const q=affine(p,true),w=Math.max(weights[i],weight(q));
+    if(!w)continue;
+    const source=p.map((n,a)=>n+(q[a]-n)*w) as XYZ;
+    const value=sampled(volume,grid,...source);if(value!==clay[i]){result[i]=value;changed=true;}
+  }
+  if(!changed)return false;
+  if(!result.includes(1)||countComponents(clayVolume(result,grid))>countComponents(volume))throw Error('El movimiento separaría material. Reduce el paso o usa transición suave.');
+  piece.grid=grid;piece.clay=result;return true;
 }

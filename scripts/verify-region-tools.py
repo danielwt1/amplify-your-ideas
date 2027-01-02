@@ -12,7 +12,7 @@ with sync_playwright() as p:
         def click(selector):page.locator(selector).click()
         def saved():return page.evaluate("localStorage.getItem('shadowverse-sculptor-A-v1')")
         click('[data-shape=cube]');click('#front-view');original=saved()
-        click('[data-tool=region]');canvas.scroll_into_view_if_needed()
+        click('[data-tool=region]');click('[data-region-mode=extrude]');canvas.scroll_into_view_if_needed()
         box=canvas.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
         page.mouse.click(x,y);page.locator('#region-pull').wait_for()
         assert page.locator('#region-pull').is_enabled()
