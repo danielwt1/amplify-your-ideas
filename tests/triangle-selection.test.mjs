@@ -14,10 +14,10 @@ test('picks exact triangle and its edge neighbors, welding render seams',()=>{
   assert.equal(t.samples(0,.2).length>3,true);
   assert.deepEqual(t.normal(0),[0,0,1]);
 });
-test('triangle samples map to local clay columns without mutating the piece',()=>{
+test('triangle raster maps to local clay columns without mutating the piece',()=>{
   const p=makeClayBase('cube',0,[2,2,2]),before=encodePieces([p]);
   const t=new TriangleSelection([-.1,1,-.1,-.1,1,.1,.1,1,-.1],[0,1,2]);
-  const faces=regionFacesFromTriangles(p,[{points:t.samples(0,p.grid.pitch),normal:t.normal(0)}]);
+  const faces=regionFacesFromTriangles(p,[{vertices:t.vertices(0),normal:t.normal(0)}]);
   assert.ok(faces.length>=3);assert.ok(faces.every(f=>f.axis===1&&f.sign===1));assert.equal(encodePieces([p]),before);
 });
 for(const kind of ['move','stretch','scale','rotate'])test(kind+' deforms a bounded surface region with undo/serialization compatible geometry',()=>{

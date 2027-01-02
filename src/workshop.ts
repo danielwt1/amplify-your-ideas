@@ -468,17 +468,19 @@ export function startWorkshop() {
   }
   let regionOperation:import('./sculpture.ts').RegionOperation='extrude',regionAxis:-1|0|1|2=-1;
   function syncRegionSelection(count:number,columns=0,error?:string){
-    for(const id of ['region-pull','region-push'])button(id).disabled=!columns;
+    for(const id of ['region-pull','region-push','region-mobile-pull','region-mobile-push'])button(id).disabled=!columns;
     for(const id of ['region-clear','region-mobile-clear'])button(id).disabled=!count;
-    get('region-status').textContent=error??(count?count+' triángulos · '+columns+' columnas de arcilla · Usa +/−.':'Toca una cara de la malla para seleccionarla.');
+    const message=error??(count?columns+' columnas de arcilla · Usa +/−.':'Toca una cara o un área local para seleccionarla.');
+    get('region-status').textContent=get('region-mobile-status').textContent=message;
   }
   function regionSettings(){
     const labels={move:['Mover +','Mover −','Desplaza la región en el eje elegido. Auto usa el eje local más cercano a la cara.'],stretch:['Estirar','Comprimir','Cambia la longitud en el eje elegido desde el anclaje.'],scale:['Agrandar','Reducir','Cambia el tamaño en todos los ejes desde el anclaje.'],rotate:['Girar +','Girar −','Rota alrededor del eje local elegido.'],extrude:['Extraer','Hundir','Extrae hacia fuera o hunde sin atravesar la última capa. Para abrir un hueco, usa Perforar.']}[regionOperation];
-    button('region-pull').textContent='+ '+labels[0].replace(' +','');
-    button('region-push').textContent='− '+labels[1].replace(' −','');
+    button('region-mobile-pull').textContent=button('region-pull').textContent='+ '+labels[0].replace(' +','');
+    button('region-mobile-push').textContent=button('region-push').textContent='− '+labels[1].replace(' −','');
     get('region-operation-help').textContent=labels[2];
     get('region-axis-controls').hidden=get('region-mobile-axis').hidden=regionOperation==='extrude'||regionOperation==='scale';
-    get('region-smooth-field').hidden=regionOperation==='extrude';
+    get('region-smooth-field').hidden=get('region-mobile-smooth').hidden=regionOperation==='extrude';
+    button('region-mobile-smooth').setAttribute('aria-pressed',String(input('region-smooth').checked));
     const useAnchor=['stretch','scale','rotate'].includes(regionOperation);
     get('region-anchor-field').hidden=get('region-anchor-help').hidden=get('region-mobile-anchor').hidden=!useAnchor;
     for(const id of ['region-anchor','region-mobile-anchor']){
@@ -491,13 +493,16 @@ export function startWorkshop() {
     const depth=input('region-depth');depth.max=regionOperation==='extrude'?'20':'4';
     if(depth.valueAsNumber>Number(depth.max))depth.value=depth.max;
     const n=depth.valueAsNumber,pitch=selectedPieces()[0]?.grid?.pitch??.05;
-    get('region-step-value').textContent='+'+regionValue(regionOperation,n,pitch)+' / '+regionValue(regionOperation,-n,pitch);
+    get('region-mobile-step-value').textContent=get('region-step-value').textContent='+'+regionValue(regionOperation,n,pitch)+' / '+regionValue(regionOperation,-n,pitch);
+    input('region-mobile-depth').max=depth.max;input('region-mobile-depth').value=depth.value;
     select('region-mobile-width').value=select('region-width').value;
     button('region-mobile-multiple').setAttribute('aria-pressed',String(input('region-multiple').checked));
     viewer.setRegionOptions(Number(select('region-width').value),input('region-multiple').checked,regionOperation,regionAxis,input('region-smooth').checked,n,anchor.value as import('./sculpture.ts').RegionAnchor);
   }
   select('region-width').onchange=input('region-multiple').onchange=input('region-smooth').onchange=regionSettings;
   input('region-depth').oninput=regionSettings;
+  input('region-mobile-depth').oninput=()=>{input('region-depth').value=input('region-mobile-depth').value;regionSettings();};
+  button('region-mobile-smooth').onclick=()=>{input('region-smooth').checked=!input('region-smooth').checked;regionSettings();};
   select('region-anchor').onchange=regionSettings;
   select('region-mobile-anchor').onchange=()=>{select('region-anchor').value=select('region-mobile-anchor').value;regionSettings();};
   document.querySelectorAll<HTMLButtonElement>('[data-region-mode]').forEach(b=>b.onclick=()=>{
@@ -516,8 +521,8 @@ export function startWorkshop() {
     if(!field.reportValidity()||!Number.isInteger(field.valueAsNumber))return;
     viewer.extrudeRegion(direction*field.valueAsNumber);
   }
-  button('region-pull').onclick=()=>editRegion(1);
-  button('region-push').onclick=()=>editRegion(-1);
+  button('region-mobile-pull').onclick=button('region-pull').onclick=()=>editRegion(1);
+  button('region-mobile-push').onclick=button('region-push').onclick=()=>editRegion(-1);
   function brushOptions() {
     return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,handSensitivity:input('hand-sensitivity').valueAsNumber,handTwoFinger:input('hand-two-finger').checked,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
       onRegionSelection: syncRegionSelection,

@@ -12,13 +12,15 @@ import type { Surface } from './mesh.ts';
 import { ClaySurfaceCache, claySurface } from './clay-surface.ts';
 import {tessellateCurved} from './curved-tessellation.ts';
 import {preservedClayData} from './preserved-clay.ts';
-import { deformClayByHand, prepareHandSource, regionFacesFromTriangles, regionExtrusionPlan, regionPivot, extrudeRegionFaces, transformRegionFaces, type RegionFace,type RegionAnchor,type RegionOperation,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
+import { deformClayByHand, prepareHandSource, regionFaceKey, MAX_REGION_COLUMNS, regionPivot, selectRegionFaces, type RegionFace,type RegionAnchor,type RegionOperation,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPlane, sectionFractions, type CutAxis } from './sculpt-operations.ts';
 import { BrushTrail, brushCursorMatrix, strokePressure } from './brush-trail.ts';
 import {BrushInputBuffer} from './brush-input.ts';
-import {TriangleSelection} from './triangle-selection.ts';
-import {localDirection,regionStep,projectedRegionSteps,regionHandleLayout,regionActionLabels,regionValue,regionAffine,mergeRegionSelection,type RegionAxis,type Point2} from './region-interaction.ts';
+import {TriangleSelection,type PreparedTopology} from './triangle-selection.ts';
+import {raycastRegionBVH,type RegionBVH} from './region-bvh.ts';
+import type {RegionRequest,RegionJobResult,RegionPlanRequest} from './region-edit-plan.ts';
+import {localDirection,regionStep,projectedRegionSteps,regionHandleLayout,regionActionLabels,regionValue,perspectiveSegmentParameter,mergeRegionSelection,type RegionAxis,type Point2} from './region-interaction.ts';
 import {clayContact} from './clay-contact.ts';
 
 export type BrushTool = ClayBrush | 'hands';
@@ -226,36 +228,117 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(!t){const p=geometry.getAttribute('position');t=new TriangleSelection(p.array,geometry.index?.array??Uint32Array.from({length:p.count},(_,i)=>i));topologyCache.set(geometry,t);}
     return t;
   }
+  // Resource ownership follows the settled geometry, not tools or mesh wrappers.
+  const resources=new Map<THREE.BufferGeometry,{edges:THREE.BufferGeometry;bvh?:RegionBVH;points?:THREE.BufferGeometry}>();
+  let resourceWorker:Worker|undefined,resourceSource:THREE.BufferGeometry|undefined;
+  const resourceFailed=new WeakSet<THREE.BufferGeometry>(),observedResources=new WeakSet<THREE.BufferGeometry>();
+  function disposeResources(g:THREE.BufferGeometry){
+    const cached=resources.get(g);cached?.edges.dispose();cached?.points?.dispose();resources.delete(g);topologyCache.delete(g);
+    for(const m of meshes.values())for(const child of [...m.children])if((child.userData.structuralOverlay||child.userData.vertexOverlay)&&child.userData.sourceGeometry===g){m.remove(child);(child as THREE.LineSegments<THREE.BufferGeometry,THREE.Material>).material.dispose();}
+    if(resourceSource===g){resourceWorker?.terminate();resourceWorker=undefined;resourceSource=undefined;}
+  }
+  function rememberResources(g:THREE.BufferGeometry,edges:THREE.BufferGeometry,bvh?:RegionBVH){
+    resources.set(g,{edges,bvh});
+    if(!observedResources.has(g)){observedResources.add(g);g.addEventListener('dispose',()=>disposeResources(g));}
+    // Cap retained cache for multiple large pieces; rebuild only if revisited.
+    if(resources.size>4){const victim=[...resources.keys()].find(k=>k!==g&&!([...meshes.values()].some(m=>m.geometry===k&&m.userData.pieceId===view.selected)));if(victim)disposeResources(victim);}
+  }
+  function resourceFor(g:THREE.BufferGeometry){
+    const cached=resources.get(g);if(cached)return cached;
+    if(topology(g).count<=5000){const edges=new THREE.EdgesGeometry(g,12);rememberResources(g,edges);return resources.get(g);}
+    if(resourceFailed.has(g)||resourceSource===g)return;
+    if(resourceWorker)resourceWorker.terminate();
+    try{
+      const worker=new Worker(new URL('./region-resource-worker.ts',import.meta.url),{type:'module'});resourceWorker=worker;resourceSource=g;
+      const positions=Float32Array.from(g.getAttribute('position').array),indices=Uint32Array.from(g.index?.array??Uint32Array.from({length:positions.length/3},(_,i)=>i));
+      const finish=()=>{worker.terminate();if(resourceWorker===worker){resourceWorker=undefined;resourceSource=undefined;}};
+      if(!observedResources.has(g)){observedResources.add(g);g.addEventListener('dispose',()=>disposeResources(g));}
+      worker.onmessage=(e:MessageEvent<{edges?:Float32Array;prepared?:PreparedTopology;bvh?:RegionBVH;error?:string}>)=>{
+        if(resourceWorker!==worker)return;finish();
+        if(!e.data.edges||e.data.error){resourceFailed.add(g);view.onError?.(e.data.error??'No se pudo preparar la malla.');return;}
+        const edgeGeometry=new THREE.BufferGeometry();edgeGeometry.setAttribute('position',new THREE.BufferAttribute(e.data.edges,3));
+        if(e.data.prepared)topology(g).install(e.data.prepared);rememberResources(g,edgeGeometry,e.data.bvh);
+        if(view.tool==='region'&&!regionFaces.size) view.onRegionSelection?.(0);
+        render();
+      };
+      worker.onerror=()=>{if(resourceWorker===worker){finish();resourceFailed.add(g);view.onError?.('No se pudo preparar la malla. Usa Área local o una pieza menor.');}};
+      worker.postMessage({positions,indices,topology:true},[positions.buffer,indices.buffer]);
+    }catch{resourceFailed.add(g);}
+  }
+  function topologyAvailable(g:THREE.BufferGeometry){const t=topology(g);if(t.count<=5000||t.ready)return true;resourceFor(g);return false;}
+  function regionHit(event:{clientX:number;clientY:number},selectedOnly=false){
+    if(!setRay(event))return;
+    const selectedMesh=meshes.get(view.selected??''),bvh=selectedMesh&&resources.get(selectedMesh.geometry)?.bvh;
+    if(selectedOnly){if(!selectedMesh)return;return bvh?raycastRegionBVH(bvh,selectedMesh,ray.ray):ray.intersectObject(selectedMesh,false)[0];}
+    if(!selectedMesh||!bvh)return ray.intersectObjects([...meshes.values()],false)[0];
+    const local=raycastRegionBVH(bvh,selectedMesh,ray.ray),other=ray.intersectObjects([...meshes.values()].filter(m=>m!==selectedMesh),false)[0];
+    return local&&(!other||local.distance<=other.distance)?local:other;
+  }
   let regionPiece:string|undefined;
   let regionMapped:RegionFace[]=[],regionPreviewSummary="",regionAnchor:RegionAnchor="center",regionContact:XYZ|undefined;
   let regionPreviewStep=0;
+  let regionWorker:Worker|undefined,regionTask:'map'|'plan'|undefined,regionJobId=0,regionCommitPending=false,regionPreviewTimer:ReturnType<typeof setTimeout>|undefined;
+  let regionCandidate:{key:string;result:Extract<RegionJobResult,{kind:'plan';changed:true}>}|undefined;
+  function cancelRegionCalculation(includeMap=true){
+    if(regionPreviewTimer!==undefined){clearTimeout(regionPreviewTimer);regionPreviewTimer=undefined;}
+    regionCandidate=undefined;regionCommitPending=false;
+    if(regionTask==='map'&&!includeMap)return;
+    if(regionTask||includeMap){regionJobId++;regionWorker?.terminate();regionWorker=undefined;regionTask=undefined;}
+  }
+  function requestRegionCalculation(job:RegionRequest,done:(result?:RegionJobResult,error?:string)=>void){
+    if(regionTask){regionWorker?.terminate();regionWorker=undefined;}
+    const id=++regionJobId;
+    regionTask=job.kind;
+    try{
+      const worker=regionWorker??new Worker(new URL('./region-edit-worker.ts',import.meta.url),{type:'module'});regionWorker=worker;
+      worker.onmessage=(e:MessageEvent<{id:number;result?:RegionJobResult;error?:string}>)=>{
+        if(e.data.id!==id||id!==regionJobId||regionWorker!==worker)return;
+        regionTask=undefined;done(e.data.result,e.data.error);
+      };
+      worker.onerror=()=>{if(id!==regionJobId||regionWorker!==worker)return;regionTask=undefined;worker.terminate();regionWorker=undefined;done(undefined,'No se pudo preparar la operación. Intenta de nuevo.');};
+      worker.postMessage({id,job}); // structured clone: never detach the live clay buffer
+    }catch{regionTask=undefined;done(undefined,'No se pudo iniciar el cálculo de malla.');}
+  }
+
   let regionDrag:{id:number;button:HTMLButtonElement;start:Point2;direction:Point2;sign:number;steps:number;moved:boolean}|undefined;
   let handleDirection:Point2=[1,0];
   // Borrow the current render geometry; no mesh extraction, export or history.
   // Ray picking targets only the parent mesh, not this visual overlay.
   const render = () => {
+    if(resourceSource&&meshes.get(view.selected??'')?.geometry!==resourceSource){resourceWorker?.terminate();resourceWorker=undefined;resourceSource=undefined;}
     for(const mesh of meshes.values()){
       let overlay=mesh.children.find(c=>c.userData.topologyOverlay||c.userData.structuralOverlay) as THREE.Mesh<THREE.BufferGeometry,THREE.Material>|THREE.LineSegments|undefined;
-      const visible=!stroke&&!previewFlight&&!previewPending&&!dirtyPiece&&!view.combined&&!view.editPreview&&mesh.userData.pieceId===view.selected;
+      const visible=mesh.material.visible&&!stroke&&!previewFlight&&!previewPending&&!dirtyPiece&&!view.combined&&!view.editPreview&&mesh.userData.pieceId===view.selected;
       const triangular=view.tool==='region'&&(regionWidth>0||regionWidth===-3);
+      if(visible&&view.tool==='region'&&topology(mesh.geometry).count>5000)resourceFor(mesh.geometry);
       if(visible&&overlay&&(overlay.userData.sourceGeometry!==mesh.geometry||Boolean(overlay.userData.topologyOverlay)!==triangular)){
-        mesh.remove(overlay);if(overlay.userData.structuralOverlay)overlay.geometry.dispose();(overlay.material as THREE.Material).dispose();overlay=undefined;
+        mesh.remove(overlay);(overlay.material as THREE.Material).dispose();overlay=undefined;
       }
       if(visible&&!overlay){
         if(triangular){
           overlay=new THREE.Mesh(mesh.geometry,new THREE.MeshBasicMaterial({color:'#9af4da',wireframe:true,transparent:true,opacity:.26,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
           overlay.userData.topologyOverlay=true;
         }else{
-          overlay=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry,1),new THREE.LineBasicMaterial({color:'#9af4da',transparent:true,opacity:.36,depthWrite:false}));
-          overlay.userData.structuralOverlay=true;
+          const resource=resourceFor(mesh.geometry);
+          if(resource)overlay=new THREE.LineSegments(resource.edges,new THREE.LineBasicMaterial({color:'#9af4da',transparent:true,opacity:.36,depthWrite:false}));
+          if(overlay)overlay.userData.structuralOverlay=true;
         }
-        overlay.userData.sourceGeometry=mesh.geometry;overlay.renderOrder=2;mesh.add(overlay);
+        if(overlay){overlay.userData.sourceGeometry=mesh.geometry;overlay.renderOrder=2;mesh.add(overlay);}
       }
       if(overlay)overlay.visible=visible;
       let points=mesh.children.find(c=>c.userData.vertexOverlay) as THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>|undefined;
-      const showPoints=visible&&view.tool==='region'&&regionWidth===-2&&mesh.geometry.getAttribute('position').count<=15000;
-      if(showPoints&&!points){points=new THREE.Points(mesh.geometry,new THREE.PointsMaterial({color:'#b7fff1',size:10,sizeAttenuation:false,transparent:true,opacity:.75,depthWrite:false}));points.userData.vertexOverlay=true;points.renderOrder=3;mesh.add(points);}
-      if(points){if(showPoints)points.geometry=mesh.geometry;points.visible=showPoints;}
+      const showPoints=visible&&view.tool==='region'&&regionWidth===-2;
+      let pointGeometry:THREE.BufferGeometry|undefined;
+      if(showPoints){
+        const p=mesh.geometry.getAttribute('position'),resource=resourceFor(mesh.geometry);
+        if(p.count<=4096)pointGeometry=mesh.geometry;
+        else if(resource){
+          if(!resource.points){const values:number[]=[],stride=Math.ceil(p.count/4096);for(let i=0;i<p.count;i+=stride)values.push(p.getX(i),p.getY(i),p.getZ(i));resource.points=new THREE.BufferGeometry();resource.points.setAttribute('position',new THREE.Float32BufferAttribute(values,3));}
+          pointGeometry=resource.points;
+        }
+      }
+      if(showPoints&&pointGeometry&&!points){points=new THREE.Points(pointGeometry,new THREE.PointsMaterial({color:'#b7fff1',size:10,sizeAttenuation:false,transparent:true,opacity:.75,depthWrite:false}));points.userData.vertexOverlay=true;points.userData.sourceGeometry=mesh.geometry;points.renderOrder=3;mesh.add(points);}
+      if(points){if(pointGeometry){points.geometry=pointGeometry;points.userData.sourceGeometry=mesh.geometry;}points.visible=showPoints&&!!pointGeometry;}
     }
     renderer.render(scene, camera);
     updateRegionHUD();
@@ -392,7 +475,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     render();
   });
   resize.observe(host);
-  orbit.addEventListener('change', render);
+  orbit.addEventListener('change',()=>{hideRegionHover();render();});
   transform.addEventListener('change', render);
 
   function selected() { return view.entries.find(({ piece }) => piece.id === view.selected)?.piece; }
@@ -414,20 +497,25 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function regionMesh(){return regionPiece?meshes.get(regionPiece):undefined;}
   function disposeRegionVisuals(){
     for(const mesh of meshes.values())for(const child of [...mesh.children]){
-      if(!child.userData.regionGuide&&!child.userData.regionGhost&&!child.userData.regionAxes&&!child.userData.regionPaths)continue;
+      if(!child.userData.regionGuide&&!child.userData.regionGhost&&!child.userData.regionAxes&&!child.userData.regionPaths&&!child.userData.regionCandidate)continue;
       const drawable=child as THREE.Mesh<THREE.BufferGeometry,THREE.Material>;
       mesh.remove(drawable);drawable.geometry.dispose();drawable.material.dispose();
     }
   }
-  function cancelRegionDrag(){
-    const drag=regionDrag;regionDrag=undefined;regionPreviewStep=0;regionPreviewSummary="";
+  function hideRegionCandidate(){
+    const mesh=regionMesh();if(!mesh)return;mesh.material.visible=true;const guide=mesh.children.find(c=>c.userData.regionGuide);if(guide)guide.visible=true;
+    const candidate=mesh.children.find(c=>c.userData.regionCandidate) as THREE.Mesh<THREE.BufferGeometry,THREE.Material>|undefined;
+    if(candidate){mesh.remove(candidate);candidate.geometry.dispose();candidate.material.dispose();}
+  }
+  function cancelRegionDrag(keepPlan=false){
+    const drag=regionDrag;regionDrag=undefined;regionPreviewStep=0;regionPreviewSummary="";hideRegionCandidate();if(!keepPlan)cancelRegionCalculation(false);
     if(drag?.button.hasPointerCapture(drag.id))drag.button.releasePointerCapture(drag.id);
     const ghost=regionMesh()?.children.find(c=>c.userData.regionGhost);
     if(ghost)ghost.visible=false;
     const paths=regionMesh()?.children.find(c=>c.userData.regionPaths);if(paths)paths.visible=false;
   }
   function clearRegion(){
-    cancelRegionDrag();regionFaces.clear();regionMapped=[];regionContact=undefined;regionPiece=undefined;disposeRegionVisuals();regionHUD.hidden=true;
+    cancelRegionDrag();cancelRegionCalculation();regionFaces.clear();regionMapped=[];regionContact=undefined;regionPiece=undefined;disposeRegionVisuals();regionHUD.hidden=true;
     view.onRegionSelection?.(0);
   }
   function regionDirection(t:TriangleSelection){
@@ -442,32 +530,40 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     const dir=guide.userData.direction as ReturnType<typeof localDirection>;
     guide.userData.pivot=new THREE.Vector3(...regionPivot(regionMapped,activeRegionAnchor(),dir.axis,regionContact));
   }
-  function regionGuide(){
-    const mesh=regionMesh();if(!mesh)return;
-    disposeRegionVisuals();regionMapped=[];
+  function regionGuide(local?:{point:XYZ;normal:XYZ;width:number;multiple:boolean}){
+    const mesh=regionMesh(),piece=selected();if(!mesh||!piece)return;
+    cancelRegionCalculation();hideRegionCandidate();disposeRegionVisuals();
+    const prior=local?.multiple?[...regionMapped]:[];regionMapped=[];
     if(!regionFaces.size){view.onRegionSelection?.(0);render();return;}
-    const vertices:number[]=[],directions:ReturnType<typeof localDirection>[]=[];
-    const t=topology(mesh.geometry),piece=selected();let mappingError:string|undefined;
-    if(piece)try{
-      const pitch=piece.grid?.pitch??.05;
-      const samples:{points:XYZ[];normal:XYZ}[]=[];let budget=0;
-      for(const f of regionFaces){const points=t.samples(f,pitch);budget+=points.length;if(budget>16000)throw Error('Selección demasiado densa. Reduce el área o elige menos caras.');samples.push({points,normal:t.normal(f)});}
-      regionMapped=regionFacesFromTriangles(piece,samples);
-      if(!regionMapped.length)mappingError='La selección no alcanza material editable. Elige caras vecinas.';
-    }catch(error){mappingError=error instanceof Error?error.message:'No se pudo proyectar la selección.';}
-    for(const face of regionFaces){for(const p of t.vertices(face))vertices.push(...p);directions.push(localDirection([t.normal(face)],-1));}
-    const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-    geometry.computeBoundingBox();
-    const guide=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:'#ffd782',side:THREE.DoubleSide,transparent:true,opacity:.78,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
-    guide.userData.pivot=regionMapped.length?new THREE.Vector3(...regionPivot(regionMapped)):geometry.boundingBox!.getCenter(new THREE.Vector3());
-    guide.userData.regionGuide=true;guide.userData.directions=directions;guide.userData.direction=regionDirection(t);if(regionMapped.length)updateRegionPivot(guide);guide.renderOrder=12;mesh.add(guide);
-    const ghost=new THREE.Mesh(geometry.clone(),new THREE.MeshBasicMaterial({color:'#b7fff1',side:THREE.DoubleSide,transparent:true,opacity:.65,depthTest:false,depthWrite:false,wireframe:true}));
-    ghost.userData.regionGhost=true;ghost.renderOrder=13;ghost.visible=false;ghost.frustumCulled=false;mesh.add(ghost);
-    // Exact voxel travel paths, separate from the triangular selection.
-    const pathGeometry=new THREE.BufferGeometry();pathGeometry.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(128*6),3));pathGeometry.setDrawRange(0,0);
-    const paths=new THREE.LineSegments(pathGeometry,new THREE.LineBasicMaterial({color:'#b7fff1',depthTest:false,transparent:true,opacity:.9}));paths.userData.regionPaths=true;paths.renderOrder=14;paths.frustumCulled=false;paths.visible=false;mesh.add(paths);
-    if(regionMapped.length)buildRegionAxes();view.onRegionSelection?.(regionFaces.size,regionMapped.length,mappingError);render();
+    const t=topology(mesh.geometry),count=regionFaces.size;
+    view.onRegionSelection?.(count,0,'Calculando área editable…');render();
+    requestRegionCalculation({kind:'map',piece,...(local?{local}:{triangles:[...regionFaces].map(f=>({vertices:t.vertices(f),normal:t.normal(f)}))})},(result,error)=>{
+      if(regionMesh()!==mesh||selected()!==piece)return;
+      if(result?.kind==='map'){
+        const next=new Map(prior.map(f=>[regionFaceKey(f),f]));
+        const remove=local?.multiple&&result.faces.length&&result.faces.every(f=>next.has(regionFaceKey(f)));
+        for(const f of result.faces)if(remove)next.delete(regionFaceKey(f));else next.set(regionFaceKey(f),f);
+        if(next.size>MAX_REGION_COLUMNS){error='La región supera el límite de edición. Usa Área local.';next.clear();}
+        regionMapped=[...next.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,f])=>f);
+      }
+      if(!regionMapped.length){
+        if(local?.multiple&&!error){regionFaces.clear();view.onRegionSelection?.(0);}
+        else view.onRegionSelection?.(count,0,error??'La selección no alcanza material editable. Elige Área local.');
+        render();return;
+      }
+      // Display the editable mask rather than pretending the entire triangle is
+      // a valid target: each square corresponds to one real surface column.
+      const vertices=maskVertices(regionMapped).flat();
+      const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.computeBoundingBox();
+      const guide=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:'#ffd782',side:THREE.DoubleSide,transparent:true,opacity:.78,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+      guide.userData.regionGuide=true;guide.userData.direction=regionDirection(t);updateRegionPivot(guide);guide.renderOrder=12;mesh.add(guide);
+      let anchorWarning:string|undefined;
+      if(activeRegionAnchor()==='point'&&regionContact){
+        const snapped=regionPivot(regionMapped,'point',0,regionContact);
+        if(Math.hypot(...snapped.map((n,i)=>n-regionContact![i]))>regionMapped[0].pitch*1.6){regionContact=snapped;updateRegionPivot(guide);anchorWarning=regionMapped.length+' columnas · Anclaje reubicado; toca la selección para cambiarlo.';}
+      }
+      buildRegionAxes();view.onRegionSelection?.(local?regionMapped.length:count,regionMapped.length,anchorWarning);render();
+    });
   }
   function buildRegionAxes(){
     const mesh=regionMesh(),guide=mesh?.children.find(c=>c.userData.regionGuide) as THREE.Mesh<THREE.BufferGeometry>|undefined;
@@ -507,7 +603,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   function updateRegionHUD(){
     const mesh=regionMesh(),guide=mesh?.children.find(c=>c.userData.regionGuide);
     const width=host.clientWidth,height=host.clientHeight;
-    if(!mesh||!guide||!regionFaces.size||!regionMapped.length||view.tool!=='region'||view.combined||navigating||width<200||height<140){regionHUD.hidden=true;return;}
+    if(!mesh||!guide||!regionFaces.size||!regionMapped.length||view.tool!=='region'||view.combined||navigating||regionCommitPending||width<200||height<140){regionHUD.hidden=true;return;}
     const pivot=(guide.userData.pivot as THREE.Vector3).clone();
     const dir=guide.userData.direction as ReturnType<typeof localDirection>;
     const origin=mesh.localToWorld(pivot.clone()).project(camera);
@@ -540,33 +636,35 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     regionCaption.textContent=regionPreviewStep?'Vista previa · '+(regionPreviewStep>0?labels.plus:labels.minus)+' · '+(regionPreviewSummary||regionValue(regionKind,regionPreviewStep,selected()?.grid?.pitch??.05)):'− '+labels.minus+'  /  + '+labels.plus+' · '+(varied?'Normales locales':labels.axis)+detail;
     regionHUD.dataset.axis=String(dir.axis);regionHUD.dataset.fallback=String(layout.fallback);regionHUD.hidden=false;
   }
+  function regionPlan(steps:number,preview:boolean):RegionPlanRequest|undefined{
+    const piece=selected(),mesh=regionMesh();if(!piece||!mesh||!regionMapped.length)return;
+    const dir=regionDirection(topology(mesh.geometry));
+    return {kind:'plan',piece,faces:regionMapped,operation:regionKind,amount:steps*(regionKind==='move'?dir.sign:1),axis:dir.axis,smooth:regionSmooth,anchor:activeRegionAnchor(),contact:regionContact,preview};
+  }
+  const planKey=(j:RegionPlanRequest)=>JSON.stringify([j.operation,j.amount,j.axis,j.smooth,j.anchor,j.contact]);
+  function showCandidate(result:Extract<RegionJobResult,{kind:'plan';changed:true}>){
+    const mesh=regionMesh(),p=result.preview;if(!mesh||!p)return;
+    hideRegionCandidate();
+    const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(p.positions,3));geometry.setAttribute('normal',new THREE.BufferAttribute(p.normals,3));geometry.setIndex(new THREE.BufferAttribute(p.indices,1));
+    const material=mesh.material.clone();material.visible=true;
+    const candidate=new THREE.Mesh(geometry,material);candidate.userData.regionCandidate=true;mesh.add(candidate);
+    mesh.material.visible=false;const guide=mesh.children.find(c=>c.userData.regionGuide);if(guide)guide.visible=false;
+  }
   function previewRegion(steps:number){
-    const mesh=regionMesh(),piece=selected(),guide=mesh?.children.find(c=>c.userData.regionGuide) as THREE.Mesh<THREE.BufferGeometry>|undefined;
-    const ghost=mesh?.children.find(c=>c.userData.regionGhost) as THREE.Mesh<THREE.BufferGeometry>|undefined;
-    const paths=mesh?.children.find(c=>c.userData.regionPaths) as THREE.LineSegments<THREE.BufferGeometry>|undefined;
-    if(!guide||!ghost||!paths||!piece||!regionMapped.length)return;
-    regionPreviewStep=steps;regionPreviewSummary="";ghost.visible=false;paths.visible=false;
-    if(!steps){render();return;}
-    const dir=guide.userData.direction as ReturnType<typeof localDirection>,pivot=regionPivot(regionMapped,activeRegionAnchor(),dir.axis,regionContact),pitch=regionMapped[0].pitch;
-    if(regionKind==='extrude'){
-      try{
-        const plan=regionExtrusionPlan(piece,regionMapped,steps),pos=paths.geometry.getAttribute('position');
-        const skip=Math.max(1,Math.ceil(plan.paths.length/128));let count=0;
-        for(let i=0;i<plan.paths.length;i+=skip){
-          const {face:f,depth}=plan.paths[i],start=[...f.center] as XYZ;start[f.axis]+=f.sign*f.pitch/2;
-          const end=[...start] as XYZ;end[f.axis]+=Math.sign(steps)*f.sign*depth*f.pitch;
-          pos.setXYZ(count++,...start);pos.setXYZ(count++,...end);
-        }
-        paths.geometry.setDrawRange(0,count);pos.needsUpdate=true;paths.visible=count>0;
-        regionPreviewSummary=plan.cells.length?plan.cells.length+' celdas'+(plan.clipped?' · limitado por superficie/espesor':''):'Sin material disponible';
-      }catch(error){regionPreviewSummary=error instanceof Error?error.message:'No se puede previsualizar';}
-    }else{
-      const transformPoint=regionAffine(regionKind,dir.axis,steps*(regionKind==='move'?dir.sign:1),pitch,pivot);
-      const source=guide.geometry.getAttribute('position'),pos=ghost.geometry.getAttribute('position');
-      for(let i=0;i<source.count;i++)pos.setXYZ(i,...transformPoint([source.getX(i),source.getY(i),source.getZ(i)]));
-      pos.needsUpdate=true;ghost.visible=true;
-    }
-    render();
+    cancelRegionCalculation(false);hideRegionCandidate();regionPreviewStep=steps;
+    const job=regionPlan(steps,true);if(!steps||!job){render();return;}
+    regionPreviewSummary='Calculando resultado…';render();
+    // Coalesce pointer steps. Once stable, show the actual candidate field.
+    regionPreviewTimer=setTimeout(()=>{
+      regionPreviewTimer=undefined;
+      requestRegionCalculation(job,(result,error)=>{
+        if(regionPreviewStep!==steps||regionCommitPending||selected()!==job.piece)return;
+        if(result?.kind==='plan'&&result.changed){
+          regionCandidate={key:planKey(job),result};showCandidate(result);regionPreviewSummary='Resultado listo';
+        }else regionPreviewSummary=error??'Sin cambio de material';
+        render();
+      });
+    },90);
   }
   for(const b of handles){
     b.addEventListener('pointerdown',event=>{
@@ -588,83 +686,154 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       const drag=regionDrag;if(drag?.id!==event.pointerId)return;
       const delta:Point2=[event.clientX-drag.start[0],event.clientY-drag.start[1]];
       const steps=drag.moved||Math.hypot(...delta)>=8?projectedRegionSteps(regionKind,delta,drag.direction):drag.sign*regionMagnitude;
-      cancelRegionDrag();render();if(steps)extrudeRegion(steps);
+      cancelRegionDrag(Boolean(steps));render();if(steps)extrudeRegion(steps);
     });
     for(const name of ['pointercancel','lostpointercapture'])b.addEventListener(name,()=>{if(regionDrag?.button===b){cancelRegionDrag();render();}});
     b.addEventListener('click',event=>{if(event.detail===0&&!regionHUD.hidden)extrudeRegion(Number(b.dataset.regionHandle)*regionMagnitude);});
   }
-  const hoverFace=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:'#b7fff1',transparent:true,opacity:.5,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
+  function maskVertices(faces:readonly RegionFace[]):XYZ[]{
+    const out:XYZ[]=[];
+    for(const f of faces){
+      const [u,v]=[0,1,2].filter(i=>i!==f.axis),half=f.pitch/2,p=[...f.center] as XYZ;p[f.axis]+=f.sign*(half+f.pitch*.35);
+      const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>{const q=[...p] as XYZ;q[u]+=x*half;q[v]+=y*half;return q;});
+      for(const i of [0,1,2,0,2,3])out.push(points[i]);
+    }
+    return out;
+  }
+  const hoverFace=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:'#b7fff1',transparent:true,opacity:.32,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
   const hoverPoint=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:'#ffd782',size:10,sizeAttenuation:false,depthWrite:false}));
   const hoverEdge=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:'#ffd782',depthWrite:false}));
-  for(const [object,count] of [[hoverFace,9],[hoverPoint,3],[hoverEdge,6]] as const){object.geometry.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(count),3));object.visible=false;object.frustumCulled=false;object.renderOrder=15;scene.add(object);}
-  function hideRegionHover(){for(const o of [hoverFace,hoverPoint,hoverEdge])o.visible=false;}
+  for(const [object,count] of [[hoverFace,1024*9],[hoverPoint,3],[hoverEdge,6]] as const){object.geometry.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(count),3));object.visible=false;object.frustumCulled=false;object.renderOrder=15;scene.add(object);}
+  let hoverKey='';
+  function hideRegionHover(){const changed=hoverFace.visible||hoverPoint.visible||hoverEdge.visible;for(const o of [hoverFace,hoverPoint,hoverEdge])o.visible=false;hoverKey='';return changed;}
+  function frontFacing(mesh:THREE.Mesh,t:TriangleSelection,face:number){
+    const normal=new THREE.Vector3(...t.normal(face)).applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld));
+    const point=mesh.localToWorld(new THREE.Vector3(...t.vertices(face)[0]));
+    const direction=camera===orthographic?camera.getWorldDirection(new THREE.Vector3()).negate():camera.position.clone().sub(point);
+    return normal.dot(direction)>1e-6;
+  }
   function regionFeature(mesh:THREE.Mesh,t:TriangleSelection,face:number,event:{clientX:number;clientY:number;pointerType?:string}){
-    const verts=t.vertices(face),rect=canvas.getBoundingClientRect();
-    const projected=verts.map(v=>{const q=mesh.localToWorld(new THREE.Vector3(...v)).project(camera);return [rect.left+(q.x+1)*rect.width/2,rect.top+(1-q.y)*rect.height/2];});
+    const verts=t.vertices(face),rect=canvas.getBoundingClientRect(),world=verts.map(v=>mesh.localToWorld(new THREE.Vector3(...v)));
+    const projected=world.map(v=>{const q=v.clone().project(camera);return [rect.left+(q.x+1)*rect.width/2,rect.top+(1-q.y)*rect.height/2];});
     const p=[event.clientX,event.clientY],limit=event.pointerType==='touch'?28:18;
     let best=-1,bestDist=limit,contact:XYZ|undefined;
     for(let j=0;j<3;j++){
       const a=projected[j],b=projected[(j+1)%3],dx=b[0]-a[0],dy=b[1]-a[1];
       const k=regionWidth===-2?0:Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));
       const distance=Math.hypot(p[0]-a[0]-k*dx,p[1]-a[1]-k*dy);
-      if(distance<=bestDist){bestDist=distance;best=j;contact=verts[j].map((v,i)=>v+k*(verts[(j+1)%3][i]-v)) as XYZ;}
+      if(distance<=bestDist){
+        const t=camera===orthographic?k:perspectiveSegmentParameter(k,-world[j].clone().applyMatrix4(camera.matrixWorldInverse).z,-world[(j+1)%3].clone().applyMatrix4(camera.matrixWorldInverse).z);
+        bestDist=distance;best=j;contact=verts[j].map((v,i)=>v+t*(verts[(j+1)%3][i]-v)) as XYZ;
+      }
     }
-    return best<0?undefined:{faces:regionWidth===-2?t.vertexPatch(face,best):t.edgePatch(face,best),contact:contact!,vertices:regionWidth===-2?[verts[best]]:[verts[best],verts[(best+1)%3]]};
+    return best<0?undefined:{distance:bestDist,faces:(regionWidth===-2?t.vertexPatch(face,best):t.edgePatch(face,best)).filter(f=>frontFacing(mesh,t,f)),contact:contact!,vertices:regionWidth===-2?[verts[best]]:[verts[best],verts[(best+1)%3]]};
   }
-  let hoverFrame=0;
+  const localWidth=()=>regionWidth===-4?3:regionWidth===-5?5:regionWidth===-6?9:0;
+  function nearSelectedBounds(event:{clientX:number;clientY:number},padding:number){
+    const mesh=meshes.get(view.selected??'');if(!mesh)return false;
+    if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();const b=mesh.geometry.boundingBox;if(!b)return false;
+    const rect=canvas.getBoundingClientRect(),xs:number[]=[],ys:number[]=[];
+    for(const x of [b.min.x,b.max.x])for(const y of [b.min.y,b.max.y])for(const z of [b.min.z,b.max.z]){
+      const p=mesh.localToWorld(new THREE.Vector3(x,y,z)).project(camera);xs.push(rect.left+(p.x+1)*rect.width/2);ys.push(rect.top+(1-p.y)*rect.height/2);
+    }
+    return event.clientX>=Math.min(...xs)-padding&&event.clientX<=Math.max(...xs)+padding&&event.clientY>=Math.min(...ys)-padding&&event.clientY<=Math.max(...ys)+padding;
+  }
+  type RegionTarget={mesh:THREE.Mesh;face:number;faces:number[];contact:XYZ;normal:XYZ;feature?:ReturnType<typeof regionFeature>;local?:RegionFace[]};
+  function regionTarget(event:{clientX:number;clientY:number;pointerType?:string},allowLocalPreview=false):RegionTarget|undefined{
+    const featureMode=regionWidth===-2||regionWidth===-3,primary=regionHit(event);
+    const candidate=(hit:THREE.Intersection|undefined):RegionTarget|undefined=>{
+      if(!hit||hit.faceIndex==null)return;const mesh=hit.object as THREE.Mesh,face=hit.faceIndex,t=topology(mesh.geometry);
+      const local=localWidth(),contact=mesh.worldToLocal(hit.point.clone()).toArray() as XYZ,normal=t.normal(face);
+      if(local){
+        const piece=view.entries.find(e=>e.piece.id===mesh.userData.pieceId)?.piece;
+        return {mesh,face,faces:[face],contact,normal,local:allowLocalPreview&&piece?.clay&&piece.grid?selectRegionFaces(piece,contact,normal,local):undefined};
+      }
+      if(!topologyAvailable(mesh.geometry))return;
+      if(featureMode){const feature=regionFeature(mesh,t,face,event);return feature&&{mesh,face,faces:feature.faces,contact:feature.contact,normal,feature};}
+      const planar=regionWidth===0?t.planarPatch(face):undefined;if(planar?.truncated)return;
+      const faces=planar?.faces??(regionWidth===-1?t.quadPatch(face):regionWidth>=8?t.patchCount(face,regionWidth):t.patch(face,Math.max(0,regionWidth-1)));
+      return {mesh,face,faces:faces.filter(f=>frontFacing(mesh,t,f)),contact,normal};
+    };
+    const first=candidate(primary);if(first||!featureMode||!nearSelectedBounds(event,event.pointerType==='touch'?28:18))return first;
+    // Sampling short screen-space offsets permits selecting a visible point
+    // whose disc lies just outside the solid, without raycasting back faces.
+    const radius=event.pointerType==='touch'?20:12;let best:RegionTarget|undefined,bestEvent:{clientX:number;clientY:number}|undefined;
+    for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,.7],[.7,-.7],[-.7,-.7]]){
+      const sample={clientX:event.clientX+radius*x,clientY:event.clientY+radius*y},found=candidate(regionHit(sample,true));
+      if(found?.feature&&(!best||found.feature.distance<best.feature!.distance)){best=found;bestEvent=sample;}
+    }
+    // Confirm that the winning sample is not occluded by another piece.
+    return best&&bestEvent&&regionHit(bestEvent)?.object===best.mesh?best:undefined;
+  }
+  let hoverFrame=0,hoverEvent:PointerEvent|undefined;
   function queueRegionHover(event:PointerEvent){
-    if(event.pointerType==='touch'||hoverFrame)return;
-    hoverFrame=requestAnimationFrame(()=>{hoverFrame=0;hideRegionHover();
-      if(view.tool!=='region'||view.combined||navigating||down||stroke||regionDrag){render();return;}
-      const intersection=hit(event,[...meshes.values()]),mesh=intersection?.object as THREE.Mesh|undefined,face=intersection?.faceIndex;
-      if(!mesh||face==null){canvas.style.cursor='default';render();return;}
-      const t=topology(mesh.geometry),feature=regionWidth===-2||regionWidth===-3?regionFeature(mesh,t,face,event):undefined;
-      if((regionWidth===-2||regionWidth===-3)&&!feature){canvas.style.cursor='default';render();return;}
-      const object=feature?(regionWidth===-2?hoverPoint:hoverEdge):hoverFace;
-      const vertices=feature?.vertices??t.vertices(face),pos=object.geometry.getAttribute('position');
-      vertices.forEach((v,i)=>{const p=mesh.localToWorld(new THREE.Vector3(...v));pos.setXYZ(i,p.x,p.y,p.z);});pos.needsUpdate=true;object.visible=true;canvas.style.cursor='pointer';render();
+    if(event.pointerType==='touch')return;hoverEvent=event;if(hoverFrame)return;
+    hoverFrame=requestAnimationFrame(()=>{hoverFrame=0;const latest=hoverEvent;hoverEvent=undefined;
+      if(!latest||view.tool!=='region'||view.combined||navigating||down||stroke||regionDrag||regionCommitPending){if(hideRegionHover())render();return;}
+      const current=meshes.get(view.selected??'');
+      if(current&&!topologyAvailable(current.geometry)){canvas.style.cursor='progress';if(hideRegionHover())render();return;}
+      let target:RegionTarget|undefined;try{target=regionTarget(latest,true);}catch{return;}
+      if(!target||!target.faces.length){canvas.style.cursor='default';if(hideRegionHover())render();return;}
+      const {mesh,faces,feature,local}=target,t=topology(mesh.geometry);
+      const key=[mesh.uuid,regionWidth,local?local.map(regionFaceKey).join(','):faces.join(','),feature?.vertices.flat().join(',')].join('|');
+      if(hoverKey===key)return;
+      hideRegionHover();hoverKey=key;
+      function setHover(object:THREE.Mesh|THREE.Points|THREE.LineSegments,vertices:XYZ[]){
+        const pos=object.geometry.getAttribute('position'),count=Math.min(pos.count,vertices.length);
+        for(let i=0;i<count;i++){const p=mesh.localToWorld(new THREE.Vector3(...vertices[i]));pos.setXYZ(i,p.x,p.y,p.z);}
+        object.geometry.setDrawRange(0,count);pos.needsUpdate=true;object.visible=count>0;
+      }
+      setHover(hoverFace,local?maskVertices(local):faces.flatMap(f=>t.vertices(f)));
+      if(feature)setHover(regionWidth===-2?hoverPoint:hoverEdge,feature.vertices);
+      canvas.style.cursor='pointer';render();
     });
   }
   function pickRegion(event:{clientX:number;clientY:number;shiftKey:boolean;pointerType?:string}){
-    const intersection=hit(event,[...meshes.values()]);
-    const id=intersection?.object.userData.pieceId;
-    if(!intersection||typeof id!=='string'){clearRegion();render();return;}
-    if(id!==view.selected)onSelect(id);
-    const piece=selected(),mesh=meshes.get(id);
-    if(!piece||piece.id!==id||!mesh||view.tool!=='region')return;
-    if(intersection.faceIndex==null)return;
-    const t=topology(mesh.geometry),feature=regionWidth===-2||regionWidth===-3?regionFeature(mesh,t,intersection.faceIndex,event):undefined;
-    if((regionWidth===-2||regionWidth===-3)&&!feature)return;
-    const contact=feature?.contact??mesh.worldToLocal(intersection.point.clone()).toArray() as XYZ;
-    if(regionPiece===id&&activeRegionAnchor()==='point'&&regionFaces.has(intersection.faceIndex)&&!regionMultiple&&!event.shiftKey){
-      regionContact=contact;const guide=mesh.children.find(c=>c.userData.regionGuide);if(guide&&regionMapped.length){updateRegionPivot(guide);buildRegionAxes();render();}return;
+    if(regionCommitPending||regionTask==='map')return;
+    const target=regionTarget(event);
+    if(!target){
+      const h=regionHit(event);
+      if(h){const g=(h.object as THREE.Mesh).geometry;if(!topologyAvailable(g))view.onRegionSelection?.(regionFaces.size,regionMapped.length,resourceFailed.has(g)?'No se pudo preparar la topología. Usa Área local.':'Preparando la malla. Intenta nuevamente.');else view.onRegionSelection?.(regionFaces.size,regionMapped.length,'Acerca el puntero a un elemento visible o elige Área local.');}
+      else if(regionWidth!==-2&&regionWidth!==-3){clearRegion();render();}
+      return;
     }
-    const planar=regionWidth===0?t.planarPatch(intersection.faceIndex):undefined;
-    if(planar?.truncated){view.onError?.('La cara plana es demasiado grande. Selecciona vecinos o una región menor.');return;}
-    const faces=feature?.faces??planar?.faces??(regionWidth===-1?t.quadPatch(intersection.faceIndex):regionWidth>=8?t.patchCount(intersection.faceIndex,regionWidth):t.patch(intersection.faceIndex,Math.max(0,regionWidth-1)));
-    const multiple=regionPiece===id&&(regionMultiple||event.shiftKey);
-    const next=mergeRegionSelection([...regionFaces],faces,multiple);
-    if(!next){view.onError?.('Demasiadas caras seleccionadas.');return;}
+    const id=target.mesh.userData.pieceId;if(typeof id!=='string'||!target.faces.length)return;
+    if(id!==view.selected)onSelect(id);
+    const piece=selected(),mesh=meshes.get(id);if(!piece||piece.id!==id||!mesh||view.tool!=='region')return;
+    const multiple=regionPiece===id&&(regionMultiple||event.shiftKey),contact=target.contact;
+    if(regionPiece===id&&activeRegionAnchor()==='point'&&!multiple&&regionMapped.some(f=>Math.hypot(...f.center.map((n,i)=>n-contact[i]))<=f.pitch*1.6)){
+      regionContact=contact;const guide=mesh.children.find(c=>c.userData.regionGuide);if(guide){updateRegionPivot(guide);buildRegionAxes();render();}return;
+    }
+    const width=localWidth();
+    const next=width?[target.face]:mergeRegionSelection([...regionFaces],target.faces,multiple);
+    if(!next){view.onRegionSelection?.(regionFaces.size,regionMapped.length,'Demasiadas caras seleccionadas. Usa Área local.');return;}
     if(regionPiece!==id)clearRegion();
-    regionPiece=id;regionContact=contact;regionFaces.clear();for(const face of next)regionFaces.add(face);
-    regionGuide();
+    const removed=multiple&&!width&&target.faces.every(f=>regionFaces.has(f));
+    regionPiece=id;if((!removed&&!(width&&multiple))||!regionContact)regionContact=contact;regionFaces.clear();for(const face of next)regionFaces.add(face);
+    regionGuide(width?{point:contact,normal:target.normal,width,multiple}:undefined);
   }
   function extrudeRegion(steps:number){
-    const piece=selected();
-    if(view.combined||navigating||view.tool!=='region'||!piece||regionPiece!==piece.id||!regionFaces.size)return false;
-    const before=snapshotClay(piece);
-    try{
-      const mesh=meshes.get(piece.id);if(!mesh)return false;
-      const t=topology(mesh.geometry),faces=regionMapped;
-      if(!faces.length){view.onError?.('La cara es menor que la resolución de la arcilla. Selecciona caras vecinas.');return false;}
-      const direction=regionDirection(t);
-      const changed=regionKind==='extrude'?extrudeRegionFaces(piece,faces,steps):transformRegionFaces(piece,faces,regionKind,direction.axis,steps*(regionKind==='move'?direction.sign:1),regionSmooth,activeRegionAnchor(),regionContact);
-      if(!changed){view.onError?.(regionKind==='extrude'&&steps<0?'No queda espesor para hundir esta región sin atravesarla. Usa Perforar si quieres abrir un hueco.':'La región no cambió. Prueba otra dirección, más caras o un paso mayor.');return false;}
-      clearRegion();
-      const after=snapshotClay(piece);
-      if(onEdit(()=>restoreClay(piece,before),()=>restoreClay(piece,after))===false)return false;
-      update(view);return true;
-    }catch(error){view.onError?.(error instanceof Error?error.message:'No se pudo modificar la región.');return false;}
+    if(view.combined||navigating||view.tool!=='region'||regionCommitPending)return false;
+    const job=regionPlan(steps,false);if(!job)return false;
+    const piece=job.piece,baseline=piece.clay,mesh=regionMesh();
+    const before=snapshotClay(piece),cached=regionCandidate?.key===planKey(job)?regionCandidate.result:undefined;
+    hideRegionCandidate();regionCommitPending=true;
+    view.onRegionSelection?.(regionFaces.size,0,'Aplicando operación…');
+    const finish=(result?:RegionJobResult,error?:string)=>{
+      if(!regionCommitPending||regionMesh()!==mesh||selected()!==piece||piece.clay!==baseline)return;
+      regionCommitPending=false;regionCandidate=undefined;
+      if(result?.kind!=='plan'||!result.changed){
+        view.onRegionSelection?.(regionFaces.size,regionMapped.length,error??'La región no cambió. Prueba otra dirección o un área distinta.');
+        render();return;
+      }
+      piece.grid=result.grid;piece.clay=result.clay;
+      clearRegion();const after=snapshotClay(piece);
+      if(onEdit(()=>restoreClay(piece,before),()=>restoreClay(piece,after))===false){restoreClay(piece,before);return;}
+      update(view);
+    };
+    if(cached){finish(cached);return true;}
+    if(regionPreviewTimer!==undefined){clearTimeout(regionPreviewTimer);regionPreviewTimer=undefined;}
+    requestRegionCalculation(job,finish);return true;
   }
   function setOrbit() {
     orbit.enabled = !transform.dragging;
@@ -687,7 +856,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   }
 
   function setNavigation(active: boolean) {
-    if (active) {cancelStroke();cancelRegionDrag();}
+    if (active) {cancelStroke();cancelRegionDrag();view.onRegionSelection?.(regionFaces.size,regionMapped.length);}
     navigating = active;
     transform.enabled = !active&&Boolean(transform.object);
     setOrbit();render();
@@ -1245,7 +1414,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(count===1){
       const selecting=(view.tool==='select'||view.tool==='region')&&!navigating;
       const editing=brushActive()||selecting||(!navigating&&view.tool==='translate'&&!view.combined);
-      const onSurface=editing&&Boolean(brushActive()&&view.tool!=='hands'?brushHit(event):hit(event,[...meshes.values()]));
+      const onSurface=editing&&Boolean(view.tool==='region'?(regionTarget(event)??regionHit(event)):brushActive()&&view.tool!=='hands'?brushHit(event):hit(event,[...meshes.values()]));
       orbit.touches.ONE=firstTouchOrbits({editing,placing:placementActive(),onSurface})?THREE.TOUCH.ROTATE:null;
       orbit.touches.TWO=navigating||view.combined||view.tool==='orbit'?THREE.TOUCH.DOLLY_PAN:THREE.TOUCH.DOLLY_ROTATE;
       return;
@@ -1288,7 +1457,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (event.button !== 0 || view.combined || navigating || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
     if(view.tool==='region'){
-      const contact=hit(event,[...meshes.values()]);
+      const contact=regionTarget(event)??regionHit(event);
       if(contact){canvas.setPointerCapture(event.pointerId);return;}
     }
     if(view.tool==='translate'&&!transform.dragging){
@@ -1376,7 +1545,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   canvas.addEventListener('pointerdown',()=>{if(hoverFrame)cancelAnimationFrame(hoverFrame);hoverFrame=0;hideRegionHover();},true);
   canvas.addEventListener('pointerleave',()=>{hideCursors();if(hoverFrame)cancelAnimationFrame(hoverFrame);hoverFrame=0;hideRegionHover();render();});
   canvas.addEventListener('blur',()=>{if(stroke)cancelStroke();hideCursors();});
-  window.addEventListener('blur',()=>{if(regionDrag){cancelRegionDrag();render();}});
+  window.addEventListener('blur',()=>{if(regionDrag||regionCommitPending){cancelRegionDrag();view.onRegionSelection?.(regionFaces.size,regionMapped.length);render();}});
   regionHUD.addEventListener('keydown',event=>{if(event.key==='Escape'){cancelRegionDrag();render();event.stopPropagation();}});
   function finish(event: PointerEvent) {
     if(event.pointerType==='touch'&&activeTouches.camera){hideCursors();return;}
@@ -1542,7 +1711,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
       mesh.traverse(object => {
         const drawable = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-        if(drawable.geometry&&!drawable.userData.topologyOverlay&&!drawable.userData.vertexOverlay&&!retained.has(drawable.geometry))drawable.geometry.dispose();
+        if(drawable.geometry&&!drawable.userData.topologyOverlay&&!drawable.userData.structuralOverlay&&!drawable.userData.vertexOverlay&&!retained.has(drawable.geometry))drawable.geometry.dispose();
         drawable.material?.dispose();
       });
     }
@@ -1800,5 +1969,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, setBrushOptions, setFinish, setRegionOptions:(width:number,multiple:boolean,kind:RegionOperation,axis:RegionAxis,smooth:boolean,magnitude:number,anchor:RegionAnchor)=>{cancelRegionDrag();hideRegionHover();regionAnchor=anchor;regionWidth=width;regionMultiple=multiple;regionKind=kind;regionAxis=axis;regionSmooth=smooth;regionMagnitude=regionStep(kind,magnitude);const mesh=regionMesh(),guide=mesh?.children.find(c=>c.userData.regionGuide);if(mesh&&guide&&regionMapped.length){guide.userData.direction=regionDirection(topology(mesh.geometry));updateRegionPivot(guide);buildRegionAxes();}render();}, clearRegion:()=>{clearRegion();render();}, extrudeRegion, frame, present, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, previewObject, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging || directMove || regionDrag), focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setBrushOptions, setFinish, setRegionOptions:(width:number,multiple:boolean,kind:RegionOperation,axis:RegionAxis,smooth:boolean,magnitude:number,anchor:RegionAnchor)=>{cancelRegionDrag();hideRegionHover();if(regionWidth!==width)clearRegion();regionAnchor=anchor;regionWidth=width;regionMultiple=multiple;regionKind=kind;regionAxis=axis;regionSmooth=smooth;regionMagnitude=regionStep(kind,magnitude);const mesh=regionMesh(),guide=mesh?.children.find(c=>c.userData.regionGuide);if(mesh&&guide&&regionMapped.length){guide.userData.direction=regionDirection(topology(mesh.geometry));updateRegionPivot(guide);buildRegionAxes();view.onRegionSelection?.(regionFaces.size,regionMapped.length);}render();}, clearRegion:()=>{clearRegion();render();}, extrudeRegion, frame, present, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, previewObject, pickAt, cancelStroke:()=>{cancelRegionDrag();cancelStroke();view.onRegionSelection?.(regionFaces.size,regionMapped.length);render();}, hasActiveStroke: () => Boolean(stroke || transform.dragging || directMove || regionDrag || regionCommitPending), focus: () => canvas.focus({preventScroll: true}) };
 }

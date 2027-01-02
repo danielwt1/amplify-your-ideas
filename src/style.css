@@ -950,3 +950,14 @@ summary:hover { color: var(--text); }
   .region-mobile-selection:has(#region-mobile-anchor:not([hidden])) {grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.1fr)}
   #region-mobile-anchor[hidden] {display:none}
 }
+
+@media(max-width:760px), (pointer:coarse) and (max-width:1024px){
+  .region-mobile-apply {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);gap:4px;align-items:center}
+  .region-mobile-apply:has(#region-mobile-smooth:not([hidden])) {grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr) minmax(0,.75fr)}
+  .region-mobile-step {display:grid;font-size:11px;min-width:0;text-align:center;gap:0}
+  .region-mobile-step input {width:100%;min-height:26px;margin:0}
+  #region-mobile-status {min-height:1.25em;margin:0;color:var(--text);font-size:12px;overflow-wrap:anywhere}
+  #region-mobile-smooth[hidden] {display:none}
+  .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #sculpt-live-pane.editing-region #viewer {height:clamp(220px,calc(58dvh - 160px),410px)}
+  .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #sculpt-live-pane.editing-region:has(#region-mobile-axis:not([hidden])) #viewer {height:clamp(220px,calc(58dvh - 208px),362px)}
+}

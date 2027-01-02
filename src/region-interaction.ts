@@ -77,3 +77,9 @@ export function mergeRegionSelection(current:readonly number[],patch:readonly nu
   for(const f of patch)if(remove)next.delete(f);else next.add(f);
   return next.size<=limit?[...next]:undefined;
 }
+
+/** Convert an interpolation on a projected segment back to 3D. Orthographic
+ * projection has equal clip W; perspective weights the near endpoint more. */
+export function perspectiveSegmentParameter(k:number,wA:number,wB:number){
+  const a=(1-k)/wA,b=k/wB;return Number.isFinite(a+b)&&a+b>0?b/(a+b):k;
+}

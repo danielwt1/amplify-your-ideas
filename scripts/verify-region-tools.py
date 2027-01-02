@@ -1,6 +1,6 @@
 """Run with Chromium/WebGL: SCULPT_URL=http://127.0.0.1:4196 SCULPT_BROWSER=/path/chromium python scripts/verify-region-tools.py"""
 import json, os
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 URL=os.environ.get('SCULPT_URL','http://127.0.0.1:4196')
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('SCULPT_BROWSER'),args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
@@ -13,9 +13,13 @@ with sync_playwright() as p:
         def saved():return page.evaluate("localStorage.getItem('shadowverse-sculptor-A-v1')")
         click('[data-shape=cube]');click('#front-view');original=saved()
         click('[data-tool=region]');click('#face-editor [data-region-mode=extrude]');canvas.scroll_into_view_if_needed()
+        # Desktop default quad covers the entire 1.4 cube face. Mobile exercises area-local instead.
+        if mobile: page.locator('#region-mobile-width').select_option('-5')
+        canvas.scroll_into_view_if_needed()
         box=canvas.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
-        (page.touchscreen.tap(x,y) if mobile else page.mouse.click(x,y));page.locator('#region-pull').wait_for()
-        assert page.locator('#region-pull').is_enabled()
+        (page.touchscreen.tap(x,y) if mobile else page.mouse.click(x,y))
+        expect(page.locator('#region-mobile-pull' if mobile else '#region-pull')).to_be_enabled(timeout=10000)
+        expect(page.locator('#region-mobile-status' if mobile else '#region-status')).to_contain_text('25 columnas' if mobile else '784 columnas')
         assert saved()==original
         hud=page.locator('.region-manipulator')
         assert hud.is_visible()
@@ -28,15 +32,15 @@ with sync_playwright() as p:
             assert h['x']>=box['x'] and h['x']+h['width']<=box['x']+box['width']
         if mobile:
             assert page.locator('#region-mobile-actions').is_visible()
-            plus.tap()
+            page.locator('#region-mobile-pull').tap()
         else:
             h=plus.bounding_box();px=h['x']+h['width']/2;py=h['y']+h['height']/2
             page.mouse.move(px,py);page.mouse.down()
             assert saved()==original
             assert 'Vista previa' in hud.locator('.region-axis-caption').text_content()
             page.mouse.up()
-        assert saved()!=original
-        assert not hud.is_visible()
+        page.wait_for_function("(original) => localStorage.getItem('shadowverse-sculptor-A-v1') !== original",arg=original,timeout=10000)
+        expect(hud).to_be_hidden()
 
         click('#sculpt-undo');assert saved()==original
         click('#scale-larger');assert saved()!=original
