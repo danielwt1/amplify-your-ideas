@@ -936,3 +936,17 @@ summary:hover { color: var(--text); }
   .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #sculpt-live-pane.editing-region #viewer {height:clamp(240px,calc(58dvh - 54px),506px)}
   .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #sculpt-live-pane.editing-region:has(#region-mobile-axis:not([hidden])) #viewer {height:clamp(240px,calc(58dvh - 102px),458px)}
 }
+@media(max-width:760px), (pointer:coarse) and (max-width:1024px){
+  .region-mobile-selection {display:grid;grid-template-columns:minmax(0,1.6fr) 1fr 1fr;gap:4px}
+  .region-mobile-selection select {min-height:44px;min-width:0;font-size:12px}
+  .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #sculpt-live-pane.editing-region #viewer {height:clamp(240px,calc(58dvh - 102px),458px)}
+  .studio-shell .studio:has(.sculpt-work:not(.has-reveal)) #sculpt-live-pane.editing-region:has(#region-mobile-axis:not([hidden])) #viewer {height:clamp(240px,calc(58dvh - 150px),410px)}
+}
+/* Visible pivot is the same local point used by the actual affine operation. */
+.region-pivot {position:absolute;transform:translate(-50%,-50%);width:16px;height:16px;pointer-events:none;z-index:2}
+.region-pivot span {display:block;width:12px;height:12px;margin:2px;transform:rotate(45deg);border:2px solid #fff;background:#25342d;box-shadow:0 0 0 2px #17211b,0 0 9px #000a}
+.region-pivot::after {content:attr(data-label);position:absolute;top:18px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:600;color:#fff;background:#17211be8;border-radius:4px;padding:2px 5px;white-space:nowrap}
+@media(max-width:760px), (pointer:coarse) and (max-width:1024px){
+  .region-mobile-selection:has(#region-mobile-anchor:not([hidden])) {grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.1fr)}
+  #region-mobile-anchor[hidden] {display:none}
+}

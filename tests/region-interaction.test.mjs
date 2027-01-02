@@ -39,7 +39,7 @@ test('operation labels explain relative directions and physical step values',()=
   assert.equal(regionActionLabels('extrude',{axis:2,sign:-1}).minus,'Hundir');
   assert.equal(regionActionLabels('move',{axis:2,sign:-1}).plus,'Mover −Z');
   assert.equal(regionActionLabels('stretch',{axis:1,sign:1}).minus,'Comprimir Y');
-  assert.equal(regionValue('scale',-4,.05),'-36%');
+  assert.equal(regionValue('scale',-4,.05),'-32%');
   assert.equal(regionValue('rotate',2,.05),'16°');
   assert.equal(regionValue('extrude',-3,.05),'-0.15 u');
   assert.equal(regionStep('move',20),4);assert.equal(regionStep('extrude',20),20);

@@ -1,3 +1,4 @@
+import {regionValue} from './region-interaction.ts';
 import {mountSculptBaseShortcuts} from './sculpt-base-shortcuts.ts';
 import {SculptObjectState, alignObjectCenters, proportionalScalePlan, type ObjectFlag} from './sculpt-object-state.ts';
 import {mountObjectPanel} from './sculpt-object-panel.ts';
@@ -466,25 +467,39 @@ export function startWorkshop() {
     })));
   }
   let regionOperation:import('./sculpture.ts').RegionOperation='extrude',regionAxis:-1|0|1|2=-1;
-  function syncRegionSelection(count:number){
-    for(const id of ['region-pull','region-push','region-clear'])button(id).disabled=!count;
-    get('region-status').textContent=count?count+' caras · Toca +/− o arrastra sus controles.':'Toca una cara de la malla para seleccionarla.';
+  function syncRegionSelection(count:number,columns=0,error?:string){
+    for(const id of ['region-pull','region-push'])button(id).disabled=!columns;
+    for(const id of ['region-clear','region-mobile-clear'])button(id).disabled=!count;
+    get('region-status').textContent=error??(count?count+' triángulos · '+columns+' columnas de arcilla · Usa +/−.':'Toca una cara de la malla para seleccionarla.');
   }
   function regionSettings(){
-    const labels={move:['Mover +','Mover −','Desplaza la región en el eje elegido. Auto usa el eje local más cercano a la cara.'],stretch:['Estirar','Comprimir','Cambia la longitud alrededor del centro de la selección.'],scale:['Agrandar','Reducir','Cambia el tamaño en todos los ejes alrededor del centro.'],rotate:['Girar +','Girar −','Rota alrededor del eje local elegido.'],extrude:['Extraer','Hundir','Extrae hacia fuera o hunde hacia dentro de cada cara.']}[regionOperation];
+    const labels={move:['Mover +','Mover −','Desplaza la región en el eje elegido. Auto usa el eje local más cercano a la cara.'],stretch:['Estirar','Comprimir','Cambia la longitud en el eje elegido desde el anclaje.'],scale:['Agrandar','Reducir','Cambia el tamaño en todos los ejes desde el anclaje.'],rotate:['Girar +','Girar −','Rota alrededor del eje local elegido.'],extrude:['Extraer','Hundir','Extrae hacia fuera o hunde sin atravesar la última capa. Para abrir un hueco, usa Perforar.']}[regionOperation];
     button('region-pull').textContent='+ '+labels[0].replace(' +','');
     button('region-push').textContent='− '+labels[1].replace(' −','');
     get('region-operation-help').textContent=labels[2];
     get('region-axis-controls').hidden=get('region-mobile-axis').hidden=regionOperation==='extrude'||regionOperation==='scale';
     get('region-smooth-field').hidden=regionOperation==='extrude';
+    const useAnchor=['stretch','scale','rotate'].includes(regionOperation);
+    get('region-anchor-field').hidden=get('region-anchor-help').hidden=get('region-mobile-anchor').hidden=!useAnchor;
+    for(const id of ['region-anchor','region-mobile-anchor']){
+      for(const opt of select(id).options)if(opt.value==='min'||opt.value==='max')opt.disabled=regionOperation!=='stretch';
+    }
+    const anchor=select('region-anchor');
+    if(regionOperation!=='stretch'&&['min','max'].includes(anchor.value))anchor.value='center';
+    select('region-mobile-anchor').value=anchor.value;
+    get('region-anchor-help').textContent=anchor.value==='point'?'Toca una cara ya seleccionada para cambiar el anclaje.':anchor.value==='center'?'El centro es el origen fijo de la transformación.':'El borde elegido es el origen fijo de la transformación.';
     const depth=input('region-depth');depth.max=regionOperation==='extrude'?'20':'4';
     if(depth.valueAsNumber>Number(depth.max))depth.value=depth.max;
     const n=depth.valueAsNumber,pitch=selectedPieces()[0]?.grid?.pitch??.05;
-    get('region-step-value').textContent=regionOperation==='rotate'?n*8+'°':regionOperation==='stretch'||regionOperation==='scale'?n*12+'%':(n*pitch).toFixed(2)+' u';
-    viewer.setRegionOptions(Number(select('region-width').value),input('region-multiple').checked,regionOperation,regionAxis,input('region-smooth').checked,n);
+    get('region-step-value').textContent='+'+regionValue(regionOperation,n,pitch)+' / '+regionValue(regionOperation,-n,pitch);
+    select('region-mobile-width').value=select('region-width').value;
+    button('region-mobile-multiple').setAttribute('aria-pressed',String(input('region-multiple').checked));
+    viewer.setRegionOptions(Number(select('region-width').value),input('region-multiple').checked,regionOperation,regionAxis,input('region-smooth').checked,n,anchor.value as import('./sculpture.ts').RegionAnchor);
   }
   select('region-width').onchange=input('region-multiple').onchange=input('region-smooth').onchange=regionSettings;
   input('region-depth').oninput=regionSettings;
+  select('region-anchor').onchange=regionSettings;
+  select('region-mobile-anchor').onchange=()=>{select('region-anchor').value=select('region-mobile-anchor').value;regionSettings();};
   document.querySelectorAll<HTMLButtonElement>('[data-region-mode]').forEach(b=>b.onclick=()=>{
     regionOperation=b.dataset.regionMode as typeof regionOperation;
     document.querySelectorAll<HTMLButtonElement>('[data-region-mode]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.regionMode===b.dataset.regionMode)));regionSettings();
@@ -493,7 +508,9 @@ export function startWorkshop() {
     regionAxis=Number(b.dataset.regionAxis) as -1|0|1|2;
     document.querySelectorAll<HTMLButtonElement>('[data-region-axis]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.regionAxis===b.dataset.regionAxis)));regionSettings();
   });
-  button('region-clear').onclick=()=>viewer.clearRegion();
+  button('region-clear').onclick=button('region-mobile-clear').onclick=()=>viewer.clearRegion();
+  select('region-mobile-width').onchange=()=>{select('region-width').value=select('region-mobile-width').value;regionSettings();};
+  button('region-mobile-multiple').onclick=()=>{input('region-multiple').checked=!input('region-multiple').checked;regionSettings();};
   function editRegion(direction:number){
     const field=input('region-depth');
     if(!field.reportValidity()||!Number.isInteger(field.valueAsNumber))return;

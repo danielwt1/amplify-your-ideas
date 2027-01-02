@@ -1,3 +1,4 @@
+import {regionAffine} from './region-interaction.ts';
 import {primitiveDistance} from './primitive-field.ts';
 import {preservedClayData} from './preserved-clay.ts';
 import {squaredDistances} from './distance-field.ts';
@@ -744,13 +745,13 @@ export function selectRegionFaces(piece:Piece,point:XYZ,normal:XYZ,width:number,
   let best:XYZ|undefined,score=Infinity;
   const faceCenter=(p:XYZ)=>p.map((n,i)=>grid.origin[i]+(n+.5+(i===axis?sign*.5:0))*grid.pitch) as XYZ;
   // A smooth reference surface can deviate slightly from voxel face positions.
-  for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++)for(let c=-3;c<=3;c++){
+  for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)for(let c=-2;c<=2;c++){
     const p=[cell[0]+a,cell[1]+b,cell[2]+c] as XYZ;
     if(!exposed(p))continue;
     const d=faceCenter(p).reduce((sum,n,i)=>sum+(n-point[i])**2,0);
     if(d<score){score=d;best=p;}
   }
-  if(!best)return [];
+  if(!best||score>(grid.pitch*1.75)**2)return [];
   const anchor=best,half=(width-1)/2,faces:RegionFace[]=[];
   for(let u=-half;u<=half;u++)for(let v=-half;v<=half;v++){
     const p=[...anchor] as XYZ;p[ids[0]]+=u;p[ids[1]]+=v;
@@ -766,43 +767,83 @@ export function selectRegionFaces(piece:Piece,point:XYZ,normal:XYZ,width:number,
   return faces;
 }
 
-/** Push/pull actual material in selected face columns. Every added cell
- * connects to its source column; removal stops at the first empty cell.
- * Edits are transactional and unaffected columns keep their occupancy. */
-export function extrudeRegionFaces(piece:Piece,faces:readonly RegionFace[],steps:number):boolean {
-  if(!Number.isInteger(steps)||steps===0||Math.abs(steps)>20||!faces.length||faces.length>1024)
-    throw new Error('Selecciona una región y una profundidad de 1 a 20 celdas.');
-  let field=editableField(piece);
-  if(faces.some(f=>f.pitch!==field.grid.pitch||!f.center.every(Number.isFinite)||!([0,1,2].includes(f.axis))||!([-1,1].includes(f.sign))))
-    throw new Error('La región ya no corresponde a la malla.');
-  if(steps>0){
-    const margin=field.grid.pitch;
-    const low=[0,1,2].map(i=>Math.min(...faces.map(f=>f.center[i]+(i===f.axis?Math.min(0,f.sign*steps*f.pitch):0)))-margin) as XYZ;
-    const high=[0,1,2].map(i=>Math.max(...faces.map(f=>f.center[i]+(i===f.axis?Math.max(0,f.sign*steps*f.pitch):0)))+margin) as XYZ;
-    field=extendField(field,low,high);
-  }
-  const {grid,clay}=field, volume=clayVolume(clay,grid);
-  const result=clay.slice();let changed=false;
-  for(const face of faces){
+/** Plan exact, unique voxel changes and column travel. A recess cannot
+ * drill through the last cell of a wall; explicit drilling is a separate tool.
+ * All coordinates refer to the original grid, including outward expansion. */
+export function regionExtrusionPlan(piece:Piece,faces:readonly RegionFace[],steps:number){
+  if(!Number.isInteger(steps)||!steps||Math.abs(steps)>20||!faces.length||faces.length>1024)
+    throw Error('Selecciona una región y una profundidad de 1 a 20 celdas.');
+  const field=editableField(piece),{grid,clay}=field,volume=clayVolume(clay,grid);
+  if(faces.some(f=>f.pitch!==grid.pitch||!f.center.every(Number.isFinite)||![0,1,2].includes(f.axis)||![-1,1].includes(f.sign)))
+    throw Error('La región ya no corresponde a la malla.');
+  const protectedCells=new Set<string>();
+  const changes=new Map<string,XYZ>(),paths:{face:RegionFace;depth:number}[]=[];
+  const key=(p:XYZ)=>p.join(':');
+  const current=(p:XYZ)=>changes.has(key(p))?steps>0:occupied(volume,...p);
+  for(const face of [...new Map(faces.map(f=>[regionFaceKey(f),f])).values()].sort((a,b)=>regionFaceKey(a).localeCompare(regionFaceKey(b)))){
     const p=face.center.map((n,i)=>Math.round((n-grid.origin[i])/grid.pitch-.5)) as XYZ;
-    if(!occupied(volume,...p))continue;
+    if(!occupied(volume,...p)||!current(p))continue;
     const outside=[...p] as XYZ;outside[face.axis]+=face.sign;
     if(occupied(volume,...outside))continue;
+    let depth=0;
     for(let d=0;d<Math.abs(steps);d++){
       const q=[...p] as XYZ;q[face.axis]+=face.sign*(steps>0?d+1:-d);
-      if(q.some((n,i)=>n<0||n>=grid.dimensions[i]))break;
-      const index=voxelIndex(volume,...q);
-      if(Boolean(clay[index])===(steps>0))break;
-      result[index]=Number(steps>0);changed=true;
+      if(steps>0){
+        if(occupied(volume,...q))break;
+      }else{
+        const next=[...q] as XYZ;next[face.axis]-=face.sign;
+        // Preserve the back wall. Check the accumulated plan as well, so
+        // intersecting cuts cannot remove each other's last backing cell.
+        if(protectedCells.has(key(q))||!current(q)||!current(next))break;
+      }
+      changes.set(key(q),q);depth++;
     }
+    if(depth){paths.push({face,depth});if(steps<0){const backing=[...p] as XYZ;backing[face.axis]-=face.sign*depth;protectedCells.add(key(backing));}}
   }
-  if(!changed)return false;
-  if(!result.includes(1))throw new Error('La operación eliminaría toda la pieza.');
-  piece.grid=grid;piece.clay=result;
-  return true;
+  return {field,cells:[...changes.values()],paths,requested:Math.abs(steps),clipped:paths.length<new Set(faces.map(regionFaceKey)).size||paths.some(p=>p.depth<Math.abs(steps))};
+}
+
+/** Apply the same plan displayed by the viewer, transactionally. */
+export function extrudeRegionFaces(piece:Piece,faces:readonly RegionFace[],steps:number):boolean {
+  const plan=regionExtrusionPlan(piece,faces,steps);
+  if(!plan.cells.length)return false;
+  const original=plan.field.grid,pitch=original.pitch;
+  let field=plan.field;
+  if(steps>0){
+    const low=[0,1,2].map(i=>Math.min(...plan.cells.map(p=>original.origin[i]+p[i]*pitch))-pitch) as XYZ;
+    const high=[0,1,2].map(i=>Math.max(...plan.cells.map(p=>original.origin[i]+(p[i]+1)*pitch))+pitch) as XYZ;
+    field=extendField(field,low,high);
+  }
+  const {grid,clay}=field,volume=clayVolume(clay,grid),result=clay.slice();
+  const offset=original.origin.map((v,i)=>Math.round((v-grid.origin[i])/pitch));
+  for(const p of plan.cells){const q=p.map((v,i)=>v+offset[i]) as XYZ;result[voxelIndex(volume,...q)]=Number(steps>0);}
+  if(!result.includes(1)||steps<0&&countComponents(clayVolume(result,grid))>countComponents(volume))
+    throw Error('Hundir separaría material. Reduce el paso o usa una región más pequeña.');
+  piece.grid=grid;piece.clay=result;return true;
 }
 
 export type RegionOperation='extrude'|'move'|'stretch'|'scale'|'rotate';
+export type RegionAnchor='center'|'point'|'min'|'max';
+export function regionPivot(faces:readonly RegionFace[],anchor:RegionAnchor='center',axis:0|1|2=1,contact?:XYZ):XYZ{
+  const center=faces.reduce((p,f)=>p.map((n,i)=>n+f.center[i]/faces.length) as XYZ,[0,0,0] as XYZ);
+  if(!faces.length)return center;
+  if(anchor==='point'&&contact?.every(Number.isFinite)){
+    // Snap the requested point to the actual mapped surface, never an
+    // unrelated triangle or a point outside the selected material.
+    let best:XYZ|undefined,score=Infinity;
+    for(const face of faces){
+      const p=[...face.center] as XYZ;p[face.axis]+=face.sign*face.pitch/2;
+      const d=p.reduce((sum,v,i)=>sum+(v-contact[i])**2,0);
+      if(d<score){score=d;best=p;}
+    }
+    return best??center;
+  }
+  if(anchor==='min'||anchor==='max'){
+    const extent=faces.map(f=>f.center[axis]+(anchor==='min'?-1:1)*f.pitch/2);
+    center[axis]=anchor==='min'?Math.min(...extent):Math.max(...extent);
+  }
+  return center;
+}
 export function regionFacesFromTriangles(piece:Piece,triangles:{points:XYZ[];normal:XYZ}[]):RegionFace[]{
   const field=editableField(piece),faces=new Map<string,RegionFace>();
   const seen=new Set<string>();
@@ -817,23 +858,14 @@ export function regionFacesFromTriangles(piece:Piece,triangles:{points:XYZ[];nor
 
 /** Local inverse deformation. One bounded calculation per finished gesture;
  * the weights are fixed to the chosen surface columns, not a global brush. */
-export function transformRegionFaces(piece:Piece,faces:readonly RegionFace[],kind:Exclude<RegionOperation,'extrude'>,axis:0|1|2,amount:number,smooth:boolean):boolean{
+export function transformRegionFaces(piece:Piece,faces:readonly RegionFace[],kind:Exclude<RegionOperation,'extrude'>,axis:0|1|2,amount:number,smooth:boolean,anchor:RegionAnchor='center',contact?:XYZ):boolean{
   if(!faces.length||faces.length>1024||!Number.isFinite(amount)||!amount||![0,1,2].includes(axis))return false;
   if(!['move','stretch','scale','rotate'].includes(kind))return false;
   let field=editableField(piece);
   const pitch=field.grid.pitch;
   if(faces.some(f=>f.pitch!==pitch||!f.center.every(Number.isFinite)))return false;
-  const pivot=faces.reduce((p,f)=>p.map((n,i)=>n+f.center[i]/faces.length) as XYZ,[0,0,0] as XYZ);
-  const other=[(axis+1)%3,(axis+2)%3];
-  const delta=clamp(amount,-4,4)*pitch, factor=1+clamp(amount*.12,-.36,.48), angle=clamp(amount*8,-32,32)*Math.PI/180;
-  function affine(p:XYZ,reverse=false):XYZ{
-    const q=p.map((n,i)=>n-pivot[i]) as XYZ;
-    if(kind==='move')q[axis]+=reverse?-delta:delta;
-    else if(kind==='rotate'){
-      const [a,b]=other,c=Math.cos(angle),s=Math.sin(reverse?-angle:angle),u=q[a],v=q[b];q[a]=u*c-v*s;q[b]=u*s+v*c;
-    }else for(let i=0;i<3;i++)if(kind==='scale'||i===axis)q[i]*=reverse?1/factor:factor;
-    return q.map((n,i)=>n+pivot[i]) as XYZ;
-  }
+  const pivot=regionPivot(faces,anchor,axis,contact);
+  const affine=regionAffine(kind,axis,amount,pitch,pivot);
   const reach=smooth?6:4;
   const lo=pivot.map((_,i)=>Math.min(...faces.map(f=>f.center[i]))-reach*pitch) as XYZ;
   const hi=pivot.map((_,i)=>Math.max(...faces.map(f=>f.center[i]))+reach*pitch) as XYZ;
