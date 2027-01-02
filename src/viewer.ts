@@ -14,7 +14,7 @@ import {tessellateCurved} from './curved-tessellation.ts';
 import {preservedClayData} from './preserved-clay.ts';
 import { deformClayByHand, prepareHandSource,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
-import { cutPlane, type CutAxis } from './sculpt-operations.ts';
+import { cutPlane, sectionFractions, type CutAxis } from './sculpt-operations.ts';
 import { BrushTrail, brushCursorMatrix, strokePressure } from './brush-trail.ts';
 import {BrushInputBuffer} from './brush-input.ts';
 import {clayContact} from './clay-contact.ts';
@@ -41,7 +41,7 @@ export type WorkshopView = {
   handSensitivity?:number;
   handTwoFinger?:boolean;
   selectedIds?: string[];
-  cutPreview?: { axis: CutAxis; fraction: number };
+  cutPreview?: { axis: CutAxis; fraction: number; sections?:number };
   placement?: (point: XYZ) => void;
   placementPreview?: {shape: Shape; dimensions: XYZ};
   onError?: (message: string) => void;
@@ -199,7 +199,21 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
 
   const ray = new THREE.Raycaster();
   const coords = new THREE.Vector2();
-  const render = () => renderer.render(scene, camera);
+  let wireframe=false;
+  // Borrow the current render geometry; no mesh extraction, export or history.
+  // Ray picking targets only the parent mesh, not this visual overlay.
+  const render = () => {
+    for(const mesh of meshes.values()){
+      let overlay=mesh.children.find(c=>c.userData.topologyOverlay) as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>|undefined;
+      const visible=wireframe&&!view.combined&&mesh.userData.pieceId===view.selected;
+      if(visible&&!overlay){
+        overlay=new THREE.Mesh(mesh.geometry,new THREE.MeshBasicMaterial({color:'#9af4da',wireframe:true,transparent:true,opacity:.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+        overlay.userData.topologyOverlay=true;overlay.renderOrder=2;mesh.add(overlay);
+      }
+      if(overlay){overlay.geometry=mesh.geometry;overlay.visible=visible;}
+    }
+    renderer.render(scene, camera);
+  };
   const meshes = new Map<string, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>();
   let view: WorkshopView = { entries: [], selected: null, tool: 'orbit', radius: .3, combined: false };
   const groupProxy = new THREE.Object3D();
@@ -1208,7 +1222,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       const mesh = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
       mesh.traverse(object => {
         const drawable = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-        if(drawable.geometry&&!retained.has(drawable.geometry))drawable.geometry.dispose();
+        if(drawable.geometry&&!drawable.userData.topologyOverlay&&!retained.has(drawable.geometry))drawable.geometry.dispose();
         drawable.material?.dispose();
       });
     }
@@ -1258,30 +1272,31 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     mesh.geometry.computeBoundingBox();
     const bounds = mesh.geometry.boundingBox;
     if (!bounds || bounds.isEmpty()) return;
-    const pos = bounds.getCenter(new THREE.Vector3());
-    let normal:THREE.Vector3;
-    try {
-      const plane=cutPlane(piece,cut.axis,cut.fraction);
-      normal=new THREE.Vector3(...plane.normal);
-      pos.addScaledVector(normal,plane.distance-pos.dot(normal));
-    } catch { return; }
-    const extent = Math.max(.1,bounds.getSize(new THREE.Vector3()).length()) * 1.24;
-    const group = new THREE.Group();
-    group.matrixAutoUpdate = false;
-    const local = new THREE.Matrix4().compose(pos,
-      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal),
-      new THREE.Vector3(extent, extent, extent));
-    group.matrix.multiplyMatrices(mesh.matrixWorld, local);
-    const plane = new THREE.PlaneGeometry(1, 1);
-    const fill = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({
-      color: '#72b9c8', transparent: true, opacity: .19, side: THREE.DoubleSide, depthWrite: false, depthTest: false,
-    }));
-    fill.renderOrder = 10;
-    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(plane), new THREE.LineBasicMaterial({ color: '#a5d6fc', depthTest: false }));
-    edge.renderOrder = 11;
-    group.add(fill, edge);
-    scene.add(group);
-    previewPlane = group;
+    const root = new THREE.Group();
+    const fractions=(cut.sections??2)>2?sectionFractions(cut.sections!):[cut.fraction];
+    for(const fraction of fractions){
+      const pos = bounds.getCenter(new THREE.Vector3());
+      let normal:THREE.Vector3;
+      try {
+        const plane=cutPlane(piece,cut.axis,fraction);
+        normal=new THREE.Vector3(...plane.normal);
+        pos.addScaledVector(normal,plane.distance-pos.dot(normal));
+      } catch { continue; }
+      const extent = Math.max(.1,bounds.getSize(new THREE.Vector3()).length()) * 1.24;
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false;
+      const local = new THREE.Matrix4().compose(pos,
+        new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),normal),
+        new THREE.Vector3(extent,extent,extent));
+      group.matrix.multiplyMatrices(mesh.matrixWorld,local);
+      const plane = new THREE.PlaneGeometry(1,1);
+      const fill = new THREE.Mesh(plane,new THREE.MeshBasicMaterial({color:'#72b9c8',transparent:true,opacity:.12,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));
+      fill.renderOrder=10;
+      const edge=new THREE.LineSegments(new THREE.EdgesGeometry(plane),new THREE.LineBasicMaterial({color:'#a5d6fc',depthTest:false}));
+      edge.renderOrder=11;group.add(fill,edge);root.add(group);
+    }
+    scene.add(root);
+    previewPlane=root;
   }
 
   function showSymmetryPlane() {
@@ -1465,5 +1480,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, setBrushOptions, setFinish, frame, present, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, previewObject, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging || directMove), focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setBrushOptions, setFinish, setWireframe:(value:boolean)=>{wireframe=value;render();}, frame, present, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, previewObject, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging || directMove), focus: () => canvas.focus({preventScroll: true}) };
 }

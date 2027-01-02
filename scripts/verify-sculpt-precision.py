@@ -53,7 +53,6 @@ def run(page, mobile):
     assert .65 < projected / before < 1.45, (projected, before)
 
     qa.click(page, "#sculpt-projection")
-    qa.click(page, "#sculpt-assembly-toggle")
     qa.click(page, "#sculpt-snap")
     expect(page.locator("#sculpt-snap")).to_have_attribute("aria-pressed", "true")
     qa.click(page, '[data-tool="translate"]')
@@ -93,7 +92,6 @@ def run(page, mobile):
     assert pose["scale"][0] == 1.4 and pose["scale"][2] == .65
     transformed = saved(page)
 
-    qa.click(page, "#sculpt-precision summary")
     qa.click(page, "#sculpt-add")
     qa.reveal(page, "#clay-symmetry").select_option("none")
     qa.click(page, "#front-view")

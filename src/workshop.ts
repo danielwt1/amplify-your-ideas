@@ -15,7 +15,7 @@ import { mountViewer, type Tool } from './viewer.ts';
 import { surfaceProvenance } from './provenance.ts';
 import { assemble } from './assembly.ts';
 import { artisticFusion } from './artistic-fusion.ts';
-import { booleanPieces, booleanResult, clonePieces, prepareComponentCopies, splitPiece, selectionSurface, type CutAxis } from './sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, prepareComponentCopies, splitPiece, partitionPiece, selectionSurface, type CutAxis } from './sculpt-operations.ts';
 import { countComponents } from './geometry.ts';
 import { claySurface } from './clay-surface.ts';
 import { checkSurface, roundSurface, stlOf, type Surface } from './mesh.ts';
@@ -239,7 +239,7 @@ export function startWorkshop() {
     isolate:()=>{if(!guardComponents())return;isolated=!isolated;refresh();viewer.frame();}
   });
   mountSculptBaseShortcuts(get('sculpt-primitives'));
-  const mobileDock=mountMobileSculptDock(get('sculpt-live-pane'),get('sculpt-mobile-dock'));
+  const mobileDock=mountMobileSculptDock(get('sculpt-live-pane'));
   const quickTools = mountQuickTools(host, button('quick-tools-trigger'), get('quick-tools'), {
     active: () => (individual() || editingFusion) && !cutActive && !booleanActive && !pendingBase,
     selectAt: (x, y) => {
@@ -280,11 +280,8 @@ export function startWorkshop() {
     syncViewerTools();
   }
 
-  const mountToggle=button('sculpt-assembly-toggle');
-  let showMounting=false;
-  let lastMountTool:Tool|undefined;
   const finishSelect=select('sculpt-finish');
-  const projectionButton=button('sculpt-projection'),snapButton=button('sculpt-snap');
+  const projectionButton=button('sculpt-projection'),snapButton=button('sculpt-snap'),wireframeButton=button('sculpt-wireframe');
   type ViewPreferences = {orthographic: boolean; snap: boolean; finish: 'authors'|'clay'|'plaster'|'ceramic'};
   let viewPreferences: ViewPreferences = {orthographic:false,snap:false,finish:'authors'};
   let viewPreferencesKey = '';
@@ -317,8 +314,8 @@ export function startWorkshop() {
   }
   finishSelect.onchange=()=>{viewPreferences.finish=finishSelect.value as ViewPreferences['finish'];saveViewPreferences();};
   projectionButton.onclick=()=>{viewPreferences.orthographic=!viewPreferences.orthographic;saveViewPreferences();};
+  wireframeButton.onclick=()=>{const enabled=wireframeButton.getAttribute('aria-pressed')!=='true';wireframeButton.setAttribute('aria-pressed',String(enabled));viewer.setWireframe(enabled);};
   snapButton.onclick=()=>{viewPreferences.snap=!viewPreferences.snap;saveViewPreferences();};
-  mountToggle.onclick=()=>{showMounting=!showMounting;syncViewerTools();};
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
     quickTools.update();
@@ -334,13 +331,8 @@ export function startWorkshop() {
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
     const hasBrush = canSculpt && isBrush(currentTool);
     const activeBrush = hasBrush && !navigating;
-    if(tool!==lastMountTool){showMounting=['translate','rotate','scale','select'].includes(tool);lastMountTool=tool;}
-    const mounting=individual()&&showMounting;
     get('sculpt-finish-field').hidden=!individual();
-    get('sculpt-toolbar').dataset.mounting=String(mounting);
-    mountToggle.hidden=!individual();
-    mountToggle.setAttribute('aria-expanded',String(mounting));
-    mountToggle.textContent=mounting?'Ocultar montaje':'Montaje';
+    get('sculpt-toolbar').dataset.mounting=String(individual());
 
     navigation.setAttribute('aria-pressed', String(navigating));
     for (const item of brushButtons) {
@@ -354,7 +346,11 @@ export function startWorkshop() {
     redoButton.disabled = !(editingFusion || editable) || !history.canRedo;
     finishFusion.hidden = !editingFusion;
     const hands=hasBrush&&currentTool==='hands';
-    get('sculpt-hand-mode-field').hidden=!hands;
+    get('sculpt-hand-mode-field').hidden=true;
+    for(const action of document.querySelectorAll<HTMLButtonElement>('[data-hand-mode]')){
+      action.disabled=!canSculpt;
+      action.setAttribute('aria-pressed',String(hands&&!navigating&&action.dataset.handMode===select('sculpt-hand-mode').value));
+    }
     get('hand-multi-hint').hidden=!hands;
     get('hand-two-finger-field').hidden=!hands;
     const twoFingerClay=hands&&input('hand-two-finger').checked;
@@ -377,7 +373,7 @@ export function startWorkshop() {
       smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', drill: 'Perforando de lado a lado', place: 'Colocando figura' };
     get('interaction-mode').textContent = cutActive ? 'Vista previa del corte' : booleanActive ? 'Vista previa de la operación' :
       navigating || (!canSculpt && currentTool !== 'place' && currentTool !== 'select') ? labels.orbit : labels[currentTool];
-    mobileDock.update(editable&&!cutActive&&!booleanActive&&!pendingBase,get('interaction-mode').textContent??'');
+    mobileDock.update(editable||editingFusion,get('interaction-mode').textContent??'');
   }
 
   function showToolbarOnMobile() {
@@ -780,7 +776,7 @@ export function startWorkshop() {
       }
       syncSelectionControls();
     } else viewer.update({entries, selected: id, selectedIds: selections[participant], combined: false, tool: cutActive ? 'orbit' : tool,
-      radius: radius.valueAsNumber, ...brushOptions(), cutPreview: cutActive ? {axis: cutAxis(), fraction: input('cut-position').valueAsNumber} : undefined,
+      radius: radius.valueAsNumber, ...brushOptions(), cutPreview: cutActive ? {axis: cutAxis(), fraction: input('cut-position').valueAsNumber, sections: cutSections()} : undefined,
       placementPreview: pendingBase, placement: pendingBase ? point => placePending(point) : undefined});
   }
 
@@ -846,7 +842,7 @@ export function startWorkshop() {
       project.push(piece);
       setSelected([piece.id], piece.id);
       isolated = false;
-      tool = 'hands';get<HTMLDetailsElement>('sculpt-precision').open=false;
+      tool = 'hands';
       useNavigation(false);
       if (!register()) return;
       refresh();
@@ -951,11 +947,14 @@ export function startWorkshop() {
       if (selection[participant]) setSelected([selection[participant]!], selection[participant], true);
     }
     useNavigation(false);
-    get<HTMLDetailsElement>('sculpt-precision').open=brush!=='hands';
     status.textContent = brush==='hands'?'Agarra el material y arrastra. Usa dos dedos para navegar o activa el moldeado de dos dedos.':'Arrastra el pincel sobre la superficie seleccionada.';
     refresh();
   }
   for (const item of brushButtons) item.button.onclick = () => selectBrush(item.brush);
+  for(const action of document.querySelectorAll<HTMLButtonElement>('[data-hand-mode]'))action.onclick=()=>{
+    select('sculpt-hand-mode').value=action.dataset.handMode!;
+    selectBrush('hands');
+  };
   function updateBrushSettings(){
     // Settings affect the next gesture only: no remesh, history or fusion rebuild.
     syncViewerTools();
@@ -1056,6 +1055,7 @@ export function startWorkshop() {
   };
 
   const cutAxis = () => select('cut-axis').value as CutAxis;
+  const cutSections = () => Number(select('cut-sections').value);
   const cutKeep = () => select('cut-keep').value as 'both' | 'negative' | 'positive';
   button('cut-preview').onclick = () => {
     if (!selectedPiece() || selectedPieces().length !== 1) return;
@@ -1064,14 +1064,14 @@ export function startWorkshop() {
     refresh();
     status.textContent = cutActive ? 'Ajusta el plano de corte y elige qué fragmentos conservar.' : 'Corte cancelado.';
   };
-  for (const field of [select('cut-axis'), input('cut-position'), select('cut-keep')]) {
-    field.oninput = () => { if (cutActive) refresh(); };
+  for (const field of [select('cut-axis'), input('cut-position'), select('cut-keep'), select('cut-sections')]) {
+    field.oninput = () => { const multiple=cutSections()>2; input('cut-position').disabled=select('cut-keep').disabled=multiple; if (cutActive) refresh(); };
   }
   button('cut-confirm').onclick = () => {
     const piece = selectedPiece();
     if (!piece || !cutActive) return;
     try {
-      const fragments = splitPiece(piece, cutAxis(), input('cut-position').valueAsNumber, cutKeep());
+      const fragments = cutSections()>2 ? partitionPiece(piece,cutAxis(),cutSections()) : splitPiece(piece, cutAxis(), input('cut-position').valueAsNumber, cutKeep());
       replacePieces([piece], fragments, 'Corte realizado. Selecciona y moldea cada fragmento de forma independiente.');
     } catch (error) { status.textContent = errorText(error, 'No se pudo cortar la pieza.'); }
   };

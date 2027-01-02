@@ -139,15 +139,29 @@ function location(volume: Volume, id: number): XYZ {
  */
 export function splitPiece(piece: Piece, axis: CutAxis, fraction: number, keep: CutKeep): Piece[] {
   if (keep !== 'both' && keep !== 'negative' && keep !== 'positive') throw new Error('Tipo de corte inválido.');
-  const { grid, volume } = sourceOf(piece);
-  const plane=planeFor(grid,volume,axis,fraction), dimension=axes[axis];
-  if(plane.distance<=plane.min || plane.distance>plane.max)throw new Error('El plano no divide la pieza. Colócalo dentro del material.');
-  const boundary=dimension===undefined?0:cutBoundary(grid,volume,axis,fraction);
-  const originProjection=grid.origin.reduce((acc,n,i)=>acc+n*plane.normal[i],0);
-  const sideOf=(point:XYZ):'negative'|'positive'=>(dimension!==undefined
-    ? point[dimension]<boundary
-    : originProjection+grid.pitch*((point[0]+.5)*plane.normal[0]+(point[1]+.5)*plane.normal[1]+(point[2]+.5)*plane.normal[2])<plane.distance-1e-10)
-      ?'negative':'positive';
+  return partition(piece, axis, [fraction], keep);
+}
+
+/** Parallel slices in the original local space. All material is classified
+ * once, so repeated cuts cannot drift as fragment bounds change. */
+export function partitionPiece(piece: Piece, axis: CutAxis, sections: number): Piece[] {
+  return partition(piece,axis,sectionFractions(sections),'both');
+}
+export function sectionFractions(sections: number): number[] {
+  if (!Number.isInteger(sections)||sections<2||sections>8) throw new Error('Elige entre 2 y 8 secciones.');
+  return Array.from({length:sections-1},(_,i)=>(i+1)/sections);
+}
+function partition(piece:Piece,axis:CutAxis,fractions:number[],keep:CutKeep):Piece[] {
+  const {grid,volume}=sourceOf(piece);
+  const planes=fractions.map(f=>planeFor(grid,volume,axis,f));
+  if(planes.some((plane,i)=>plane.distance<=plane.min||plane.distance>plane.max||(i>0&&plane.distance<=planes[i-1].distance)))
+    throw new Error('El plano no divide la pieza. Reduce las secciones o colócalo dentro del material.');
+  const normal=planes[0].normal;
+  const originProjection=grid.origin.reduce((acc,n,i)=>acc+n*normal[i],0);
+  const sideOf=(point:XYZ):number=>{
+    const projected=originProjection+grid.pitch*((point[0]+.5)*normal[0]+(point[1]+.5)*normal[1]+(point[2]+.5)*normal[2]);
+    return planes.reduce((n,plane)=>n+Number(projected>=plane.distance-1e-10),0);
+  };
   const visited = new Uint8Array(volume.cells.length);
   const queue = new Uint32Array(volume.cells.length);
   const fragments: Piece[] = [];
@@ -157,7 +171,7 @@ export function splitPiece(piece: Piece, axis: CutAxis, fraction: number, keep: 
     if (!volume.cells[seed] || visited[seed]) continue;
     const first = location(volume, seed);
     const side = sideOf(first);
-    if (keep !== 'both' && side !== keep) continue;
+    if (keep !== 'both' && side !== (keep==='negative'?0:1)) continue;
     if (fragments.length >= pieceLimit) throw new Error('El corte genera demasiados fragmentos. Ajusta el plano.');
     const min = [...first] as XYZ, max = [...first] as XYZ;
     let size = 1;
@@ -194,7 +208,7 @@ export function splitPiece(piece: Piece, axis: CutAxis, fraction: number, keep: 
       clay[voxelIndex(cropped, x - min[0], y - min[1], z - min[2])] = 1;
     }
     const position = new Vector3(...center).applyMatrix4(pose).toArray();
-    const suffix = side === 'negative' ? 'A' : 'B';
+    const suffix = fractions.length===1?(side===0?'A':'B'):String(side+1);
     const name = (piece.name ? piece.name + ' · ' : 'Fragmento ') + suffix + ' ' + (fragments.length + 1);
     const {baseSize: _baseSize,surfaceReference: _surfaceReference,...fragmentSource}=piece;
     fragments.push({

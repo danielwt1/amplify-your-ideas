@@ -5,7 +5,7 @@ import { assemble } from '../src/assembly.ts';
 import { claySurface } from '../src/clay-surface.ts';
 import { checkSurface, stlOf } from '../src/mesh.ts';
 import { clayFrom, clayVolume, decodePieces, encodePieces, newPiece, standardGrid } from '../src/sculpture.ts';
-import { booleanPieces, booleanResult, clonePieces, cutPlane, cutPosition, selectionSurface, splitPiece } from '../src/sculpt-operations.ts';
+import { booleanPieces, booleanResult, clonePieces, cutPlane, cutPosition, selectionSurface, splitPiece, partitionPiece, sectionFractions } from '../src/sculpt-operations.ts';
 
 const count = (cells) => cells.reduce((sum, cell) => sum + cell, 0);
 
@@ -208,4 +208,28 @@ test('sphere halves remain independent, and a completed boolean union can be cut
     assert.ok(checkSurface(surface));
     assert.deepEqual(stlOf(surface,65),stlOf(selectionSurface([parts[i]]),65));
   }
+});
+
+test('parallel sections share the original local bounds and conserve every transformed voxel',()=>{
+  const original=newPiece('cylinder',0);
+  original.clay=clayFrom(original.shape);
+  original.position=[2,.9,-3];original.rotation=[.2,.9,-.4];original.scale=[1.8,.7,1.3];
+  const before=centers(original);
+  const parts=partitionPiece(original,'y',4);
+  assert.equal(parts.length,4);
+  assert.equal(new Set(parts.map(p=>p.id)).size,4);
+  assert.deepEqual(parts.flatMap(centers).sort(),before);
+  assert.deepEqual(centers(original),before);
+  assert.deepEqual(sectionFractions(4),[.25,.5,.75]);
+  for(const part of parts)assert.equal(checkSurface(claySurface(clayVolume(part.clay,part.grid))),true);
+  assert.throws(()=>partitionPiece(original,'y',9),/entre 2 y 8/);
+  assert.throws(()=>partitionPiece(original,'y',2.5),/entre 2 y 8/);
+});
+test('diagonal sections preserve all material and do not mutate their source',()=>{
+  const original=newPiece('sphere',0);original.clay=clayFrom(original.shape);
+  const before=centers(original);
+  const parts=partitionPiece(original,'xy',3);
+  assert.equal(parts.length,3);
+  assert.deepEqual(parts.flatMap(centers).sort(),before);
+  assert.deepEqual(centers(original),before);
 });

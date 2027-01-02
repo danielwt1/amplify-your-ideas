@@ -12,22 +12,18 @@ with sync_playwright() as w:
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(URL+'#taller/escultura')
         canvas=page.locator('#viewer canvas');canvas.wait_for()
-        dock=page.locator('#sculpt-mobile-dock');dock.wait_for()
-        def drawer(name):
-            tab=dock.locator('[data-mobile-panel="'+name+'"]')
-            if tab.get_attribute('aria-expanded')!='true':tab.tap()
-        def tap(selector,name):
-            drawer(name);page.locator(selector).tap()
+        rail=page.locator('#sculpt-tool-rail');rail.wait_for()
+        def tap(selector):
+            page.locator(selector).tap()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.wait_for_function("document.querySelector('#sculpt-live-pane').style.getPropertyValue('--sculpt-viewport-height') !== ''")
         if height>=800:
-            assert canvas.bounding_box()['y']+canvas.bounding_box()['height'] <= dock.bounding_box()['y']+2
-
-        for ctrl in dock.locator('button:visible').all():
-            box=ctrl.bounding_box();assert box['width']>=44 and box['height']>=44
-        tap('[data-shape=cube]','add');tap('#front-view','view')
-        drawer('objects')
-        dock.get_by_role('button',name='Mover',exact=True).tap()
+            assert canvas.bounding_box()['y']+canvas.bounding_box()['height'] <= rail.bounding_box()['y']+2
+        for selector in ('#sculpt-carve','#sculpt-pull','#sculpt-undo','#cut-preview','#sculpt-wireframe','[data-tool=translate]'):
+            assert rail.locator(selector).is_visible(),selector
+        for ctrl in rail.locator('button:visible').all():
+            box=ctrl.bounding_box();assert box['height']>=44,ctrl.text_content()
+        tap('[data-shape=cube]');tap('#front-view');tap('[data-tool=translate]')
         assert page.locator('[data-tool=translate]').get_attribute('aria-pressed')=='true'
         saved=lambda:json.loads(page.evaluate("localStorage.getItem('shadowverse-sculptor-A-v1')"))
         original=saved()
@@ -45,9 +41,8 @@ with sync_playwright() as w:
             event('touchEnd',[]);page.wait_for_timeout(100)
             if saved()!=original:break
         assert saved()!=original,'direct translation did not change persisted pose'
-        dock.locator('[data-mobile-command="#sculpt-undo"]').tap()
+        tap("#sculpt-undo")
         assert saved()==original,'undo must restore the full pre-gesture project'
-        drawer('objects')
         obj=page.locator('#sculpt-object-panel .object-row').first
         obj.locator('[data-object-flag=locked]').tap()
         assert obj.locator('.object-select').is_disabled()
@@ -61,22 +56,18 @@ with sync_playwright() as w:
         obj.locator('.object-select').tap()
         assert saved()==original,'selecting must not change geometry'
 
-        drawer('clay')
-        dock.get_by_role('button',name='Tallar',exact=True).tap()
-        page.locator('#mobile-brush-toggle').tap()
-        slider=page.locator('[data-brush-source=clay-strength]')
-        slider.fill('0.55')
-        assert page.locator('#clay-strength').input_value()=='0.55'
+        tap('#sculpt-carve')
+        page.locator('#clay-settings').evaluate('(node)=>node.open=true')
+        page.locator('#clay-strength').fill('0.55')
         assert saved()==original,'brush settings must not edit geometry'
-        page.locator('#mobile-brush-toggle').tap()
-        assert page.locator('#sculpt-toolbar').is_hidden()
-        drawer('clay')
-        assert page.locator('#clay-radius').is_visible()
-        dock.locator('#mobile-full-tools').tap()
-        assert dock.is_hidden()
-        assert page.locator('#sculpt-toolbar').is_visible()
-        page.locator('#mobile-compact-tools').tap()
-        assert dock.is_visible()
+        tap('#sculpt-wireframe')
+        assert saved()==original,'wireframe is view-only'
+        tap('#mobile-full-tools')
+        assert rail.is_visible()
+        tap('#mobile-compact-tools')
+        assert rail.is_visible()
+        for selector in ('#sculpt-carve','#sculpt-pull','#sculpt-undo','#cut-preview','#sculpt-wireframe','[data-tool=translate]'):
+            assert rail.locator(selector).is_visible(),selector
         assert not errors,errors
         print('OK',width,height,flush=True)
         page.close()
