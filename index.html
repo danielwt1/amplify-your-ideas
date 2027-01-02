@@ -453,7 +453,7 @@
                 <button data-tool="translate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg>Mover</button>
                 <button data-tool="rotate" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 7a9 9 0 1 0 1 8M20 2v6h-6"/></svg>Girar</button>
                 <button data-tool="scale" aria-pressed="false"><svg class="tool-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5m-11 5H4v-5m3 2L17 7"/></svg>Escalar</button>
-                <button id="sculpt-snap" type="button" aria-pressed="false" title="Ajustar el gizmo de montaje a 0,25 unidades y 15°">Ajuste a pasos</button>
+                <button type="button" id="scale-smaller" title="Reducir proporcionalmente la selección" disabled>− Tamaño</button><button type="button" id="scale-larger" title="Aumentar proporcionalmente la selección" disabled>+ Tamaño</button><button id="sculpt-snap" type="button" aria-pressed="false" title="Ajustar el gizmo de montaje a 0,25 unidades y 15°">Ajuste a pasos</button>
               </div>
                 <div class="tool-group sculpt-selection-actions" role="group" aria-label="Copias y grupos">
                   <button id="copy-piece" title="Copiar (Ctrl/Cmd+C)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 5V4H4v12h1"/></svg>Copiar</button>
@@ -461,8 +461,32 @@
                   <button id="group-pieces" title="Agrupar sin fusionar (Ctrl/Cmd+G)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="1" stroke-dasharray="2 3"/><rect x="5" y="5" width="8" height="8"/><rect x="11" y="11" width="8" height="8"/></svg>Agrupar</button>
                   <button id="ungroup-pieces" title="Desagrupar (Ctrl/Cmd+Mayús+G)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="8" height="8"/><rect x="14" y="14" width="8" height="8"/><path d="m11 13-5 5m0-4v4h4m3-7 5-5m-4 0h4v4"/></svg>Desagrupar</button>
                 </div>
+            <details id="boolean-controls" class="sculpt-options" open>
+              <summary><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="10" r="6"/><circle cx="15" cy="14" r="6"/><path d="M6 12h6m-3-3v6"/></svg>Integrar piezas</summary>
+              <div class="sculpt-form">
+                <div class="tool-group boolean-direct" role="group" aria-label="Operaciones de integración"><button type="button" data-boolean-action="union" disabled>Unir volumen</button><button type="button" data-boolean-action="difference" disabled>Restar volumen</button><button type="button" data-boolean-action="intersection" disabled>Intersección</button></div>
+                <label class="field">Operación <select id="boolean-mode"><option value="union">Unir volumen</option><option value="difference">Restar volumen</option><option value="intersection">Intersección</option></select></label>
+                <p class="tool-hint">Selecciona dos o más piezas. En Restar, la pieza activa es el cuerpo que conservarás.</p>
+                <label class="field"><input id="keep-cutters" type="checkbox" disabled> Conservar piezas de corte (Restar)</label>
+                <div class="sculpt-action-grid" role="group" aria-label="Vista previa y montaje">
+                  <button id="boolean-preview" aria-pressed="false" disabled>Previsualizar montaje</button>
+                  <button id="boolean-confirm" class="confirm-action" disabled>Confirmar montaje</button>
+                  <button id="boolean-cancel" disabled>Cancelar</button>
+                </div>
+              </div>
+            </details>
             </div>
             <div class="tool-group sculpt-brushes" role="group" aria-label="Herramientas de arcilla">
+              <div class="region-tools" role="group" aria-label="Edición de regiones de malla">
+                <button type="button" data-tool="region" aria-pressed="false" title="Seleccionar celdas de superficie" disabled>Editar regiones</button>
+                <div id="region-controls" hidden>
+                  <label class="field">Área <select id="region-width"><option value="1">1 × 1</option><option value="3" selected>3 × 3</option><option value="5">5 × 5</option><option value="7">7 × 7</option><option value="9">9 × 9</option></select></label>
+                  <label class="field"><input id="region-multiple" type="checkbox"> Varias regiones</label>
+                  <label class="field">Profundidad <input id="region-depth" type="number" min="1" max="20" step="1" value="3" aria-label="Profundidad en celdas"></label>
+                  <div class="tool-group"><button type="button" id="region-pull" disabled>Extraer ↑</button><button type="button" id="region-push" disabled>Hundir ↓</button><button id="region-clear" type="button" disabled>Deseleccionar región</button></div>
+                  <p id="region-status" class="tool-hint" role="status">Toca una región. Arrastra arriba para extraer o abajo para hundir.</p>
+                </div>
+              </div>
               <button id="sculpt-hands" data-clay-tool="hands" aria-pressed="false" title="Manos (M)" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-5a2 2 0 0 1 4 0v9c0 5-3 7-7 7-3 0-4-1-6-4l-4-6a2 2 0 0 1 3-2l2 3Z"/></svg>Manos</button>
               <div class="sculpt-hand-shortcuts" role="group" aria-label="Gestos de modelado"><button type="button" data-hand-mode="grab" aria-pressed="false">Agarrar</button><button type="button" data-hand-mode="press" aria-pressed="false">Aplastar</button><button type="button" data-hand-mode="stretch" aria-pressed="false">Estirar con manos</button><button type="button" data-hand-mode="bend" aria-pressed="false">Doblar</button><button type="button" data-hand-mode="squeeze" aria-pressed="false">Comprimir</button><button type="button" data-hand-mode="twist" aria-pressed="false">Retorcer</button></div>
               <label id="sculpt-hand-mode-field" class="field" hidden>Gesto <select id="sculpt-hand-mode"><option value="grab">Agarrar</option><option value="press">Aplastar</option><option value="stretch">Estirar</option><option value="bend">Doblar</option><option value="squeeze">Comprimir</option><option value="twist">Retorcer</option></select></label>
@@ -490,7 +514,7 @@
               <button id="zoom-out" class="icon-control" aria-label="Alejar" title="Alejar">−</button>
               <button id="frame">Centrar</button>
               <button id="center-selection" title="Centrar solo las piezas seleccionadas" disabled>Centrar selección</button>
-              <button id="sculpt-wireframe" type="button" aria-pressed="false" title="Mostrar la topología de la superficie seleccionada">Malla</button>
+              
               <button id="sculpt-projection" type="button" aria-pressed="false" title="Vista ortográfica sin perspectiva">Ortográfica</button>
               <button id="front-view">Frontal</button>
               <button id="side-view">Lateral</button>
@@ -548,19 +572,6 @@
                   <button id="cut-preview" aria-pressed="false" disabled>Previsualizar corte</button>
                   <button id="cut-confirm" class="confirm-action" disabled>Confirmar corte</button>
                   <button id="cut-cancel" disabled>Cancelar</button>
-                </div>
-              </div>
-            </details>
-            <details id="boolean-controls" class="sculpt-options" open>
-              <summary><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="10" r="6"/><circle cx="15" cy="14" r="6"/><path d="M6 12h6m-3-3v6"/></svg>Montaje de piezas</summary>
-              <div class="sculpt-form">
-                <label class="field">Operación <select id="boolean-mode"><option value="union">Unir volumen</option><option value="difference">Restar volumen</option><option value="intersection">Intersección</option></select></label>
-                <p class="tool-hint">Selecciona dos o más piezas. En Restar, la pieza activa es el cuerpo que conservarás.</p>
-                <label class="field"><input id="keep-cutters" type="checkbox" disabled> Conservar piezas de corte (Restar)</label>
-                <div class="sculpt-action-grid" role="group" aria-label="Vista previa y montaje">
-                  <button id="boolean-preview" aria-pressed="false" disabled>Previsualizar montaje</button>
-                  <button id="boolean-confirm" class="confirm-action" disabled>Confirmar montaje</button>
-                  <button id="boolean-cancel" disabled>Cancelar</button>
                 </div>
               </div>
             </details>

@@ -44,3 +44,12 @@ test('alignment rejects out-of-bounds positions instead of shearing groups',()=>
   a.position[0]=-30;b.position[0]=30;c.position[0]=30;
   assert.deepEqual(alignObjectCenters([a,b,c],'c',0),[]);
 });
+
+test('proportional resize preserves group center, relative offsets and proportions',async()=>{
+  const {proportionalScalePlan}=await import('../src/sculpt-object-state.ts');
+  const a={id:'a',position:[0,1,0],scale:[1,2,1]},b={id:'b',position:[2,1,0],scale:[1,1,1]};
+  const plan=proportionalScalePlan([a,b],2);
+  assert.deepEqual(plan,[{id:'a',position:[-1,1,0],scale:[2,4,2]},{id:'b',position:[3,1,0],scale:[2,2,2]}]);
+  assert.deepEqual(a.position,[0,1,0]);
+  assert.deepEqual(proportionalScalePlan([a,b],10),[]);
+});

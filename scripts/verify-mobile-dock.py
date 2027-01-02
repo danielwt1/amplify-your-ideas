@@ -19,7 +19,7 @@ with sync_playwright() as w:
         page.wait_for_function("document.querySelector('#sculpt-live-pane').style.getPropertyValue('--sculpt-viewport-height') !== ''")
         if height>=800:
             assert canvas.bounding_box()['y']+canvas.bounding_box()['height'] <= rail.bounding_box()['y']+2
-        for selector in ('#sculpt-carve','#sculpt-pull','#sculpt-undo','#cut-preview','#sculpt-wireframe','[data-tool=translate]'):
+        for selector in ('#sculpt-carve','#sculpt-pull','#sculpt-undo','#cut-preview','[data-tool=region]','[data-tool=translate]'):
             assert rail.locator(selector).is_visible(),selector
         for ctrl in rail.locator('button:visible').all():
             box=ctrl.bounding_box();assert box['height']>=44,ctrl.text_content()
@@ -60,13 +60,13 @@ with sync_playwright() as w:
         page.locator('#clay-settings').evaluate('(node)=>node.open=true')
         page.locator('#clay-strength').fill('0.55')
         assert saved()==original,'brush settings must not edit geometry'
-        tap('#sculpt-wireframe')
+        tap('[data-tool=region]')
         assert saved()==original,'wireframe is view-only'
         tap('#mobile-full-tools')
         assert rail.is_visible()
         tap('#mobile-compact-tools')
         assert rail.is_visible()
-        for selector in ('#sculpt-carve','#sculpt-pull','#sculpt-undo','#cut-preview','#sculpt-wireframe','[data-tool=translate]'):
+        for selector in ('#sculpt-carve','#sculpt-pull','#sculpt-undo','#cut-preview','[data-tool=region]','[data-tool=translate]'):
             assert rail.locator(selector).is_visible(),selector
         assert not errors,errors
         print('OK',width,height,flush=True)

@@ -467,6 +467,42 @@ export function brushFootprintRadius(tool: ClayBrush, radius: number, strength: 
   return stampRadius * Math.sqrt(1 - (1 - s) ** 2);
 }
 
+/** Traverse only a narrow conservative cross-section of the finite bore.
+ * The final cylinder membership test is identical to the old full-box scan. */
+function drillField(grid:ClayGrid,clay:Uint8Array,stamps:Stamp[],radius:number,length:number):Uint8Array|undefined {
+  const volume=clayVolume(clay,grid),pitch=grid.pitch,r2=radius*radius;
+  let result:Uint8Array|undefined;
+  for(const {point,normal} of stamps){
+    const axis=normal.reduce((best,n,i)=>Math.abs(n)>Math.abs(normal[best])?i:best,0);
+    const [a,b]=[0,1,2].filter(i=>i!==axis);
+    const half=radius/Math.abs(normal[axis]);
+    const end=point[axis]-normal[axis]*length,start=point[axis]+normal[axis]*pitch*1.5;
+    const lo=Math.max(0,Math.floor((Math.min(end,start)-radius-grid.origin[axis])/pitch));
+    const hi=Math.min(grid.dimensions[axis]-1,Math.floor((Math.max(end,start)+radius-grid.origin[axis])/pitch));
+    const p=[0,0,0] as XYZ;
+    for(let slice=lo;slice<=hi;slice++){
+      p[axis]=slice;
+      const coord=grid.origin[axis]+(slice+.5)*pitch;
+      const t=(coord-point[axis])/normal[axis];
+      const ca=point[a]+normal[a]*t,cb=point[b]+normal[b]*t;
+      const minA=Math.max(0,Math.floor((ca-half-grid.origin[a])/pitch));
+      const maxA=Math.min(grid.dimensions[a]-1,Math.floor((ca+half-grid.origin[a])/pitch));
+      const minB=Math.max(0,Math.floor((cb-half-grid.origin[b])/pitch));
+      const maxB=Math.min(grid.dimensions[b]-1,Math.floor((cb+half-grid.origin[b])/pitch));
+      for(let u=minA;u<=maxA;u++)for(let v=minB;v<=maxB;v++){
+        p[a]=u;p[b]=v;
+        const index=voxelIndex(volume,...p);
+        if(!(result??clay)[index])continue;
+        const dx=grid.origin[0]+(p[0]+.5)*pitch-point[0],dy=grid.origin[1]+(p[1]+.5)*pitch-point[1],dz=grid.origin[2]+(p[2]+.5)*pitch-point[2];
+        const axial=dx*normal[0]+dy*normal[1]+dz*normal[2];
+        if(axial>pitch*1.5||axial< -length)continue;
+        if(Math.max(0,dx*dx+dy*dy+dz*dz-axial*axial)<r2)(result??=clay.slice())[index]=0;
+      }
+    }
+  }
+  return result;
+}
+
 /** Apply one local brush sample; return true only when occupancy changes.
  * Old grids and buffers remain immutable so a gesture can restore its prior
  * state. Symmetry uses the strongest overlapping stamp, never two passes over
@@ -506,11 +542,17 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
   // The straight bore follows the inward normal through the selected piece.
   // Its length spans the grid diagonal; it never extends the editable grid.
   const boreLength=drill?Math.hypot(...field.grid.dimensions)*field.grid.pitch:0;
-  const bounds=stamps.flatMap(stamp=>drill?[stamp.point,
-    stamp.point.map((n,i)=>n-stamp.normal[i]*boreLength) as XYZ]:[stamp.point]);
+  if(drill){
+    const result=drillField(field.grid,field.clay,stamps,stampRadius,boreLength);
+    if(!result)return false;
+    if(!result.includes(1))throw new Error('El pincel eliminaría toda la pieza. Reduce su tamaño o intensidad.');
+    piece.grid=field.grid;piece.clay=result;
+    return true;
+  }
+  const bounds=stamps.map(stamp=>stamp.point);
   const lower = [0, 1, 2].map(axis => Math.min(...bounds.map(point => point[axis])) - margin) as XYZ;
   const upper = [0, 1, 2].map(axis => Math.max(...bounds.map(point => point[axis])) + margin) as XYZ;
-  if (tool !== 'carve'&&!drill) field = extendField(field, lower, upper);
+  if (tool !== 'carve') field = extendField(field, lower, upper);
   const { grid, clay } = field;
   let result:Uint8Array|undefined;
   const volume = clayVolume(clay, grid);
@@ -523,16 +565,12 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     const index = voxelIndex(volume, x, y, z);
     // Material already equal to the requested stamp cannot change. Avoid
     // calculating distance/normal/falloff for these cells on every sample.
-    if((addOrCarve||drill)&&clay[index]===Number(tool==='add'))continue;
+    if(addOrCarve&&clay[index]===Number(tool==='add'))continue;
     let stamp = stamps[0], distance = Infinity;
     for (const candidate of stamps) {
       const dx=px-candidate.point[0],dy=py-candidate.point[1],dz=pz-candidate.point[2];
       let squared=dx*dx+dy*dy+dz*dz;
-      if(drill){
-        const axial=dx*candidate.normal[0]+dy*candidate.normal[1]+dz*candidate.normal[2];
-        if(axial>grid.pitch*1.5||axial< -boreLength)continue;
-        squared=Math.max(0,squared-axial*axial);
-      }else if(depth!==1) {
+      if(depth!==1) {
         const normalDistance=dx*candidate.normal[0]+dy*candidate.normal[1]+dz*candidate.normal[2];
         // Ellipsoidal stamp: preserve the tangent-plane footprint, but scale
         // penetration independently of radius. Clamp floating-point roundoff.
@@ -544,7 +582,7 @@ export function applyClayBrush(piece: Piece, center: XYZ, options: ClayBrushOpti
     const weight = influence(Math.sqrt(distance), stampRadius, falloff) * strength;
     if (weight <= 0) continue;
     let value = clay[index];
-    if (addOrCarve||drill) {
+    if (addOrCarve) {
       value = Number(tool === 'add');
     } else if (tool === 'smooth') {
       // A weighted 3x3x3 neighborhood neutralizes peaks and cavities; exposure
@@ -680,4 +718,86 @@ export function decodePieces(json: string): Piece[] {
     return { id, shape: shape as Shape, position, rotation, scale, ...metadata,
       clay: typeof clay === 'string' ? Uint8Array.from(clay, Number) : undefined };
   });
+}
+
+/** A selectable quadrilateral of the editable lattice, expressed in local
+ * coordinates rather than indices so grid expansion cannot invalidate it. */
+export type RegionFace = {center:XYZ; axis:0|1|2; sign:-1|1; pitch:number};
+export function regionFaceKey(face:RegionFace):string {
+  return [face.axis,face.sign,...face.center.map(n=>Math.round(n*1e6))].join(':');
+}
+
+/** Pick exposed square faces near the visible ray contact, not arbitrary
+ * triangle IDs (which are unstable after clay is remeshed). */
+export function selectRegionFaces(piece:Piece,point:XYZ,normal:XYZ,width:number):RegionFace[] {
+  if(!point.every(Number.isFinite)||!normal.every(Number.isFinite)||!Number.isInteger(width)||width<1||width>9||width%2===0)
+    throw new Error('Región inválida.');
+  const {grid,clay}=editableField(piece), volume=clayVolume(clay,grid);
+  const axis=normal.reduce<number>((best,n,i)=>Math.abs(n)>Math.abs(normal[best])?i:best,0) as 0|1|2;
+  const sign=normal[axis]>=0?1:-1;
+  const ids=[0,1,2].filter(i=>i!==axis);
+  const cell=point.map((n,i)=>Math.floor((n-grid.origin[i])/grid.pitch)) as XYZ;
+  const exposed=(p:XYZ)=>{
+    const q=[...p] as XYZ;q[axis]+=sign;
+    return occupied(volume,...p)&&!occupied(volume,...q);
+  };
+  let best:XYZ|undefined,score=Infinity;
+  const faceCenter=(p:XYZ)=>p.map((n,i)=>grid.origin[i]+(n+.5+(i===axis?sign*.5:0))*grid.pitch) as XYZ;
+  // A smooth reference surface can deviate slightly from voxel face positions.
+  for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++)for(let c=-3;c<=3;c++){
+    const p=[cell[0]+a,cell[1]+b,cell[2]+c] as XYZ;
+    if(!exposed(p))continue;
+    const d=faceCenter(p).reduce((sum,n,i)=>sum+(n-point[i])**2,0);
+    if(d<score){score=d;best=p;}
+  }
+  if(!best)return [];
+  const anchor=best,half=(width-1)/2,faces:RegionFace[]=[];
+  for(let u=-half;u<=half;u++)for(let v=-half;v<=half;v++){
+    const p=[...anchor] as XYZ;p[ids[0]]+=u;p[ids[1]]+=v;
+    // Follow the local curvature, but never jump to a distant back surface.
+    for(let d=0;d<=Math.max(2,half+1);d++){
+      const candidates=d===0?[0]:[d,-d];
+      const offset=candidates.find(n=>{p[axis]=anchor[axis]+n;return exposed(p);});
+      if(offset===undefined)continue;
+      p[axis]=anchor[axis]+offset;
+      faces.push({center:p.map((n,i)=>grid.origin[i]+(n+.5)*grid.pitch) as XYZ,axis,sign,pitch:grid.pitch});break;
+    }
+  }
+  return faces;
+}
+
+/** Push/pull actual material in selected face columns. Every added cell
+ * connects to its source column; removal stops at the first empty cell.
+ * Edits are transactional and unaffected columns keep their occupancy. */
+export function extrudeRegionFaces(piece:Piece,faces:readonly RegionFace[],steps:number):boolean {
+  if(!Number.isInteger(steps)||steps===0||Math.abs(steps)>20||!faces.length||faces.length>1024)
+    throw new Error('Selecciona una región y una profundidad de 1 a 20 celdas.');
+  let field=editableField(piece);
+  if(faces.some(f=>f.pitch!==field.grid.pitch||!f.center.every(Number.isFinite)||!([0,1,2].includes(f.axis))||!([-1,1].includes(f.sign))))
+    throw new Error('La región ya no corresponde a la malla.');
+  if(steps>0){
+    const margin=field.grid.pitch;
+    const low=[0,1,2].map(i=>Math.min(...faces.map(f=>f.center[i]+(i===f.axis?Math.min(0,f.sign*steps*f.pitch):0)))-margin) as XYZ;
+    const high=[0,1,2].map(i=>Math.max(...faces.map(f=>f.center[i]+(i===f.axis?Math.max(0,f.sign*steps*f.pitch):0)))+margin) as XYZ;
+    field=extendField(field,low,high);
+  }
+  const {grid,clay}=field, volume=clayVolume(clay,grid);
+  const result=clay.slice();let changed=false;
+  for(const face of faces){
+    const p=face.center.map((n,i)=>Math.round((n-grid.origin[i])/grid.pitch-.5)) as XYZ;
+    if(!occupied(volume,...p))continue;
+    const outside=[...p] as XYZ;outside[face.axis]+=face.sign;
+    if(occupied(volume,...outside))continue;
+    for(let d=0;d<Math.abs(steps);d++){
+      const q=[...p] as XYZ;q[face.axis]+=face.sign*(steps>0?d+1:-d);
+      if(q.some((n,i)=>n<0||n>=grid.dimensions[i]))break;
+      const index=voxelIndex(volume,...q);
+      if(Boolean(clay[index])===(steps>0))break;
+      result[index]=Number(steps>0);changed=true;
+    }
+  }
+  if(!changed)return false;
+  if(!result.includes(1))throw new Error('La operación eliminaría toda la pieza.');
+  piece.grid=grid;piece.clay=result;
+  return true;
 }
