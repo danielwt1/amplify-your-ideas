@@ -1,5 +1,5 @@
 import {mountSculptBaseShortcuts} from './sculpt-base-shortcuts.ts';
-import {SculptObjectState, alignObjectCenters, type ObjectFlag} from './sculpt-object-state.ts';
+import {SculptObjectState, alignObjectCenters, proportionalScalePlan, type ObjectFlag} from './sculpt-object-state.ts';
 import {mountObjectPanel} from './sculpt-object-panel.ts';
 import {mountMobileSculptDock} from './mobile-sculpt-dock.ts';
 import {makeTemplate,templates,type Template} from './sculpture-templates.ts';
@@ -209,7 +209,7 @@ export function startWorkshop() {
       setSelected([], null, true); isolated = false; refresh(); return;
     }
     additive = additive || (tool === 'select' && multiSelect);
-    const ids = isBrush(tool) ? [id] : groupIds(id);
+    const ids = isBrush(tool)||tool==='region' ? [id] : groupIds(id);
     const current = selections[participant];
     const next = additive
       ? ids.every(value => current.includes(value)) ? current.filter(value => !ids.includes(value)) : [...current, ...ids]
@@ -281,7 +281,7 @@ export function startWorkshop() {
   }
 
   const finishSelect=select('sculpt-finish');
-  const projectionButton=button('sculpt-projection'),snapButton=button('sculpt-snap'),wireframeButton=button('sculpt-wireframe');
+  const projectionButton=button('sculpt-projection'),snapButton=button('sculpt-snap');
   type ViewPreferences = {orthographic: boolean; snap: boolean; finish: 'authors'|'clay'|'plaster'|'ceramic'};
   let viewPreferences: ViewPreferences = {orthographic:false,snap:false,finish:'authors'};
   let viewPreferencesKey = '';
@@ -314,7 +314,6 @@ export function startWorkshop() {
   }
   finishSelect.onchange=()=>{viewPreferences.finish=finishSelect.value as ViewPreferences['finish'];saveViewPreferences();};
   projectionButton.onclick=()=>{viewPreferences.orthographic=!viewPreferences.orthographic;saveViewPreferences();};
-  wireframeButton.onclick=()=>{const enabled=wireframeButton.getAttribute('aria-pressed')!=='true';wireframeButton.setAttribute('aria-pressed',String(enabled));viewer.setWireframe(enabled);};
   snapButton.onclick=()=>{viewPreferences.snap=!viewPreferences.snap;saveViewPreferences();};
   function syncViewerTools() {
     result.classList.toggle('editing-fusion', editingFusion);
@@ -330,6 +329,7 @@ export function startWorkshop() {
     const canSculpt = !booleanActive && !cutActive && (editingFusion || (editable && Boolean(selection[participant])));
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
     const hasBrush = canSculpt && isBrush(currentTool);
+    get('region-controls').hidden=!(individual()&&tool==='region'&&!cutActive&&!booleanActive);
     const activeBrush = hasBrush && !navigating;
     get('sculpt-finish-field').hidden=!individual();
     get('sculpt-toolbar').dataset.mounting=String(individual());
@@ -356,6 +356,7 @@ export function startWorkshop() {
     const twoFingerClay=hands&&input('hand-two-finger').checked;
     get('hand-multi-hint').textContent=twoFingerClay?'Dos dedos sobre la misma pieza moldean; fuera de ella, navegan.':'Un dedo moldea. Dos dedos giran o acercan la vista.';
     get('sculpt-touch-guide').textContent=navigating||!editable&&!editingFusion||currentTool==='orbit'?'Un dedo gira · Dos dedos desplazan o acercan':twoFingerClay?'Dos dedos sobre la pieza moldean · Fuera de ella, navegan':currentTool==='place'?'Toca el suelo para colocar · Dos dedos: girar y zoom':currentTool==='select'?'Toca para seleccionar · Mantén para herramientas · Doble toque para encuadrar':['translate','rotate','scale'].includes(currentTool)?(currentTool==='translate'?'Arrastra la figura para mover · Ejes para precisión':'Arrastra los ejes para transformar · Dos dedos: girar y zoom'):'Un dedo sobre la pieza: editar · Dos dedos: girar y zoom';
+    if(currentTool==='region'&&!navigating)get('sculpt-touch-guide').textContent='Toca celdas · Arrastra para extraer o hundir · Dos dedos para navegar';
     get('hand-mouse-hint').hidden=!hands;
     get('hand-sensitivity-field').hidden=!hands;
     get('hand-sensitivity-value').textContent=input('hand-sensitivity').valueAsNumber.toFixed(1).replace('.',',')+'×';
@@ -369,10 +370,10 @@ export function startWorkshop() {
     get('camera-hint').hidden = !(editable || editingFusion);
     const handLabels:Record<HandMode,string>={grab:'Agarra y arrastra',press:'Arrastra para aplastar',stretch:'Tira para estirar',bend:'Arrastra para doblar',squeeze:'Arrastra para comprimir',twist:'Arrastra a un lado para retorcer'};
     const labels: Record<Tool, string> = {hands:handLabels[select('sculpt-hand-mode').value as HandMode], select: multiSelect ? 'Toca piezas para sumar o quitar' : 'Seleccionando piezas', orbit: 'Moviendo cámara', translate: 'Moviendo pieza',
-      rotate: 'Girando pieza', scale: 'Escalando pieza', add: 'Editando arcilla', carve: 'Tallando',
+      rotate: 'Girando pieza', scale: 'Escalando pieza', region:'Selecciona regiones de la malla', add: 'Editando arcilla', carve: 'Tallando',
       smooth: 'Alisando', pull: 'Estirando arcilla', pinch: 'Pellizcando', flatten: 'Aplanando', drill: 'Perforando de lado a lado', place: 'Colocando figura' };
     get('interaction-mode').textContent = cutActive ? 'Vista previa del corte' : booleanActive ? 'Vista previa de la operación' :
-      navigating || (!canSculpt && currentTool !== 'place' && currentTool !== 'select') ? labels.orbit : labels[currentTool];
+      navigating || (!canSculpt && currentTool !== 'place' && currentTool !== 'select' && currentTool!=='region') ? labels.orbit : labels[currentTool];
     mobileDock.update(editable||editingFusion,get('interaction-mode').textContent??'');
   }
 
@@ -460,8 +461,23 @@ export function startWorkshop() {
       offset: (owner === 'A' ? -1 : 1) * gap.valueAsNumber / 2,
     })));
   }
+  function syncRegionSelection(count:number){
+    for(const id of ['region-pull','region-push','region-clear'])button(id).disabled=!count;
+    get('region-status').textContent=count?count+' celdas seleccionadas · Extraer, hundir o arrastrar.':'Toca una región. Arrastra arriba para extraer o abajo para hundir.';
+  }
+  function regionSettings(){viewer.setRegionOptions(Number(select('region-width').value),input('region-multiple').checked);}
+  select('region-width').onchange=input('region-multiple').onchange=regionSettings;
+  button('region-clear').onclick=()=>viewer.clearRegion();
+  function editRegion(direction:number){
+    const field=input('region-depth');
+    if(!field.reportValidity()||!Number.isInteger(field.valueAsNumber))return;
+    viewer.extrudeRegion(direction*field.valueAsNumber);
+  }
+  button('region-pull').onclick=()=>editRegion(1);
+  button('region-push').onclick=()=>editRegion(-1);
   function brushOptions() {
     return {handMode:select('sculpt-hand-mode').value as HandMode,handRadius:input('hand-radius').valueAsNumber,handSensitivity:input('hand-sensitivity').valueAsNumber,handTwoFinger:input('hand-two-finger').checked,strength: strength.valueAsNumber, falloff: falloff.valueAsNumber, depth: depth.valueAsNumber, symmetry: symmetry.value as 'none' | Axis,
+      onRegionSelection: syncRegionSelection,
       onError: (message: string) => { status.textContent = message; },
       onBrushNoChange: () => { status.textContent = 'El trazo no cambió la superficie. Prueba mayor tamaño o intensidad, o una zona con relieve.'; }};
   }
@@ -729,6 +745,10 @@ export function startWorkshop() {
       btn.setAttribute('aria-pressed', String(btn.dataset.tool === tool));
       btn.disabled = !id || disabled;
     }
+    button('scale-smaller').disabled=button('scale-larger').disabled=!selected.length||disabled||Boolean(pendingBase);
+    for(const btn of document.querySelectorAll<HTMLButtonElement>('[data-boolean-action]')){
+      btn.disabled=selected.length<2||disabled||Boolean(pendingBase);
+    }
     button('cut-preview').disabled = !active || selected.length !== 1 || !individual() || booleanActive;
     button('cut-confirm').disabled = !cutActive || !active;
     button('cut-cancel').disabled = !cutActive;
@@ -987,9 +1007,20 @@ export function startWorkshop() {
   for (const btn of toolButtons) btn.onclick = () => {
     clearPreview(); cancelPlacement();
     tool = btn.dataset.tool as Tool;
-    setSelected(selections[participant].flatMap(groupIds), selection[participant], true);
-    useNavigation(false); status.textContent = ''; refresh();
+    setSelected(tool==='region'&&selection[participant]?[selection[participant]!]:selections[participant].flatMap(groupIds), selection[participant], true);
+    useNavigation(false); status.textContent = ''; regionSettings(); refresh();
   };
+
+  function scaleSelection(factor:number){
+    if(!guardComponents())return;
+    const selected=selectedPieces(),plan=proportionalScalePlan(selected,factor);
+    if(!plan.length){status.textContent='No se puede cambiar más el tamaño dentro de los límites del taller.';return;}
+    for(const item of plan){const piece=selected.find(p=>p.id===item.id)!;piece.position=item.position;piece.scale=item.scale;}
+    tool='scale';useNavigation(false);
+    if(register()){refresh();status.textContent=factor>1?'Tamaño aumentado proporcionalmente.':'Tamaño reducido proporcionalmente.';}
+  }
+  button('scale-larger').onclick=()=>scaleSelection(1.1);
+  button('scale-smaller').onclick=()=>scaleSelection(1/1.1);
 
   function enterSelection(multiple: boolean) {
     if (!individual() || cutActive || booleanActive || pendingBase) return;
@@ -1083,6 +1114,13 @@ export function startWorkshop() {
     cancelPlacement(); tool = 'orbit'; useNavigation(false);
     refresh(); viewer.frame();
     if (!booleanActive) status.textContent = 'Operación cancelada.';
+  };
+  for(const action of document.querySelectorAll<HTMLButtonElement>('[data-boolean-action]'))action.onclick=()=>{
+    if(action.disabled)return;
+    select('boolean-mode').value=action.dataset.booleanAction!;
+    select('boolean-mode').dispatchEvent(new Event('change',{bubbles:true}));
+    get<HTMLDetailsElement>('boolean-controls').open=true;
+    button('boolean-preview').click();
   };
   select('boolean-mode').onchange = () => { input('keep-cutters').disabled = booleanMode() !== 'difference'; if (booleanActive) { refresh(); viewer.frame(); } };
   button('boolean-confirm').onclick = () => {

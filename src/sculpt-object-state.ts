@@ -44,3 +44,14 @@ export function alignObjectCenters(pieces:readonly Piece[],primary:string,axis:0
   if(plan.some(item=>!Number.isFinite(item.coordinate)||Math.abs(item.coordinate)>30))return [];
   return plan;
 }
+
+/** Uniform resize around the selection centroid. Relative distances, shape
+ * proportions and rotation are maintained, including grouped pieces. */
+export function proportionalScalePlan(pieces:readonly Piece[],factor:number) {
+  if(!pieces.length||!Number.isFinite(factor)||factor<=0)return [];
+  const center=[0,1,2].map(i=>pieces.reduce((sum,p)=>sum+p.position[i],0)/pieces.length);
+  const result=pieces.map(p=>({id:p.id,scale:p.scale.map(n=>n*factor) as Piece['scale'],
+    position:p.position.map((n,i)=>center[i]+(n-center[i])*factor) as Piece['position']}));
+  if(result.some(p=>p.scale.some(n=>!Number.isFinite(n)||n<.1||n>8)||p.position.some(n=>!Number.isFinite(n)||Math.abs(n)>30)))return [];
+  return result;
+}

@@ -874,3 +874,11 @@ summary:hover { color: var(--text); }
 
 #sculpt-tool-rail .sculpt-hand-shortcuts{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 100%}
 #sculpt-tool-rail .sculpt-hand-shortcuts button[aria-pressed=true]{background:var(--selected);color:var(--action)}
+
+/* Direct region modeling and object integration controls, shared in both layouts. */
+#sculpt-tool-rail .region-tools { display:flex; flex:1 1 100%; flex-direction:column; gap:6px; border-bottom:1px solid var(--rule); padding-bottom:6px; min-width:0; }
+#sculpt-tool-rail #region-controls:not([hidden]) { display:grid; gap:6px; }
+#sculpt-tool-rail #region-depth { width:5rem; }
+#sculpt-tool-rail #boolean-controls { min-width:0; padding:6px 0; border-top:1px solid var(--rule); }
+#sculpt-tool-rail .boolean-direct { display:flex; gap:4px; flex-wrap:wrap; }
+#sculpt-tool-rail #region-status { margin:0; }
