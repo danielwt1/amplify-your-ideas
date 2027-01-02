@@ -1,3 +1,4 @@
+import {projectedCellContact,type RegionTriangle} from './region-raster.ts';
 import {regionAffine} from './region-interaction.ts';
 import {primitiveDistance} from './primitive-field.ts';
 import {preservedClayData} from './preserved-clay.ts';
@@ -173,7 +174,9 @@ function baseField(shape: Shape, size: XYZ): Field {
 export function makeClayBase(shape: Shape, existing: number, dimensions: XYZ = defaultSize[shape]): Piece {
   const piece = newPiece(shape, existing);
   piece.position[1] = dimensions[1] / 2;
-  return Object.assign(piece, baseField(shape, dimensions), {baseSize:[...dimensions] as XYZ});
+  const field=baseField(shape, dimensions);
+  if(!field.clay.includes(1))throw Error('La figura es demasiado delgada para la resolución de arcilla. Aumenta el espesor.');
+  return Object.assign(piece, field, {baseSize:[...dimensions] as XYZ});
 }
 
 // Keep only a few private immutable reference templates. Rebuilding a whole
@@ -230,17 +233,20 @@ function editableField(piece: Piece): Field {
 /** Extend only as many cells as required for the gesture, conserving all existing
  * occupied physical locations. A failed extension leaves the piece unchanged.
  */
-function extendField(field: Field, min: XYZ, max: XYZ): Field {
-  const { grid, clay } = field;
-  const prefix = min.map((value, axis) => Math.max(0, Math.ceil((grid.origin[axis] - value) / grid.pitch))) as XYZ;
-  const suffix = max.map((value, axis) => Math.max(0, Math.ceil((value - grid.origin[axis]) / grid.pitch - grid.dimensions[axis]))) as XYZ;
-  if (![...prefix, ...suffix].some(Boolean)) return field;
+function fieldGrowth(grid:ClayGrid,min:XYZ,max:XYZ){
+  const prefix = min.map((value, axis) => Math.max(0, Math.ceil((grid.origin[axis] - value) / grid.pitch-1e-8))) as XYZ;
+  const suffix = max.map((value, axis) => Math.max(0, Math.ceil((value - grid.origin[axis]) / grid.pitch - grid.dimensions[axis]-1e-8))) as XYZ;
   const dimensions = grid.dimensions.map((value, axis) => value + prefix[axis] + suffix[axis]) as XYZ;
   const origin = grid.origin.map((value, axis) => value - prefix[axis] * grid.pitch) as XYZ;
   if (dimensions.some(value => value > maxGridAxis) || origin.some(value => Math.abs(value) > 160)) {
     throw new Error('Alcanzaste el límite de volumen de esta pieza. Reduce el pincel o añade otra pieza.');
   }
-  const expandedGrid = { dimensions, origin, pitch: grid.pitch };
+  return {prefix,suffix,grid:{dimensions,origin,pitch:grid.pitch}};
+}
+function extendField(field: Field, min: XYZ, max: XYZ): Field {
+  const {grid,clay}=field,{prefix,suffix,grid:expandedGrid}=fieldGrowth(grid,min,max);
+  if (![...prefix, ...suffix].some(Boolean)) return field;
+  const {dimensions}=expandedGrid;
   const expanded = new Uint8Array(product(dimensions));
   const target = clayVolume(expanded, expandedGrid);
   const source = clayVolume(clay, grid);
@@ -723,6 +729,7 @@ export function decodePieces(json: string): Piece[] {
 
 /** A selectable quadrilateral of the editable lattice, expressed in local
  * coordinates rather than indices so grid expansion cannot invalidate it. */
+export const MAX_REGION_COLUMNS=8192; // bounded to a full 4u square at normal pitch
 export type RegionFace = {center:XYZ; axis:0|1|2; sign:-1|1; pitch:number};
 export function regionFaceKey(face:RegionFace):string {
   return [face.axis,face.sign,...face.center.map(n=>Math.round(n*1e6))].join(':');
@@ -771,7 +778,7 @@ export function selectRegionFaces(piece:Piece,point:XYZ,normal:XYZ,width:number,
  * drill through the last cell of a wall; explicit drilling is a separate tool.
  * All coordinates refer to the original grid, including outward expansion. */
 export function regionExtrusionPlan(piece:Piece,faces:readonly RegionFace[],steps:number){
-  if(!Number.isInteger(steps)||!steps||Math.abs(steps)>20||!faces.length||faces.length>1024)
+  if(!Number.isInteger(steps)||!steps||Math.abs(steps)>20||!faces.length||faces.length>MAX_REGION_COLUMNS)
     throw Error('Selecciona una región y una profundidad de 1 a 20 celdas.');
   const field=editableField(piece),{grid,clay}=field,volume=clayVolume(clay,grid);
   if(faces.some(f=>f.pitch!==grid.pitch||!f.center.every(Number.isFinite)||![0,1,2].includes(f.axis)||![-1,1].includes(f.sign)))
@@ -800,7 +807,14 @@ export function regionExtrusionPlan(piece:Piece,faces:readonly RegionFace[],step
     }
     if(depth){paths.push({face,depth});if(steps<0){const backing=[...p] as XYZ;backing[face.axis]-=face.sign*depth;protectedCells.add(key(backing));}}
   }
-  return {field,cells:[...changes.values()],paths,requested:Math.abs(steps),clipped:paths.length<new Set(faces.map(regionFaceKey)).size||paths.some(p=>p.depth<Math.abs(steps))};
+  const cells=[...changes.values()];
+  let bounds:{low:XYZ;high:XYZ}|undefined;
+  if(steps>0&&cells.length){
+    const low:XYZ=[Infinity,Infinity,Infinity],high:XYZ=[-Infinity,-Infinity,-Infinity];
+    for(const p of cells)for(let i=0;i<3;i++){low[i]=Math.min(low[i],grid.origin[i]+p[i]*grid.pitch-grid.pitch);high[i]=Math.max(high[i],grid.origin[i]+(p[i]+2)*grid.pitch);}
+    fieldGrowth(grid,low,high);bounds={low,high}; // preflight, no allocation
+  }
+  return {field,cells,paths,bounds,requested:Math.abs(steps),clipped:paths.length<new Set(faces.map(regionFaceKey)).size||paths.some(p=>p.depth<Math.abs(steps))};
 }
 
 /** Apply the same plan displayed by the viewer, transactionally. */
@@ -809,11 +823,7 @@ export function extrudeRegionFaces(piece:Piece,faces:readonly RegionFace[],steps
   if(!plan.cells.length)return false;
   const original=plan.field.grid,pitch=original.pitch;
   let field=plan.field;
-  if(steps>0){
-    const low=[0,1,2].map(i=>Math.min(...plan.cells.map(p=>original.origin[i]+p[i]*pitch))-pitch) as XYZ;
-    const high=[0,1,2].map(i=>Math.max(...plan.cells.map(p=>original.origin[i]+(p[i]+1)*pitch))+pitch) as XYZ;
-    field=extendField(field,low,high);
-  }
+  if(plan.bounds)field=extendField(field,plan.bounds.low,plan.bounds.high);
   const {grid,clay}=field,volume=clayVolume(clay,grid),result=clay.slice();
   const offset=original.origin.map((v,i)=>Math.round((v-grid.origin[i])/pitch));
   for(const p of plan.cells){const q=p.map((v,i)=>v+offset[i]) as XYZ;result[voxelIndex(volume,...q)]=Number(steps>0);}
@@ -844,22 +854,48 @@ export function regionPivot(faces:readonly RegionFace[],anchor:RegionAnchor='cen
   }
   return center;
 }
-export function regionFacesFromTriangles(piece:Piece,triangles:{points:XYZ[];normal:XYZ}[]):RegionFace[]{
-  const field=editableField(piece),faces=new Map<string,RegionFace>();
-  const seen=new Set<string>();
-  for(const {points,normal} of triangles)for(const point of points){
-    const key=point.map((n,i)=>Math.round((n-field.grid.origin[i])/field.grid.pitch)).join(':')+':'+normal.map(n=>Math.round(n)).join(':');
-    if(seen.has(key))continue;seen.add(key);
-    for(const face of selectRegionFaces(piece,point,normal,1,field))faces.set(regionFaceKey(face),face);
-    if(faces.size>1024)throw Error('Selecciona una zona más pequeña para editarla.');
+/** Rasterize projected triangles into actual exposed lattice columns.
+ * Coverage is order-independent; no point-sampling or neighbor-column jump.
+ * Area and depth are measured in grid units to avoid scale-dependent epsilons. */
+export function regionFacesFromTriangles(piece:Piece,triangles:readonly RegionTriangle[]):RegionFace[]{
+  const field=editableField(piece),{grid,clay}=field,volume=clayVolume(clay,grid),faces=new Map<string,RegionFace>();
+  let budget=0;
+  for(const {vertices,normal} of triangles){
+    if(!normal.every(Number.isFinite)||Math.hypot(...normal)<1e-8||vertices.some(v=>!v.every(Number.isFinite)))continue;
+    const axis=normal.reduce<number>((best,n,i)=>Math.abs(n)>Math.abs(normal[best])?i:best,0) as 0|1|2;
+    const sign=normal[axis]>=0?1:-1,[u,v]=[0,1,2].filter(i=>i!==axis);
+    const corners=vertices.map(p=>p.map((n,i)=>(n-grid.origin[i])/grid.pitch));
+    const projected=corners.map(p=>[p[u],p[v]] as [number,number]);
+    const minU=Math.max(0,Math.floor(Math.min(...projected.map(p=>p[0]))+1e-6)),maxU=Math.min(grid.dimensions[u]-1,Math.ceil(Math.max(...projected.map(p=>p[0]))-1e-6)-1);
+    const minV=Math.max(0,Math.floor(Math.min(...projected.map(p=>p[1]))+1e-6)),maxV=Math.min(grid.dimensions[v]-1,Math.ceil(Math.max(...projected.map(p=>p[1]))-1e-6)-1);
+    budget+=Math.max(0,maxU-minU+1)*Math.max(0,maxV-minV+1);
+    if(budget>120000)throw Error('La región es demasiado densa. Usa Área local para editar una zona.');
+    for(let i=minU;i<=maxU;i++)for(let j=minV;j<=maxV;j++){
+      const contact=projectedCellContact(projected,i,j);if(!contact)continue;
+      const depth=corners[0][axis]-(normal[u]*(contact[0]-corners[0][u])+normal[v]*(contact[1]-corners[0][v]))/normal[axis];
+      const q:XYZ=[0,0,0];q[u]=i;q[v]=j;
+      let best=-1,distance=1.75+1e-8;
+      // Select only an exposed face in this very column with the same orientation.
+      // No jumping sideways to fill a missing/hollow part of the volume.
+      for(let k=Math.max(0,Math.floor(depth)-2);k<=Math.min(grid.dimensions[axis]-1,Math.floor(depth)+2);k++){
+        q[axis]=k;if(!occupied(volume,...q))continue;
+        const next=[...q] as XYZ;next[axis]+=sign;if(occupied(volume,...next))continue;
+        const d=Math.abs(k+.5+sign*.5-depth);
+        if(d<distance-1e-9){distance=d;best=k;}
+      }
+      if(best<0)continue;q[axis]=best;
+      const face:RegionFace={center:q.map((n,k)=>grid.origin[k]+(n+.5)*grid.pitch) as XYZ,axis,sign,pitch:grid.pitch};
+      faces.set(regionFaceKey(face),face);
+      if(faces.size>MAX_REGION_COLUMNS)throw Error('La región supera el límite de edición. Usa Área local.');
+    }
   }
-  return [...faces.values()];
+  return [...faces.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,f])=>f);
 }
 
 /** Local inverse deformation. One bounded calculation per finished gesture;
  * the weights are fixed to the chosen surface columns, not a global brush. */
 export function transformRegionFaces(piece:Piece,faces:readonly RegionFace[],kind:Exclude<RegionOperation,'extrude'>,axis:0|1|2,amount:number,smooth:boolean,anchor:RegionAnchor='center',contact?:XYZ):boolean{
-  if(!faces.length||faces.length>1024||!Number.isFinite(amount)||!amount||![0,1,2].includes(axis))return false;
+  if(!faces.length||faces.length>MAX_REGION_COLUMNS||!Number.isFinite(amount)||!amount||![0,1,2].includes(axis))return false;
   if(!['move','stretch','scale','rotate'].includes(kind))return false;
   let field=editableField(piece);
   const pitch=field.grid.pitch;
@@ -867,12 +903,14 @@ export function transformRegionFaces(piece:Piece,faces:readonly RegionFace[],kin
   const pivot=regionPivot(faces,anchor,axis,contact);
   const affine=regionAffine(kind,axis,amount,pitch,pivot);
   const reach=smooth?6:4;
-  const lo=pivot.map((_,i)=>Math.min(...faces.map(f=>f.center[i]))-reach*pitch) as XYZ;
-  const hi=pivot.map((_,i)=>Math.max(...faces.map(f=>f.center[i]))+reach*pitch) as XYZ;
+  const original=field.grid;
+  const lo=pivot.map((_,i)=>Math.max(original.origin[i],Math.min(...faces.map(f=>f.center[i]))-reach*pitch)) as XYZ;
+  const hi=pivot.map((_,i)=>Math.min(original.origin[i]+original.dimensions[i]*pitch,Math.max(...faces.map(f=>f.center[i]))+reach*pitch)) as XYZ;
   const corners:XYZ[]=[];
   for(const x of [lo[0],hi[0]])for(const y of [lo[1],hi[1]])for(const z of [lo[2],hi[2]])corners.push([x,y,z],affine([x,y,z]));
-  const low=lo.map((_,i)=>Math.min(...corners.map(p=>p[i]))-pitch) as XYZ;
-  const high=hi.map((_,i)=>Math.max(...corners.map(p=>p[i]))+pitch) as XYZ;
+  const invariant=(i:number)=>kind==='scale'?false:kind==='rotate'?i===axis:i!==axis;
+  const low=lo.map((_,i)=>invariant(i)?lo[i]:Math.min(...corners.map(p=>p[i]))-pitch) as XYZ;
+  const high=hi.map((_,i)=>invariant(i)?hi[i]:Math.max(...corners.map(p=>p[i]))+pitch) as XYZ;
   field=extendField(field,low,high);
   const {grid,clay}=field,volume=clayVolume(clay,grid),result=clay.slice();
   const weights=new Float32Array(clay.length);
