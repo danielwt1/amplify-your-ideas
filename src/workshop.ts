@@ -330,7 +330,10 @@ export function startWorkshop() {
     const currentTool = editingFusion ? fusionTool : editable ? tool : 'orbit';
     const hasBrush = canSculpt && isBrush(currentTool);
     get('face-editor').hidden=!individual();
-    get('region-controls').hidden=!(individual()&&tool==='region'&&!cutActive&&!booleanActive);
+    const regionActive=individual()&&tool==='region'&&!cutActive&&!booleanActive&&!pendingBase;
+    get('region-controls').hidden=!regionActive;
+    get('region-mobile-actions').hidden=!regionActive||navigating;
+    get('sculpt-live-pane').classList.toggle('editing-region',regionActive&&!navigating);
     const activeBrush = hasBrush && !navigating;
     get('sculpt-finish-field').hidden=!individual();
     get('sculpt-toolbar').dataset.mounting=String(individual());
@@ -357,7 +360,7 @@ export function startWorkshop() {
     const twoFingerClay=hands&&input('hand-two-finger').checked;
     get('hand-multi-hint').textContent=twoFingerClay?'Dos dedos sobre la misma pieza moldean; fuera de ella, navegan.':'Un dedo moldea. Dos dedos giran o acercan la vista.';
     get('sculpt-touch-guide').textContent=navigating||!editable&&!editingFusion||currentTool==='orbit'?'Un dedo gira · Dos dedos desplazan o acercan':twoFingerClay?'Dos dedos sobre la pieza moldean · Fuera de ella, navegan':currentTool==='place'?'Toca el suelo para colocar · Dos dedos: girar y zoom':currentTool==='select'?'Toca para seleccionar · Mantén para herramientas · Doble toque para encuadrar':['translate','rotate','scale'].includes(currentTool)?(currentTool==='translate'?'Arrastra la figura para mover · Ejes para precisión':'Arrastra los ejes para transformar · Dos dedos: girar y zoom'):'Un dedo sobre la pieza: editar · Dos dedos: girar y zoom';
-    if(currentTool==='region'&&!navigating)get('sculpt-touch-guide').textContent='Toca caras · Arrastra arriba/abajo para editar · Dos dedos para navegar';
+    if(currentTool==='region'&&!navigating)get('sculpt-touch-guide').textContent='Toca caras · Usa +/− sobre la pieza · Dos dedos para navegar';
     get('hand-mouse-hint').hidden=!hands;
     get('hand-sensitivity-field').hidden=!hands;
     get('hand-sensitivity-value').textContent=input('hand-sensitivity').valueAsNumber.toFixed(1).replace('.',',')+'×';
@@ -462,28 +465,33 @@ export function startWorkshop() {
       offset: (owner === 'A' ? -1 : 1) * gap.valueAsNumber / 2,
     })));
   }
-  let regionOperation:import('./sculpture.ts').RegionOperation='move',regionAxis:-1|0|1|2=-1;
+  let regionOperation:import('./sculpture.ts').RegionOperation='extrude',regionAxis:-1|0|1|2=-1;
   function syncRegionSelection(count:number){
     for(const id of ['region-pull','region-push','region-clear'])button(id).disabled=!count;
-    get('region-status').textContent=count?count+' caras seleccionadas · Arrastra o usa +/−.':'Toca un triángulo. Arrastra arriba/abajo o usa +/−.';
+    get('region-status').textContent=count?count+' caras · Toca +/− o arrastra sus controles.':'Toca una cara de la malla para seleccionarla.';
   }
   function regionSettings(){
-    viewer.setRegionOptions(Number(select('region-width').value),input('region-multiple').checked,regionOperation,regionAxis,input('region-smooth').checked);
-    const names={move:'Mover',stretch:'Estirar',scale:'Escalar',rotate:'Girar',extrude:'Extraer'};
-    button('region-pull').textContent=regionOperation==='extrude'?'Extraer ↑':'+ '+names[regionOperation];
-    button('region-push').textContent=regionOperation==='extrude'?'Hundir ↓':'− '+names[regionOperation];
-    get('region-axis-controls').hidden=regionOperation==='extrude'||regionOperation==='scale';
+    const labels={move:['Mover +','Mover −','Desplaza la región en el eje elegido. Auto usa el eje local más cercano a la cara.'],stretch:['Estirar','Comprimir','Cambia la longitud alrededor del centro de la selección.'],scale:['Agrandar','Reducir','Cambia el tamaño en todos los ejes alrededor del centro.'],rotate:['Girar +','Girar −','Rota alrededor del eje local elegido.'],extrude:['Extraer','Hundir','Extrae hacia fuera o hunde hacia dentro de cada cara.']}[regionOperation];
+    button('region-pull').textContent='+ '+labels[0].replace(' +','');
+    button('region-push').textContent='− '+labels[1].replace(' −','');
+    get('region-operation-help').textContent=labels[2];
+    get('region-axis-controls').hidden=get('region-mobile-axis').hidden=regionOperation==='extrude'||regionOperation==='scale';
     get('region-smooth-field').hidden=regionOperation==='extrude';
-    const depth=input('region-depth');depth.max=regionOperation==='extrude'?'20':'4';if(depth.valueAsNumber>Number(depth.max))depth.value=depth.max;
+    const depth=input('region-depth');depth.max=regionOperation==='extrude'?'20':'4';
+    if(depth.valueAsNumber>Number(depth.max))depth.value=depth.max;
+    const n=depth.valueAsNumber,pitch=selectedPieces()[0]?.grid?.pitch??.05;
+    get('region-step-value').textContent=regionOperation==='rotate'?n*8+'°':regionOperation==='stretch'||regionOperation==='scale'?n*12+'%':(n*pitch).toFixed(2)+' u';
+    viewer.setRegionOptions(Number(select('region-width').value),input('region-multiple').checked,regionOperation,regionAxis,input('region-smooth').checked,n);
   }
   select('region-width').onchange=input('region-multiple').onchange=input('region-smooth').onchange=regionSettings;
+  input('region-depth').oninput=regionSettings;
   document.querySelectorAll<HTMLButtonElement>('[data-region-mode]').forEach(b=>b.onclick=()=>{
     regionOperation=b.dataset.regionMode as typeof regionOperation;
-    document.querySelectorAll('[data-region-mode]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));regionSettings();
+    document.querySelectorAll<HTMLButtonElement>('[data-region-mode]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.regionMode===b.dataset.regionMode)));regionSettings();
   });
   document.querySelectorAll<HTMLButtonElement>('[data-region-axis]').forEach(b=>b.onclick=()=>{
     regionAxis=Number(b.dataset.regionAxis) as -1|0|1|2;
-    document.querySelectorAll('[data-region-axis]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));regionSettings();
+    document.querySelectorAll<HTMLButtonElement>('[data-region-axis]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.regionAxis===b.dataset.regionAxis)));regionSettings();
   });
   button('region-clear').onclick=()=>viewer.clearRegion();
   function editRegion(direction:number){
