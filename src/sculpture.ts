@@ -824,7 +824,7 @@ export function transformRegionFaces(piece:Piece,faces:readonly RegionFace[],kin
   const pitch=field.grid.pitch;
   if(faces.some(f=>f.pitch!==pitch||!f.center.every(Number.isFinite)))return false;
   const pivot=faces.reduce((p,f)=>p.map((n,i)=>n+f.center[i]/faces.length) as XYZ,[0,0,0] as XYZ);
-  const other=[0,1,2].filter(i=>i!==axis);
+  const other=[(axis+1)%3,(axis+2)%3];
   const delta=clamp(amount,-4,4)*pitch, factor=1+clamp(amount*.12,-.36,.48), angle=clamp(amount*8,-32,32)*Math.PI/180;
   function affine(p:XYZ,reverse=false):XYZ{
     const q=p.map((n,i)=>n-pivot[i]) as XYZ;

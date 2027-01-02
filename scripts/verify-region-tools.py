@@ -12,12 +12,32 @@ with sync_playwright() as p:
         def click(selector):page.locator(selector).click()
         def saved():return page.evaluate("localStorage.getItem('shadowverse-sculptor-A-v1')")
         click('[data-shape=cube]');click('#front-view');original=saved()
-        click('[data-tool=region]');click('[data-region-mode=extrude]');canvas.scroll_into_view_if_needed()
+        click('[data-tool=region]');click('#face-editor [data-region-mode=extrude]');canvas.scroll_into_view_if_needed()
         box=canvas.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
-        page.mouse.click(x,y);page.locator('#region-pull').wait_for()
+        (page.touchscreen.tap(x,y) if mobile else page.mouse.click(x,y));page.locator('#region-pull').wait_for()
         assert page.locator('#region-pull').is_enabled()
         assert saved()==original
-        click('#region-pull');assert saved()!=original
+        hud=page.locator('.region-manipulator')
+        assert hud.is_visible()
+        plus=hud.locator('[data-region-handle="1"]')
+        minus=hud.locator('[data-region-handle="-1"]')
+        assert plus.get_attribute('aria-label')=='Extraer' and minus.get_attribute('aria-label')=='Hundir'
+        for handle in [plus,minus]:
+            h=handle.bounding_box()
+            assert h['width']>=44 and h['height']>=44
+            assert h['x']>=box['x'] and h['x']+h['width']<=box['x']+box['width']
+        if mobile:
+            assert page.locator('#region-mobile-actions').is_visible()
+            plus.tap()
+        else:
+            h=plus.bounding_box();px=h['x']+h['width']/2;py=h['y']+h['height']/2
+            page.mouse.move(px,py);page.mouse.down()
+            assert saved()==original
+            assert 'Vista previa' in hud.locator('.region-axis-caption').text_content()
+            page.mouse.up()
+        assert saved()!=original
+        assert not hud.is_visible()
+
         click('#sculpt-undo');assert saved()==original
         click('#scale-larger');assert saved()!=original
         click('#sculpt-undo');assert saved()==original
@@ -30,5 +50,5 @@ with sync_playwright() as p:
         else:
             click('#boolean-cancel')
         assert not errors,errors
-        print('OK',width,height,flush=True);page.close()
+        print('OK',width,height,'canvas',box['width'],box['height'],flush=True);page.close()
     browser.close()
