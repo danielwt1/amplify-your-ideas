@@ -58,15 +58,13 @@ def rename(page, identifier, name):
 
 
 def ensure_montage(page, selector):
-    if not page.locator(selector).is_visible():
-        click(page, "#sculpt-assembly-toggle")
+    assert page.locator(selector).is_visible()
 
 
 def pose(page, identifier, kind, values):
     select(page, identifier)
     button = page.locator(f'[data-tool="{kind}"]')
-    if not button.is_visible():
-        click(page, "#sculpt-assembly-toggle")
+    assert button.is_visible()
     click(page, f'[data-tool="{kind}"]')
     for axis, value in values.items():
         set_number(page, "#pose-" + axis, value)

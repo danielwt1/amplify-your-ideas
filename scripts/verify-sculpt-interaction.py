@@ -22,7 +22,7 @@ def run(page):
     for value in (.7, 1.1, 1.5, 2.5, 1.5):
         qa.set_range(page, "#hand-sensitivity", value)
     qa.set_range(page, "#hand-radius", .9)
-    qa.reveal(page, "#sculpt-hand-mode").select_option("stretch")
+    qa.click(page, "[data-hand-mode=stretch]")
     assert count() == initial, "Changing settings extracted the scene"
     assert qa.pieces(page) == before, "Settings changed geometry"
     qa.click(page, '[data-shape="cone"]')

@@ -1,3 +1,4 @@
+import {museumMoveKey} from './museum-controls.ts';
 import * as THREE from 'three';
 import {pngUrl} from './artifacts.ts';
 import type {HandPreview} from '../hand-preview.ts';
@@ -20,7 +21,7 @@ export function mountMuseumRoom(host:HTMLElement,{items,theme,rankOffset,presenc
   const camera=new THREE.PerspectiveCamera(70,1,.08,60);
   camera.rotation.order='YXZ';camera.position.set(0,1.68,1.2);
   const root=document.createElement('div');root.className='museum-room-shell';
-  const canvas=renderer.domElement;canvas.tabIndex=0;canvas.setAttribute('aria-label','Museo 3D. WASD o flechas para caminar, arrastra para mirar y selecciona una obra.');
+  const canvas=renderer.domElement;canvas.tabIndex=0;canvas.setAttribute('aria-label','Museo 3D. WASD para caminar, arrastra para mirar y selecciona una obra.');
   const hud=document.createElement('div');hud.className='museum-room-hud';
   const info=document.createElement('div');info.className='museum-room-info';
   const title=document.createElement('strong'),credit=document.createElement('small'),state=document.createElement('small');
@@ -42,7 +43,7 @@ export function mountMuseumRoom(host:HTMLElement,{items,theme,rankOffset,presenc
     const b=button(label,()=>{});b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(key);step();};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{keys.delete(key);};
     b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();keys.add(key);step();}};b.onkeyup=()=>keys.delete(key);directions.append(b);
   }
-  const help=document.createElement('p');help.className='museum-room-help';help.textContent='WASD / flechas · Arrastra para mirar · Selecciona una obra para conocerla';
+  const help=document.createElement('p');help.className='museum-room-help';help.textContent='WASD · Arrastra para mirar · Selecciona una obra para conocerla';
   root.append(canvas,hud,directions,help);host.replaceChildren(root);
   const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
   const standard=(color:string,roughness=.85,metalness=0)=>{const m=new THREE.MeshStandardMaterial({color,roughness,metalness});materials.add(m);return m;};
@@ -247,9 +248,8 @@ export function mountMuseumRoom(host:HTMLElement,{items,theme,rankOffset,presenc
     const hit=ray.intersectObjects(pickables.filter(p=>p.parent?.visible!==false),false)[0];if(hit){select(hit.object.userData.index);void loadNearest();}
   };
   canvas.onpointercancel=canvas.onlostpointercapture=()=>{drag=undefined;};
-  const mapping:Record<string,string>={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d',w:'w',a:'a',s:'s',d:'d'};
-  function down(e:KeyboardEvent){if(e.ctrlKey||e.metaKey||e.altKey||(e.target instanceof HTMLElement&&(e.target.matches('input,textarea,select')||e.target.isContentEditable)))return;const k=mapping[e.key]??mapping[e.key.toLowerCase()];if(!k)return;e.preventDefault();keys.add(k);step();}
-  function up(e:KeyboardEvent){const k=mapping[e.key]??mapping[e.key.toLowerCase()];if(k)keys.delete(k);}
+  function down(e:KeyboardEvent){if(e.ctrlKey||e.metaKey||e.altKey||(e.target instanceof HTMLElement&&(e.target.matches('input,textarea,select')||e.target.isContentEditable)))return;const k=museumMoveKey(e.key);if(!k)return;e.preventDefault();keys.add(k);step();}
+  function up(e:KeyboardEvent){const k=museumMoveKey(e.key);if(k)keys.delete(k);}
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);
   const release=()=>keys.clear();canvas.addEventListener('blur',release);window.addEventListener('blur',release);
   function step(now=performance.now()){
