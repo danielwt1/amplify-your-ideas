@@ -10,7 +10,7 @@ test('a planar quad selects the same pair from either triangle; excludes the cre
   assert.deepEqual(t.quadPatch(0),[0,1]);assert.deepEqual(t.quadPatch(1),[0,1]);assert.deepEqual(t.quadPatch(2),[2]);
   assert.deepEqual(t.planarPatch(0).faces.sort(),[0,1]);
   assert.equal(t.planarPatch(0,1).truncated,true);
-  assert.equal(t.patchCount(0,2).length,2);assert.equal(t.patchCount(0,128).length,3);
+  assert.deepEqual(t.vertexPatch(0,0),[0,1]);assert.deepEqual(t.edgePatch(0,2),[0,1]);assert.equal(t.patchCount(0,2).length,2);assert.equal(t.patchCount(0,128).length,3);
 });
 test('multi selection counts unique faces, toggles units, rejects oversized patches',()=>{
   assert.deepEqual(mergeRegionSelection([0,1],[1,2],true,3),[0,1,2]);

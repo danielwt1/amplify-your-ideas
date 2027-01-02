@@ -5,6 +5,7 @@ import type {XYZ} from './sculpture.ts';
 export class TriangleSelection {
   private edges=new Map<string,number[]>();
   private vertexIds:number[]=[];
+  private incident=new Map<number,number[]>();
   private built=false;
   private quadChoices=new Map<number,number>();
   readonly count:number;
@@ -22,9 +23,11 @@ export class TriangleSelection {
       if(!ids.has(key))ids.set(key,ids.size);
       this.vertexIds.push(ids.get(key)!);
     }
-    for(let i=0;i<this.count;i++)for(const key of this.keys(i)){
+    for(let i=0;i<this.count;i++){
+      for(const id of new Set([0,1,2].map(j=>this.vertexIds[this.indices[i*3+j]]))){const list=this.incident.get(id);if(list)list.push(i);else this.incident.set(id,[i]);}
+      for(const key of this.keys(i)){
       const list=this.edges.get(key);if(list)list.push(i);else this.edges.set(key,[i]);
-    }
+    }}
   }
   private keys(face:number){
     const ids=[0,1,2].map(i=>this.vertexIds[this.indices[face*3+i]]);
@@ -54,6 +57,14 @@ export class TriangleSelection {
       frontier=next;
     }
     return [...seen];
+  }
+  vertexPatch(face:number,corner:number):number[]{
+    if(face<0||face>=this.count||corner<0||corner>2)return [];
+    this.build();return [...(this.incident.get(this.vertexIds[this.indices[face*3+corner]])??[])];
+  }
+  edgePatch(face:number,edge:number):number[]{
+    if(face<0||face>=this.count||edge<0||edge>2)return [];
+    this.build();return [...(this.edges.get(this.keys(face)[edge])??[])];
   }
   /** Select an explicit number of connected triangles, without resampling
    * or changing the underlying geometry. */
