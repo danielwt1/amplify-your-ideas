@@ -12,11 +12,12 @@ import type { Surface } from './mesh.ts';
 import { ClaySurfaceCache, claySurface } from './clay-surface.ts';
 import {tessellateCurved} from './curved-tessellation.ts';
 import {preservedClayData} from './preserved-clay.ts';
-import { deformClayByHand, prepareHandSource, selectRegionFaces, extrudeRegionFaces, regionFaceKey, type RegionFace,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
+import { deformClayByHand, prepareHandSource, regionFacesFromTriangles, extrudeRegionFaces, transformRegionFaces, type RegionOperation,type HandSource, applyClayBrush, brushFootprintRadius, clayVolume, pristineSize, standardGrid, type ClayGrid, type ClayBrush, type Participant, type Piece, type Shape, type XYZ } from './sculpture.ts';
 import { source, sourceColors } from './provenance.ts';
 import { cutPlane, sectionFractions, type CutAxis } from './sculpt-operations.ts';
 import { BrushTrail, brushCursorMatrix, strokePressure } from './brush-trail.ts';
 import {BrushInputBuffer} from './brush-input.ts';
+import {TriangleSelection} from './triangle-selection.ts';
 import {clayContact} from './clay-contact.ts';
 
 export type BrushTool = ClayBrush | 'hands';
@@ -74,7 +75,7 @@ function primitiveGeometry(shape:Shape, dimensions:XYZ): THREE.BufferGeometry {
   let geometry:THREE.BufferGeometry;
   switch(shape) {
     case 'sphere': geometry=new THREE.SphereGeometry(.5,64,40);break;
-    case 'cube': geometry=new THREE.BoxGeometry(1,1,1);break;
+    case 'cube': geometry=new THREE.BoxGeometry(1,1,1,...dimensions.map(n=>Math.min(40,Math.max(4,Math.ceil(n/.12)))) as XYZ);break;
     case 'cylinder': geometry=new THREE.CylinderGeometry(.5,.5,1,64);break;
     case 'cone': geometry=new THREE.ConeGeometry(.5,1,64);break;
     case 'torus': geometry=new THREE.TorusGeometry(.34,.16,32,64).rotateX(Math.PI/2).scale(1,1/.32,1);break;
@@ -200,9 +201,16 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
 
   const ray = new THREE.Raycaster();
   const coords = new THREE.Vector2();
-  let regionWidth=3, regionMultiple=false;
-  const regionFaces=new Map<string,RegionFace>();
+  let regionWidth=1, regionMultiple=false,regionKind:RegionOperation='move',regionAxis:-1|0|1|2=-1,regionSmooth=true;
+  const regionFaces=new Set<number>();
+  const topologyCache=new WeakMap<THREE.BufferGeometry,TriangleSelection>();
+  function topology(geometry:THREE.BufferGeometry){
+    let t=topologyCache.get(geometry);
+    if(!t){const p=geometry.getAttribute('position');t=new TriangleSelection(p.array,geometry.index?.array??Uint32Array.from({length:p.count},(_,i)=>i));topologyCache.set(geometry,t);}
+    return t;
+  }
   let regionPiece:string|undefined;
+  let regionDrag=false,regionPreviewStep=0;
   // Borrow the current render geometry; no mesh extraction, export or history.
   // Ray picking targets only the parent mesh, not this visual overlay.
   const render = () => {
@@ -378,23 +386,25 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     }
     view.onRegionSelection?.(0);
   }
+  function regionDirection(t:TriangleSelection):{axis:0|1|2;sign:number}{
+    if(regionAxis!==-1)return {axis:regionAxis,sign:1};
+    const n=[0,0,0];for(const f of regionFaces){const v=t.normal(f);for(let i=0;i<3;i++)n[i]+=v[i];}
+    const axis=n.reduce((a,v,i)=>Math.abs(v)>Math.abs(n[a])?i:a,0) as 0|1|2;
+    return {axis,sign:n[axis]<0?-1:1};
+  }
   function regionGuide(){
     const mesh=regionPiece&&meshes.get(regionPiece);
     if(!mesh)return;
     const prior=mesh.children.find(c=>c.userData.regionGuide) as THREE.Mesh<THREE.BufferGeometry,THREE.Material>|undefined;
     if(prior){mesh.remove(prior);prior.geometry.dispose();prior.material.dispose();}
+    if(!regionFaces.size){view.onRegionSelection?.(0);render();return;}
     const vertices:number[]=[];
-    for(const face of regionFaces.values()){
-      const axes=[0,1,2].filter(i=>i!==face.axis);
-      const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
-        const p=[...face.center];p[face.axis]+=face.sign*face.pitch*.54;
-        p[axes[0]]+=u*face.pitch*.46;p[axes[1]]+=v*face.pitch*.46;return p;
-      });
-      for(const i of [0,1,2,0,2,3])vertices.push(...corners[i]);
-    }
+    const t=topology(mesh.geometry);
+    for(const face of regionFaces)for(const p of t.vertices(face))vertices.push(...p);
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-    const guide=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:'#ffd782',side:THREE.DoubleSide,transparent:true,opacity:.72,depthTest:false,depthWrite:false}));
+    const guide=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:'#ffd782',side:THREE.DoubleSide,transparent:true,opacity:.72,depthTest:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+    geometry.computeBoundingBox();guide.userData.pivot=geometry.boundingBox?.getCenter(new THREE.Vector3());
     guide.userData.regionGuide=true;guide.renderOrder=12;mesh.add(guide);
     view.onRegionSelection?.(regionFaces.size);render();
   }
@@ -405,14 +415,14 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(id!==view.selected)onSelect(id);
     const piece=selected(),mesh=meshes.get(id);
     if(!piece||piece.id!==id||!mesh||view.tool!=='region')return;
-    const point=mesh.worldToLocal(intersection.point.clone()).toArray();
-    const faces=selectRegionFaces(piece,point,localNormal(intersection).toArray(),regionWidth);
-    if(dragging&&regionPiece===id&&faces.some(f=>regionFaces.has(regionFaceKey(f))))return;
+    if(intersection.faceIndex==null)return;
+    const faces=topology(mesh.geometry).patch(intersection.faceIndex,Math.max(0,regionWidth-1));
+    if(dragging&&regionPiece===id&&faces.some(f=>regionFaces.has(f)))return;
     if(regionPiece!==id||(!regionMultiple&&!event.shiftKey))clearRegion();
     regionPiece=id;
-    const remove=faces.length>0&&faces.every(f=>regionFaces.has(regionFaceKey(f)));
-    if(regionFaces.size+faces.length>1024&&!remove){view.onError?.('Demasiadas regiones seleccionadas.');return;}
-    for(const face of faces){const key=regionFaceKey(face);if(remove)regionFaces.delete(key);else regionFaces.set(key,face);}
+    const remove=faces.length>0&&faces.every(f=>regionFaces.has(f));
+    if(regionFaces.size+faces.length>1024&&!remove){view.onError?.('Demasiadas caras seleccionadas.');return;}
+    for(const face of faces){if(remove)regionFaces.delete(face);else regionFaces.add(face);}
     regionGuide();
   }
   function extrudeRegion(steps:number){
@@ -420,7 +430,13 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(view.combined||navigating||view.tool!=='region'||!piece||regionPiece!==piece.id||!regionFaces.size)return false;
     const before=snapshotClay(piece);
     try{
-      if(!extrudeRegionFaces(piece,[...regionFaces.values()],steps))return false;
+      const mesh=meshes.get(piece.id);if(!mesh)return false;
+      const t=topology(mesh.geometry),pitch=piece.grid?.pitch??.05;
+      const faces=regionFacesFromTriangles(piece,[...regionFaces].map(f=>({points:t.samples(f,pitch),normal:t.normal(f)})));
+      if(!faces.length){view.onError?.('La cara es menor que la resolución de la arcilla. Selecciona caras vecinas.');return false;}
+      const direction=regionDirection(t);
+      const changed=regionKind==='extrude'?extrudeRegionFaces(piece,faces,steps):transformRegionFaces(piece,faces,regionKind,direction.axis,steps*(regionKind==='move'?direction.sign:1),regionSmooth);
+      if(!changed){view.onError?.('La región no cambió. Prueba otra dirección, más caras o un paso mayor.');return false;}
       clearRegion();
       const after=snapshotClay(piece);
       if(onEdit(()=>restoreClay(piece,before),()=>restoreClay(piece,after))===false)return false;
@@ -1046,7 +1062,11 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if(event.pointerType==='touch'&&activeTouches.camera)return;
     if (event.button !== 0 || view.combined || navigating || down) return;
     down = { pointer: event.pointerId, x: event.clientX, y: event.clientY, gizmo: transform.dragging };
-    if(view.tool==='region'&&hit(event,[...meshes.values()])){canvas.setPointerCapture(event.pointerId);return;}
+    if(view.tool==='region'){
+      const contact=hit(event,[...meshes.values()]);
+      regionPreviewStep=0;regionDrag=Boolean(contact&&contact.object.userData.pieceId===regionPiece&&contact.faceIndex!=null&&regionFaces.has(contact.faceIndex));
+      if(contact){canvas.setPointerCapture(event.pointerId);return;}
+    }
     if(view.tool==='translate'&&!transform.dragging){
       const intersection=hit(event,[...meshes.values()]);
       const id=intersection?.object.userData.pieceId;
@@ -1098,6 +1118,25 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
   });
   canvas.addEventListener('pointermove', event => {
     if(event.pointerType==='touch'&&activeTouches.camera)return;
+    if(view.tool==='region'&&regionDrag&&down?.pointer===event.pointerId&&regionPiece){
+      const mesh=meshes.get(regionPiece),guide=mesh?.children.find(c=>c.userData.regionGuide) as THREE.Mesh|undefined;
+      if(guide){
+        const dy=down.y-event.clientY,steps=Math.abs(dy)<8?0:Math.sign(dy)*Math.min(regionKind==='extrude'?20:4,Math.max(1,Math.round(Math.abs(dy)/16)));
+        if(steps===regionPreviewStep)return;regionPreviewStep=steps;
+        const pivot=guide.userData.pivot as THREE.Vector3;
+        guide.position.set(0,0,0);guide.rotation.set(0,0,0);guide.scale.setScalar(1);
+        const direction=regionDirection(topology(mesh!.geometry)),axes=['x','y','z'] as const,axis=axes[direction.axis],pitch=selected()?.grid?.pitch??.05;
+        if(regionKind==='move')guide.position[axis]=steps*pitch*direction.sign;
+        else if(regionKind==='rotate'){guide.rotation[axis]=THREE.MathUtils.degToRad(steps*8);guide.position.copy(pivot).sub(pivot.clone().applyEuler(guide.rotation));}
+        else if(regionKind==='scale'||regionKind==='stretch'){
+          const factor=1+THREE.MathUtils.clamp(steps*.12,-.36,.48);
+          if(regionKind==='scale')guide.scale.setScalar(factor);else guide.scale[axis]=factor;
+          guide.position.copy(pivot).sub(pivot.clone().multiply(guide.scale));
+        }
+        render();
+      }
+      return;
+    }
     if(directMove?.pointer===event.pointerId){
       const move=directMove;
       if(!move.changed&&Math.hypot(event.clientX-move.x,event.clientY-move.y)<4)return;
@@ -1144,7 +1183,7 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
       return;
     }
     if (down?.pointer !== event.pointerId&&!stroke?.hand?.pair?.ids.includes(event.pointerId)) return;
-    if (event.type !== 'pointerup') { cancelStroke(); hideCursors(); return; }
+    if (event.type !== 'pointerup') { if(regionDrag){regionDrag=false;regionGuide();} cancelStroke(); hideCursors(); return; }
     const start = down!;
     if(handFrame)cancelAnimationFrame(handFrame);handFrame=0;handEvent=undefined;
     if(stroke?.hand){
@@ -1169,11 +1208,12 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     }
     if(event.type==='pointerup'&&view.tool==='region'&&!navigating&&!start.gizmo){
       const dy=start.y-event.clientY;
+      regionDrag=false;regionGuide();
       if(Math.abs(dy)>=8){
         // Only a press on material selects a patch or starts an extrusion.
         pickRegion({clientX:start.x,clientY:start.y,shiftKey:event.shiftKey},true);
         if(regionFaces.size){
-          const steps=Math.sign(dy)*Math.min(20,Math.max(1,Math.round(Math.abs(dy)/8)));
+          const steps=Math.sign(dy)*Math.min(regionKind==='extrude'?20:4,Math.max(1,Math.round(Math.abs(dy)/16)));
           extrudeRegion(steps);
         }
       }else if(Math.hypot(event.clientX-start.x,event.clientY-start.y)<5)pickRegion(event);
@@ -1560,5 +1600,5 @@ export function mountViewer(host: HTMLElement, onSelect: (id: string | null, add
     if (view.combined) return undefined;
     return hit({clientX, clientY}, [...meshes.values()])?.object.userData.pieceId;
   }
-  return { update, setBrushOptions, setFinish, setRegionOptions:(width:number,multiple:boolean)=>{regionWidth=width;regionMultiple=multiple;}, clearRegion:()=>{clearRegion();render();}, extrudeRegion, frame, present, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, previewObject, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging || directMove), focus: () => canvas.focus({preventScroll: true}) };
+  return { update, setBrushOptions, setFinish, setRegionOptions:(width:number,multiple:boolean,kind:RegionOperation,axis:-1|0|1|2,smooth:boolean)=>{regionWidth=width;regionMultiple=multiple;regionKind=kind;regionAxis=axis;regionSmooth=smooth;}, clearRegion:()=>{clearRegion();render();}, extrudeRegion, frame, present, setProjection, setSnap, showSurface, showSeparated, zoom, setNavigation, previewPieces, previewObject, pickAt, cancelStroke, hasActiveStroke: () => Boolean(stroke || transform.dragging || directMove), focus: () => canvas.focus({preventScroll: true}) };
 }
