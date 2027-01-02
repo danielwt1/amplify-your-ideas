@@ -51,8 +51,29 @@ export function regionActionLabels(kind:RegionOperation,direction:AxisDirection)
     case 'rotate':return {plus:'Girar +',minus:'Girar −',axis:a+' local'};
   }
 }
+/** One definition shared by the numerical model, preview and labels.
+ * Multiplicative steps: +n and -n have inverse scale factors. */
+export function regionScaleFactor(steps:number){return Math.pow(1.1,Math.max(-4,Math.min(4,steps)));}
+export function regionAffine(kind:Exclude<RegionOperation,'extrude'>,axis:0|1|2,amount:number,pitch:number,pivot:XYZ){
+  const step=Math.max(-4,Math.min(4,amount)),factor=regionScaleFactor(step),angle=step*8*Math.PI/180;
+  return (p:XYZ,reverse=false):XYZ=>{
+    const q=p.map((v,i)=>v-pivot[i]) as XYZ;
+    if(kind==='move')q[axis]+=step*pitch*(reverse?-1:1);
+    else if(kind==='rotate'){
+      const a=(axis+1)%3,b=(axis+2)%3,c=Math.cos(angle),s=Math.sin(reverse?-angle:angle),u=q[a],v=q[b];
+      q[a]=u*c-v*s;q[b]=u*s+v*c;
+    }else for(let i=0;i<3;i++)if(kind==='scale'||i===axis)q[i]*=reverse?1/factor:factor;
+    return q.map((v,i)=>v+pivot[i]) as XYZ;
+  };
+}
 export function regionValue(kind:RegionOperation,steps:number,pitch:number){
   if(kind==='rotate')return (steps*8).toFixed(0)+'°';
-  if(kind==='stretch'||kind==='scale')return Math.round(Math.max(-.36,Math.min(.48,steps*.12))*100)+'%';
+  if(kind==='stretch'||kind==='scale')return Math.round((regionScaleFactor(steps)-1)*100)+'%';
   return (steps*pitch).toFixed(2)+' u';
+}
+export function mergeRegionSelection(current:readonly number[],patch:readonly number[],multiple:boolean,limit=1024){
+  const next=new Set(multiple?current:[]);
+  const remove=multiple&&patch.length>0&&patch.every(f=>next.has(f));
+  for(const f of patch)if(remove)next.delete(f);else next.add(f);
+  return next.size<=limit?[...next]:undefined;
 }

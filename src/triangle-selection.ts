@@ -6,6 +6,7 @@ export class TriangleSelection {
   private edges=new Map<string,number[]>();
   private vertexIds:number[]=[];
   private built=false;
+  private quadChoices=new Map<number,number>();
   readonly count:number;
   private positions:ArrayLike<number>;
   private indices:ArrayLike<number>;
@@ -53,6 +54,71 @@ export class TriangleSelection {
       frontier=next;
     }
     return [...seen];
+  }
+  /** Select an explicit number of connected triangles, without resampling
+   * or changing the underlying geometry. */
+  patchCount(seed:number,count:number):number[]{
+    if(!Number.isInteger(seed)||seed<0||seed>=this.count||!Number.isInteger(count)||count<1)return [];
+    this.build();
+    const limit=Math.min(1024,count),seen=new Set([seed]),queue=[seed];
+    for(let i=0;i<queue.length&&queue.length<limit;i++)for(const key of this.keys(queue[i]))for(const f of this.edges.get(key)??[]){
+      if(seen.has(f)||queue.length>=limit)continue;
+      seen.add(f);queue.push(f);
+    }
+    return queue;
+  }
+  /** Pair neighboring triangles only when they form a convex, near-planar
+   * quadrilateral. Mutual preference makes the editing units disjoint and
+   * deterministic irrespective of which triangle the user touches. */
+  private quadChoice(face:number):number {
+    const cached=this.quadChoices.get(face);if(cached!==undefined)return cached;
+    this.build();
+    const n=this.normal(face),a=this.vertices(face);
+    const dot=(u:XYZ,v:XYZ)=>u.reduce((sum,x,i)=>sum+x*v[i],0);
+    const sub=(u:XYZ,v:XYZ)=>u.map((x,i)=>x-v[i]) as XYZ;
+    const cross=(u:XYZ,v:XYZ):XYZ=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    const same=(u:XYZ,v:XYZ)=>Math.hypot(...sub(u,v))<1e-6;
+    let best=-1,score=-Infinity;
+    for(const key of this.keys(face)){
+      const adjacent=this.edges.get(key)??[];if(adjacent.length!==2)continue;
+      const other=adjacent.find(f=>f!==face)!;
+      const alignment=dot(n,this.normal(other));if(alignment<.97)continue;
+      const b=this.vertices(other),shared=a.filter(v=>b.some(w=>same(v,w))),x=a.find(v=>!shared.some(w=>same(v,w))),y=b.find(v=>!shared.some(w=>same(v,w)));
+      if(shared.length!==2||!x||!y||same(x,y))continue;
+      const [u,v]=shared,diagonal=sub(v,u),opposite=sub(y,x);
+      // Both diagonals cross inside the convex polygon.
+      if(dot(cross(diagonal,sub(x,u)),n)*dot(cross(diagonal,sub(y,u)),n)>=-1e-18)continue;
+      if(dot(cross(opposite,sub(u,x)),n)*dot(cross(opposite,sub(v,x)),n)>=-1e-18)continue;
+      const edges=[sub(x,u),sub(x,v),sub(y,u),sub(y,v)].map(p=>Math.hypot(...p));
+      const ratio=Math.min(...edges)/Math.max(...edges);
+      const value=alignment+ratio+Math.min(1,Math.hypot(...diagonal)/(Math.max(...edges)||1))*.2;
+      if(value>score+1e-9||(Math.abs(value-score)<1e-9&&other<best)){score=value;best=other;}
+    }
+    this.quadChoices.set(face,best);return best;
+  }
+  quadPatch(seed:number):number[]{
+    if(!Number.isInteger(seed)||seed<0||seed>=this.count)return [];
+    const other=this.quadChoice(seed);
+    return other>=0&&this.quadChoice(other)===seed?[seed,other].sort((a,b)=>a-b):[seed];
+  }
+  /** Flat connected surface selection. A sharp crease is a boundary,
+   * and oversized selections are rejected rather than silently truncated. */
+  planarPatch(seed:number,limit=1024):{faces:number[];truncated:boolean}{
+    if(!Number.isInteger(seed)||seed<0||seed>=this.count)return {faces:[],truncated:false};
+    this.build();
+    const normal=this.normal(seed),origin=this.vertices(seed)[0],seen=new Set([seed]),queue=[seed];
+    if(Math.hypot(...normal)<.99)return {faces:[seed],truncated:false};
+    // Coplanarity measured in local units, tolerant of render float error.
+    const extent=Math.max(1,...origin.map(Math.abs)),tol=extent*1e-5;
+    for(let i=0;i<queue.length;i++)for(const key of this.keys(queue[i]))for(const f of this.edges.get(key)??[]){
+      if(seen.has(f))continue;
+      const n=this.normal(f);
+      if(n.reduce((sum,v,j)=>sum+v*normal[j],0)<.9999)continue;
+      if(this.vertices(f).some(p=>Math.abs(p.reduce((sum,v,j)=>sum+(v-origin[j])*normal[j],0))>tol))continue;
+      if(queue.length>=limit)return {faces:[],truncated:true};
+      seen.add(f);queue.push(f);
+    }
+    return {faces:queue,truncated:false};
   }
   /** Samples at lattice resolution, not just triangle centers (large faces
    * must edit their entire visible surface). Bounded for very large triangles. */
